@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      2.5
+// @version      2.6
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '2.5'; // keep in step with @version
+  const VERSION = '2.6'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1070,6 +1070,17 @@
     step(dir);
   }
 
+  // A click outside that only closes our open menu goes nowhere else:
+  // X never sees it, so its overlay doesn't open.
+  let eatClick = false;
+  for (const type of ['mousedown', 'pointerup', 'mouseup', 'click']) {
+    addEventListener(type, (e) => {
+      if (!eatClick) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (type === 'click') eatClick = false;
+    }, true);
+  }
   // A real click on the video shows X's overlay (X toggles it itself).
   addEventListener('click', (e) => {
     if (!live() || !e.isTrusted || ui.owns(origin(e)) || onXControl(origin(e))) return;
@@ -1100,7 +1111,7 @@
       if (inViewer() && urlMode() === 'creator') switchFeed('related');
     } else wake();
     ui.syncPower();
-    toast(on ? 'Controls on' : 'Controls off · ⇧X or ⏻ turns them back on', '', 'power');
+    toast(on ? 'Controls on' : 'Controls off · Shift + X or ⏻ turns them back on', '', 'power');
   }
   function toggleSeekbar() {
     settings.seekbar = !settings.seekbar;
@@ -1125,7 +1136,7 @@
     ['E', 'Hide or show the controls'],
     ['H', 'This help'],
     ['V', 'Open or close scroll mode'],
-    ['⇧ Shift  X', 'Power controls on or off'],
+    ['Shift  +  X', 'Power controls on or off'],
   ];
   addEventListener(
     'keydown',
@@ -1581,6 +1592,7 @@
   .help .row { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); border-radius: calc(10px * var(--cs, 1)); font-size: calc(12px * var(--ts, 1)); font-weight: 600; }
   .help .row > span:last-child { flex: 0 1 auto; min-width: 0; color: var(--muted); font-weight: 500; text-align: right; }
   .help .row kbd { margin-left: calc(3px * var(--cs, 1)); }
+  .help .row .plus { margin: 0 calc(1px * var(--cs, 1)) 0 calc(4px * var(--cs, 1)); font-weight: 600; }
   .help .foot { margin: calc(4px * var(--cs, 1)) 0 calc(2px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: center; }
 
   /* caption group: time pill over the caption box, lower centre; drag from anywhere */
@@ -1605,8 +1617,9 @@
   .root[data-look="minimal"] .capuser { background: rgba(255, 255, 255, .18); }
   /* resize grip in the lower right corner */
   .capbox { position: relative; }
-  .capgrip { position: absolute; right: 2px; bottom: 2px; width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); color: var(--muted); opacity: .55; cursor: nwse-resize; transition: opacity .15s; }
-  .capgrip:hover { opacity: 1; }
+  .capgrip { position: absolute; right: 2px; bottom: 2px; width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); color: var(--muted); opacity: 0; cursor: nwse-resize; transition: opacity .15s; }
+  .capgroup:hover .capgrip { opacity: .6; }
+  .capgroup .capgrip:hover, .capgroup.dragging .capgrip { opacity: 1; }
   .capgrip svg { width: 100%; height: 100%; pointer-events: none; }
   .capav[hidden] + .capuser { margin-left: 4px; }
     .caphead .ib[aria-pressed="true"] { color: var(--fg); }
@@ -1619,9 +1632,12 @@
   }
   /* after its first rest, long text stays folded to three lines until clicked */
   .capgroup.short .captext { max-height: calc(3 * 1.5em + 12px); cursor: pointer; } /* still scrolls */
+  .capgroup.full .captext { height: auto !important; max-height: 70vh !important; }
+  .capbox { cursor: pointer; }
+  .captext { cursor: pointer; }
   .captext b { font-weight: 800; }
   .captext i { font-style: italic; }
-  .captext .emo { display: inline-block; width: 1.2em; height: 1.2em; margin: 0 .05em; vertical-align: -.25em; }
+  .captext .emo { font-family: "Twemoji Mozilla", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-style: normal; font-weight: 400; }
   .captext.long {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
@@ -2030,7 +2046,7 @@
         const ring = el('div', { class: 'gring' });
         Object.assign(ring.style, { left: `${b.left + b.width / 2 - size / 2}px`, top: `${b.top + b.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
         const right = b.left + b.width / 2 < innerWidth / 2; // controls on the left: labels go right
-        const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(P.wheel), el('b', {}, name), el('span', { class: 'up' }, up), el('span', { class: 'dn' }, dn));
+        const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(P.wheel), el('b', {}, `Scroll ${name}`), el('span', { class: 'up' }, up), el('span', { class: 'dn' }, dn));
         call.style.setProperty('--gx', right ? '-10px' : '10px');
         const d = tour ? `${start + i * STEP - performance.now()}ms` : `${i * 150}ms`;
         for (const x of [ring, call]) { x.style.setProperty('--d', d); x.style.setProperty('--step', `${STEP}ms`); }
@@ -2139,7 +2155,7 @@
       pill = el('div', { class: 'pill', hidden: '' });
       tuckBtn = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
       tuckBtn.onclick = () => toggleTucked();
-      powerBtn = iconButton('power', 'Turn the controls off', 'Controls off   ⇧X', P.power, { class: 'ib small' });
+      powerBtn = iconButton('power', 'Turn the controls off', 'Controls off   Shift + X', P.power, { class: 'ib small' });
       powerBtn.onclick = () => setPower(settings.off);
       pillCur = el('span', {}, '0:00');
       pillDur = el('span', {}, '0:00');
@@ -2305,10 +2321,10 @@
       // help
       help = el('div', { class: 'help', role: 'dialog', 'aria-label': 'Scroll mode help', hidden: '', tabindex: '-1' });
       // laid out like the settings menu: a label on the left, the key or effect on the right
-      const keys = (k) => k.split('  ').map((x) => el('kbd', {}, x));
+      const keys = (k) => k.split('  ').map((x) => (x === '+' ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x)));
       const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
-      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, '⇧ Shift  X': P.power };
+      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X-Algo-Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
@@ -2339,7 +2355,7 @@
               [P.line, 'Time, when hidden', 'Click to bring back'],
               [P.power, 'Power on or off', 'Controls off, X’s own viewer'],
             ]))),
-        el('p', { class: 'foot' }, 'The glowing marks show where the wheel works · H or a click outside closes this'));
+        el('p', { class: 'foot' }, 'H or a click outside closes this'));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
 
@@ -2487,12 +2503,17 @@
         e.stopPropagation();
         window.open(a.href, '_blank', 'noopener');
       });
-      // a click on the text folds or unfolds it (not after a drag or a text selection)
-      capText.addEventListener('click', (e) => {
-        if (capDragged(e) || (origin(e) instanceof Element && origin(e).closest('a[href]'))) return;
+      // a click on the box shows the whole text, a second click folds it
+      // (not on its buttons or links, after a drag, or to end a text selection)
+      capBox.addEventListener('click', (e) => {
+        const t = origin(e);
+        if (capDragged(e) || (t instanceof Element && t.closest('a[href], button, .capgrip'))) return;
         const sel = (root.getSelection ? root.getSelection() : getSelection())?.toString();
         if (sel) return;
-        capOpened = capGroup.classList.toggle('short') === false;
+        const full = !capGroup.classList.contains('full');
+        capGroup.classList.toggle('full', full);
+        capGroup.classList.toggle('short', !full);
+        capOpened = full;
         capText.scrollTop = 0;
         fitCap();
       });
@@ -2511,11 +2532,17 @@
       syncPanel();
       wrap.classList.toggle('off', settings.off);
       syncLook();
-      powerBtn.dataset.tip = settings.off ? 'Turn on?   ⇧X' : 'Controls off   ⇧X';
+      powerBtn.dataset.tip = settings.off ? 'Turn on?   Shift + X' : 'Controls off   Shift + X';
 
       // click outside closes menus
       addEventListener('pointerdown', (e) => {
-        if (!e.composedPath().includes(host)) closeAll(false);
+        if (e.composedPath().includes(host) || !menus().some(([pop]) => pop && !pop.hidden)) return;
+        closeAll(false);
+        if (!inViewer()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        eatClick = true;
+        setTimeout(() => (eatClick = false), 1500); // in case no click follows
       }, true);
       addEventListener('resize', place);
 
@@ -2613,18 +2640,12 @@
       capGroup.style.left = `${left}px`;
       capGroup.style.top = `${top}px`;
     }
-    // Emoji drawn with X's own emoji images (Windows has no flag emoji), the
-    // character kept as alt text so copying still gives the emoji.
+    // Emoji in the browser's own colour emoji font, nothing fetched. Firefox
+    // ships Twemoji Mozilla, which has flags even on Windows.
     const EMOJI = (() => {
       try { return new RegExp('(\\p{RGI_Emoji})', 'v'); } catch { return /(\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/u; }
     })();
-    function emojiNode(e) {
-      let cps = Array.from(e, (c) => c.codePointAt(0).toString(16));
-      if (!e.includes('\u200D')) cps = cps.filter((c) => c !== 'fe0f');
-      const img = el('img', { class: 'emo', alt: e, draggable: 'false', src: `https://abs-0.twimg.com/emoji/v2/svg/${cps.join('-')}.svg` });
-      img.onerror = () => img.replaceWith(e);
-      return img;
-    }
+    const emojiNode = (e) => el('span', { class: 'emo' }, e);
     // The box hugs its text: folded, as wide as the lines that show, so a
     // long hidden paragraph never leaves blank space beside short ones.
     function fitCap() {
@@ -2671,7 +2692,7 @@
         capAv.hidden = !avatar;
         if (avatar && capAv.src !== avatar) capAv.src = avatar;
         fillCaption(runs);
-        capGroup.classList.remove('short');
+        capGroup.classList.remove('short', 'full');
         fitCap();
         capOpened = false;
         capText.scrollTop = 0;
@@ -2729,7 +2750,7 @@
         pill.classList.toggle('blink', settings.off);
         if (settings.off) pill.blinkTimer = setTimeout(() => pill.classList.remove('blink'), 3600);
         powerBtn.setAttribute('aria-label', settings.off ? 'Turn the controls on' : 'Turn the controls off');
-        powerBtn.dataset.tip = settings.off ? 'Turn on?   ⇧X' : 'Controls off   ⇧X';
+        powerBtn.dataset.tip = settings.off ? 'Turn on?   Shift + X' : 'Controls off   Shift + X';
         place();
       },
       syncPlay,
