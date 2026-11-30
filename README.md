@@ -23,7 +23,8 @@ You need to be logged in to X. Grab the code first: **Code → Download ZIP**, t
 **🐒 Tampermonkey (any browser)**
 1. Install [Tampermonkey](https://www.tampermonkey.net/)
 2. Open [x-algo-scroll.user.js](https://raw.githubusercontent.com/n1Stark/x-algo-scroll/main/x-algo-scroll.user.js) and click **Install**
-3. ✅ Done. It updates itself.
+3. 🦊 On Firefox: Tampermonkey settings → **Config mode: Advanced** → **Security** → **Content Script API: Content Script**, then restart Firefox
+4. ✅ Done. It updates itself.
 
 **▶️ Go:** open [x.com](https://x.com), hover a video, click **Scroll mode** (or press **V**).
 
@@ -44,6 +45,8 @@ You need to be logged in to X. Grab the code first: **Code → Download ZIP**, t
 **Watch**
 - ⏯️ **Space** or the play button pauses. Clicking the video never pauses it.
 - ⏩ The progress bar along the bottom lets you click or drag to seek. **← / →** jumps 5 seconds. **P** hides the bar.
+- 🕐 Scroll over the time on the controls: up = +1 second, down = −1 second.
+- 🙈 X's own overlay stays hidden when a new video starts. Click the video to show it.
 - 🔊 Volume goes from 0 to 100%. Drag the slider or scroll over the speaker. It carries over to the next video.
 - 💬 Captions start off. X's own CC button turns them on.
 
@@ -60,6 +63,7 @@ You need to be logged in to X. Grab the code first: **Code → Download ZIP**, t
 - ↕️ Drag the controls anywhere. Double-click them to reset.
 - 🗜️ **Fold** them down to like, bookmark, previous, play, time, next and volume.
 - 👁️ The small button just below them (or **E**) hides the controls into itself. Drag it anywhere, hidden or not.
+- 👻 When you're not using them, the controls fade out completely. Move the mouse to bring them back.
 - 💾 Settings and position are remembered, and reloading inside the feed keeps you in it.
 
 ## ⌨️ Keys
