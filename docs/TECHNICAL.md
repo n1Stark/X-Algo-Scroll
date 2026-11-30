@@ -38,11 +38,11 @@ One IIFE, in order:
 
 ## Mechanisms
 
-**Sandbox escape (userscripts)**: the IIFE is named `xvs`. `sandboxed()` decides whether it runs outside the page world:
+**Sandbox escape (userscripts)**: the IIFE is named `xvs`. It is sandboxed when:
 - Firefox: `window.wrappedJSObject` exists and differs from `window` (Xray sandbox, e.g. Tampermonkey's UserScripts API mode).
-- Elsewhere (Safari, Chromium isolated worlds): sets `window.__xvsProbe`, appends a constant inline script that writes `typeof window.__xvsProbe` to `<html data-xvs-probe>`, reads and removes both. `"undefined"` = isolated world. No value (page CSP blocked it) = stay in the current world.
+- Elsewhere: `browser.runtime.id` or `chrome.runtime.id` is visible (an extension world, e.g. Safari Userscripts in content mode). The page world never sees it.
 
-If sandboxed, it appends `<script>(${xvs})();</script>` and returns, so the code runs in the page world. Only its own source is injected. `window.__xvsRan` prevents a second run. Chromium MV3 isolated worlds block inline scripts, so there it stays where it is (as before 1.0.4).
+If sandboxed, it appends `<script>(${xvs})();</script>` and returns, so the code runs in the page world. Only its own source is injected. x.com's CSP allows inline scripts only with its nonce (`'unsafe-inline'` is ignored next to a nonce); Safari enforces it on extension-inserted scripts, Firefox does not. So outside Firefox the element copies `.nonce` from X's first `script[nonce]`, waiting for one with a `MutationObserver` (or `DOMContentLoaded`). `window.__xvsRan` prevents a second run. `@inject-into auto`: Userscripts (Safari) tries the page, which CSP blocks, then falls back to content.
 
 **Fine wheel** (`fineWheel`: time ±1 s, speaker ±1%): one tick per event for notched wheels (Firefox line mode; pixel deltas ≥ 50). Small pixel deltas (trackpads, smooth mice) tick on the first event of a gesture, then once per 50 px; 180 ms of quiet resets.
 

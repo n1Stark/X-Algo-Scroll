@@ -2,7 +2,8 @@
 
 ## 1.0.4 (2026-11-30)
 
-- Safari (macOS, iPadOS): detects an isolated script world without `wrappedJSObject` (inline-script probe) and re-runs itself in the page
+- Safari (macOS, iPadOS): in an extension world (`runtime.id` visible) re-runs itself in the page, with the nonce of X's own scripts (x.com CSP)
+- `@inject-into auto` (was `page`, which x.com's CSP blocks in Safari Userscripts)
 - Trackpads: wheel on time / speaker ticks once per 50 px instead of once per event; notched wheels unchanged
 - README: Safari install and iPad notes
 

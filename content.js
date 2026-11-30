@@ -3,31 +3,32 @@
 (function xvs() {
   'use strict';
 
-  // In a script-manager sandbox (Firefox, or an isolated world in Safari or
-  // Chromium), re-run this function in the page.
-  if (sandboxed()) {
-    const s = document.createElement('script');
-    s.textContent = `(${xvs})();`;
-    (document.head || document.documentElement || document).appendChild(s);
-    s.remove();
-    if (window.wrappedJSObject && !window.wrappedJSObject.__xvsRan) console.warn('[X Scroll Mode] Blocked by the page.');
+  // In a script-manager sandbox (Firefox Xray, or an extension world in
+  // Safari/Chromium, which can see runtime.id), re-run this function in the
+  // page. x.com's CSP allows inline scripts only with its nonce, which Safari
+  // enforces, so the script element carries the nonce of X's own scripts.
+  const ext = globalThis.browser?.runtime?.id || globalThis.chrome?.runtime?.id;
+  if (window.wrappedJSObject ? window.wrappedJSObject !== window : ext) {
+    let mo;
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      mo?.disconnect();
+      const s = document.createElement('script');
+      s.nonce = document.querySelector('script[nonce]')?.nonce ?? '';
+      s.textContent = `(${xvs})();`;
+      (document.head || document.documentElement || document).appendChild(s);
+      s.remove();
+      if (window.wrappedJSObject && !window.wrappedJSObject.__xvsRan) console.warn('[X Scroll Mode] Blocked by the page.');
+    };
+    // Firefox needs no nonce. Elsewhere wait for X's first script (or the end
+    // of parsing).
+    if (window.wrappedJSObject || document.querySelector('script[nonce]')) return run();
+    mo = new MutationObserver(() => document.querySelector('script[nonce]') && run());
+    mo.observe(document, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', run, { once: true });
     return;
-  }
-  // Firefox: wrappedJSObject. Elsewhere a page script reports whether it sees
-  // this world's globals; if the page blocks it, stay in this world.
-  function sandboxed() {
-    if (window.wrappedJSObject) return window.wrappedJSObject !== window;
-    const root = document.documentElement;
-    if (!root) return false;
-    window.__xvsProbe = true;
-    const s = document.createElement('script');
-    s.textContent = 'document.documentElement.dataset.xvsProbe = typeof window.__xvsProbe;';
-    root.appendChild(s);
-    s.remove();
-    const seen = root.dataset.xvsProbe;
-    delete root.dataset.xvsProbe;
-    delete window.__xvsProbe;
-    return seen === 'undefined';
   }
   if (window.__xvsRan) return;
   window.__xvsRan = true;
