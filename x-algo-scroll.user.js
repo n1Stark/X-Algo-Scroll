@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      2.6
+// @version      1.0
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '2.6'; // keep in step with @version
+  const VERSION = '1.0'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1149,8 +1149,7 @@
         if ((e.key === 'v' || e.key === 'V') && !e.shiftKey && !e.repeat && videoOnScreen()) stop(e, () => open());
         return;
       }
-      if (settings.off) return;
-      wake();
+      if (settings.off) return; // keys never bring the controls up; only the mouse near them does
       if (ui.owns(t)) {
         if (t.closest('.pop')) return; // the menu handles its own keys
         if (e.code === 'Space' || e.key === 'Enter') return; // Space / Enter activate our buttons
@@ -1182,7 +1181,7 @@
   }
 
   // Clicks show the controls and never pause.
-  addEventListener('pointerdown', () => live() && wake(), true);
+  addEventListener('pointerdown', (e) => live() && ui.nearControls(e.clientX, e.clientY) && wake(), true);
 
   // UI, in a shadow root to isolate styles from X.
 
@@ -1365,6 +1364,12 @@
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; transition-delay: 0s; }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: .35; transition: opacity .6s var(--out) 1.2s; }
   .pill.idle > .time:hover { opacity: 1 !important; transition-delay: 0s !important; }
+  /* near but not on them: the controls show faintly, the time in full */
+  .rail.near:not(:hover):not(:focus-within):not(.dragging) > :not(.time),
+  .pill.near:not(.tucked):not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: .45; pointer-events: auto; transition-delay: 0s; }
+  .rail.near:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: 1; transition-delay: 0s; }
+  /* a like or bookmark by key flashes just its icon, the controls stay asleep */
+  .rail.idle:not(:hover) > .act.flash { opacity: 1 !important; transition: none; }
   /* hidden controls: the time stays out of sight until the mouse comes near */
   .root:not(.off) .pill.tucked:not(.near):not(:hover):not(:focus-within):not(.dragging) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .root:not(.off) .pill.tucked:not(.near):not(:hover):not(:focus-within):not(.dragging) > #pilltime { opacity: 0 !important; }
@@ -1680,6 +1685,12 @@
       n.append(...children);
       return n;
     }
+    // within 90 px of a box's edges
+    const nearBox = (b, x, y) => {
+      if (!b || b.hidden) return false;
+      const r = b.getBoundingClientRect();
+      return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) < 90;
+    };
     const iconButton = (id, label, tip, icon, extra = {}) =>
       el('button', { type: 'button', class: 'ib', id, 'aria-label': label, ...(tip ? { 'data-tip': tip } : {}), ...extra }, svg(icon));
 
@@ -1835,6 +1846,9 @@
       b.classList.remove('pop-in');
       void b.offsetWidth;
       if (on) b.classList.add('pop-in');
+      b.classList.add('flash');
+      clearTimeout(b.flashTimer);
+      b.flashTimer = setTimeout(() => b.classList.remove('flash'), 900);
     }
     let lastBox = null;
     function syncCollapsed() {
@@ -2171,9 +2185,9 @@
       // hidden controls show their time, and the parked power button its
       // faint mark, only once the mouse comes near
       addEventListener('pointermove', (e) => {
-        if (!(settings.off || settings.tucked) || !inViewer() || pill.hidden) return;
-        const b = pill.getBoundingClientRect();
-        pill.classList.toggle('near', Math.hypot(e.clientX - (b.left + b.width / 2), e.clientY - (b.top + b.height / 2)) < 120);
+        if (!inViewer()) return;
+        if (!pill.hidden) pill.classList.toggle('near', nearBox(pill, e.clientX, e.clientY));
+        if (!rail.hidden) rail.classList.toggle('near', !settings.tucked && nearBox(rail, e.clientX, e.clientY));
       }, { passive: true });
 
       const volWheel = (e) => {
@@ -2765,6 +2779,7 @@
       pulse,
       toggle,
       closeAll,
+      nearControls: (x, y) => (settings.tucked ? nearBox(pill, x, y) : nearBox(rail, x, y) || nearBox(pill, x, y)),
       anyOpen: () => !!panel && menus().some(([pop]) => !pop.hidden),
       owns: (n) => !!root && root.contains(n),
       nudgeStart() {
@@ -2805,7 +2820,14 @@
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => ui.setIdle(true), 2200);
   }
-  addEventListener('pointermove', () => live() && wake(), { passive: true });
+  // Like the power button: out of sight, faint once the mouse comes near,
+  // lit under it. Moving elsewhere on the video leaves them asleep.
+  addEventListener('pointermove', (e) => {
+    if (!live()) return;
+    if (ui.nearControls(e.clientX, e.clientY)) return wake();
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => ui.setIdle(true), 500);
+  }, { passive: true });
 
   // Main loop: show / hide the UI and restore X on exit.
   let wasInViewer = inViewer();
