@@ -1332,7 +1332,7 @@
       return n;
     }
     const iconButton = (id, label, tip, icon, extra = {}) =>
-      el('button', { type: 'button', class: 'ib', id, 'aria-label': label, 'data-tip': tip, ...extra }, svg(icon));
+      el('button', { type: 'button', class: 'ib', id, 'aria-label': label, ...(tip ? { 'data-tip': tip } : {}), ...extra }, svg(icon));
 
     // Position: nearest side, distance from it and vertical centre, as
     // fractions of the window. Shared by rail, folded bar and pill.
@@ -1449,11 +1449,9 @@
       likeBtn.setAttribute('aria-pressed', String(a.liked));
       likeBtn.setAttribute('aria-disabled', String(!a.canLike));
       likeBtn.setAttribute('aria-label', a.liked ? 'Unlike' : 'Like');
-      likeBtn.dataset.tip = a.liked ? 'Unlike   L' : 'Like   L';
       markBtn.setAttribute('aria-pressed', String(a.marked));
       markBtn.setAttribute('aria-disabled', String(!a.canMark));
       markBtn.setAttribute('aria-label', a.marked ? 'Remove bookmark' : 'Bookmark');
-      markBtn.dataset.tip = a.marked ? 'Remove bookmark   B' : 'Bookmark   B';
     }
     function pulse(kind, on) {
       lastActions = '';
@@ -1637,9 +1635,9 @@
         seg.append(b);
       }
 
-      likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
+      likeBtn = iconButton('like', 'Like', null, P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
+      markBtn = iconButton('mark', 'Bookmark', null, P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
       markBtn.onclick = () => toggleAction('bookmark');
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
