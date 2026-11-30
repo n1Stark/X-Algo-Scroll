@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "X-Algo-Scroll",
-  "version": "1.0",
-  "description": "Watch X videos full screen, one after another, on desktop.",
+  "name": "X Vibe Scroll (Browser)",
+  "version": "1.0.1",
+  "description": "Unlocks X's algorithmic vertical video feed on desktop.",
   "content_scripts": [
     {
       "matches": ["https://x.com/*"],
