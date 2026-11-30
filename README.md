@@ -39,6 +39,7 @@ Inside the feed:
 | P | Progress bar on or off |
 | E | Hide or show the controls |
 | H | Help |
+| V | Close scroll mode |
 | Esc | Close an open menu |
 
 On a timeline or post page:

@@ -458,7 +458,17 @@
     forget(state, post.id);
     repeats.newFeed();
     navigate(viewerUrl(post.user, post.id, mode));
+    openedHere = true;
     verify(post);
+  }
+
+  // Leave the feed: back to where it was opened, or to the current post after
+  // a reload inside the feed.
+  let openedHere = false;
+  function close() {
+    if (openedHere) return history.back();
+    const post = currentPost();
+    if (post) navigate(`/${post.user}/status/${post.id}`);
   }
 
   // Current post and author: from X's state, a link in the slide, or the URL.
@@ -951,7 +961,7 @@
     ['P', 'Progress bar on or off'],
     ['E', 'Hide or show the controls'],
     ['H', 'This help'],
-    ['V', 'Open scroll mode (on a post)'],
+    ['V', 'Open or close scroll mode'],
   ];
   addEventListener(
     'keydown',
@@ -980,9 +990,10 @@
         p: toggleSeekbar,
         e: () => toggleTucked(),
         h: () => ui.toggle('help'),
+        v: close,
       };
       if (e.shiftKey) return;
-      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbcpeh'.includes(k) ? null : actions[k];
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbcpehv'.includes(k) ? null : actions[k];
       if (act) stop(e, act);
     },
     true
