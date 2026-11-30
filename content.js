@@ -851,12 +851,6 @@
     captionsDoneFor = set;
     set(false);
   }
-  // X renders the feed caption as one link to the post, so hovering underlines
-  // all of it. Underlines are drawn by the link around the text, so turn them
-  // off there too; hashtags and links inside keep their own.
-  const caption = document.createElement('style');
-  caption.textContent = 'a:has([data-testid^="immersive-tweet-text-"]), [data-testid^="immersive-tweet-text-"], [data-testid^="immersive-tweet-text-"] :not(a) { text-decoration-line: none !important; }';
-  document.documentElement.append(caption);
   // Keeps X's UI invisible while it is shown for a press.
   const STEALTH = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; transition: none !important; }';
   let stealthEl = null;
