@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "X-Algo-Scroll",
-  "version": "1.4",
-  "description": "Adds a button that opens X's TikTok-style vertical video feed on desktop.",
+  "version": "1.0",
+  "description": "Watch X videos full screen, one after another, on desktop.",
   "content_scripts": [
     {
       "matches": ["https://x.com/*"],
