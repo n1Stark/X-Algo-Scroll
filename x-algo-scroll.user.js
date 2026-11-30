@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      1.9
+// @version      2.0
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.9'; // keep in step with @version
+  const VERSION = '2.0'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -71,7 +71,7 @@
   // Settings, stored in x.com localStorage.
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-  const TEXT_SCALES = [0.85, 1, 1.15, 1.3, 1.5];
+  const TEXT_SCALES = [0.25, 0.5, 0.75, 0.85, 1, 1.15, 1.3, 1.5];
   const FEEDS = ['related', 'creator'];
   const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, off: false, theme: 'dark', textScale: 1, tips: true };
   try {
@@ -1207,6 +1207,7 @@
     --hero: #f5f7f8;
     --hero-fg: #0f1419;
     --shadow: 0 6px 22px rgba(0, 0, 0, .3);
+    --glass: blur(18px) saturate(1.4);
     --heart: #f91880;
     --mark: #1d9bf0;
     --spring: cubic-bezier(.34, 1.56, .64, 1);
@@ -1216,12 +1217,13 @@
     -webkit-font-smoothing: antialiased;
   }
   .root[data-theme="light"] {
-    --card: rgba(255, 255, 255, .78);
-    --capcard: rgba(255, 255, 255, .5);
+    --card: rgba(255, 255, 255, .44);
+    --capcard: rgba(255, 255, 255, .38);
+    --glass: blur(26px) saturate(1.8) brightness(1.06);
     --solid: #ffffff;
     --line: rgba(15, 20, 25, .08);
-    --fg: #0f1419;
-    --muted: #6b7682;
+    --fg: #000000;
+    --muted: #2f3740;
     --soft: #f1f3f4;
     --hover: rgba(15, 20, 25, .06);
     --press: rgba(15, 20, 25, .12);
@@ -1264,7 +1266,7 @@
     position: fixed; z-index: 2147483647; left: 0; top: 0;
     display: flex; flex-direction: column; align-items: center;
     background: var(--card); box-shadow: var(--shadow); color: var(--fg); border-radius: 999px;
-    -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     transition: opacity .35s var(--out), transform .35s var(--out);
     touch-action: none; cursor: grab; user-select: none; animation: rise .3s var(--out);
   }
@@ -1291,6 +1293,7 @@
   /* power off: only the power button stays, out of sight until the mouse comes near */
   .off .rail { visibility: hidden; }
   .off #tuck, .off .capgroup, .off .seek { display: none !important; }
+  .off .pill { left: auto !important; right: 12px; top: 12px !important; }
   .off .pill:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; }
   .off .pill.near:not(:hover):not(:focus-within):not(.dragging) { opacity: .35; }
   .off .pill:hover { animation: ring 1.4s var(--out) infinite; }
@@ -1346,6 +1349,10 @@
   }
   .seg button svg { width: 10px; height: 10px; }
   .seg button[aria-checked="true"], .seg button:hover { color: var(--fg); }
+  /* light mode: the chosen feed is a dark chip, easy to read on a bright video */
+  .root[data-theme="light"] .seg { background: rgba(0, 0, 0, .1); }
+  .root[data-theme="light"] .seg .thumb { background: #0f1419; box-shadow: none; }
+  .root[data-theme="light"] .seg button[aria-checked="true"] { color: #ffffff; }
 
   /* time */
   .time { display: grid; justify-items: center; gap: 0; padding: 1px 0; font-size: calc(8px * var(--ts, 1)); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; cursor: inherit; }
@@ -1378,7 +1385,7 @@
     content: attr(data-tip); position: absolute; right: calc(100% + 12px); top: 50%;
     transform: translate(4px, -50%); white-space: pre; pointer-events: none;
     padding: 3px 7px; border-radius: 7px; background: var(--card); color: var(--fg); box-shadow: var(--shadow);
-    -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
   }
   /* in the caption box, above the button so it never leaves the screen */
@@ -1393,7 +1400,7 @@
   .pop {
     position: fixed; z-index: 2147483647; left: 0; top: 0;
     border-radius: 18px; background: var(--card); box-shadow: var(--shadow);
-    -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     animation: pop .22s var(--spring);
   }
   @keyframes pop { from { opacity: 0; transform: scale(.95); } }
@@ -1440,19 +1447,37 @@
   .grp { padding: 8px 10px 2px; font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .help:focus { outline: none; }
   .help {
-    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 320px; max-width: calc(100vw - 32px);
+    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 680px; max-width: calc(100vw - 32px);
     max-height: calc(100vh - 32px); overflow: auto; scrollbar-width: none;
     transform: translate(-50%, -50%); padding: 5px; border-radius: 18px;
     background: var(--card); box-shadow: var(--shadow);
-    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     animation: fade .2s var(--out);
   }
+  /* wheel guide over the real controls while help is open */
+  .guide { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
+  .gring { position: fixed; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--fg); animation: gpulse 1.6s var(--out) infinite; }
+  @keyframes gpulse { 0% { box-shadow: 0 0 0 1.5px var(--fg), 0 0 0 0 rgba(255, 255, 255, .35); } 100% { box-shadow: 0 0 0 1.5px var(--fg), 0 0 0 10px rgba(255, 255, 255, 0); } }
+  .gcall { position: fixed; display: flex; align-items: center; gap: 6px; padding: 4px 9px 4px 6px; border-radius: 999px; white-space: nowrap;
+    background: var(--card); color: var(--fg); box-shadow: var(--shadow); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
+    font-size: calc(11px * var(--ts, 1)); font-weight: 700; animation: gin .35s var(--out) both; }
+  .gcall::after { content: ""; position: absolute; top: 50%; width: 10px; height: 1.5px; background: var(--fg); opacity: .5; }
+  .gcall.l::after { left: 100%; } .gcall.r::after { right: 100%; }
+  .gcall span { color: var(--muted); font-weight: 600; }
+  .gcall svg { width: 14px; height: 14px; }
+  .gcall .wh { animation: gwheel 1.1s var(--out) infinite; }
+  @keyframes gwheel { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(3px); opacity: .4; } }
+  @keyframes gin { from { opacity: 0; transform: translateX(var(--gx, 6px)); } }
   @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
   .help header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 0 10px; }
   .help h2 { margin: 0; font-size: calc(13.5px * var(--ts, 1)); font-weight: 700; }
   .help .ver { font-size: calc(11px * var(--ts, 1)); color: var(--muted); }
-  .help .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 30px; padding: 0 10px; border-radius: 12px; font-size: calc(12.5px * var(--ts, 1)); font-weight: 600; }
-  .help .row > span:last-child { color: var(--muted); font-weight: 500; text-align: right; }
+  .help .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; }
+  @media (max-width: 720px) { .help .cols { grid-template-columns: 1fr; } }
+  .help .row svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+  .help .row > span:first-of-type { flex: 1; }
+  .help .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; padding: 0 10px; border-radius: 12px; font-size: calc(12.5px * var(--ts, 1)); font-weight: 600; }
+  .help .row > span:last-child { flex: none; color: var(--muted); font-weight: 500; text-align: right; }
   .help .row kbd { margin-left: 3px; }
   .help .foot { margin: 4px 0 2px; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: center; }
 
@@ -1466,7 +1491,7 @@
   .capgroup.dragging { cursor: grabbing; }
   .capbox {
     background: var(--capcard); color: var(--fg); box-shadow: var(--shadow);
-    -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
   }
   .capbox { display: flex; flex-direction: column; border-radius: 16px; width: max-content; min-width: 180px; max-width: min(560px, calc(100vw - 32px)); }
   .caphead { display: flex; align-items: center; gap: 2px; height: 24px; padding: 2px 10px 0 4px; flex: none; cursor: grab; touch-action: none; user-select: none; }
@@ -1513,7 +1538,7 @@
   }`;
 
   const ui = (() => {
-    let host, root, wrap, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
+    let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow, capRow, brightRow, tipsRow, themeRow, sizeMinus, sizePlus, sizeLabel;
@@ -1834,6 +1859,39 @@
         if (refocus) button?.focus({ preventScroll: true });
       }
     }
+    // While help is open, mark each control the wheel works on, with a
+    // moving wheel and what it does, placed on the open side of the controls.
+    let guideKey = '';
+    function syncGuide() {
+      if (!guide) return;
+      const on = !help.hidden && live();
+      if (!on) { if (!guide.hidden) { guide.hidden = true; guideKey = ''; } return; }
+      const targets = settings.tucked
+        ? [[pillTime, '+1 s ↑ · −1 s ↓', 'Time']]
+        : [[playBtn, 'Faster ↑ · slower ↓', 'Speed'], [rail.querySelector('#next'), 'Like, then move', 'Like'], [rail.querySelector('.time'), '+1 s ↑ · −1 s ↓', 'Seek'], [volBtn, '±1%', 'Volume']];
+      const shown = targets.filter(([t]) => t && t.offsetWidth);
+      const rects = shown.map(([t]) => t.getBoundingClientRect());
+      const key = rects.map((b) => `${Math.round(b.left)},${Math.round(b.top)}`).join('|');
+      guide.hidden = false;
+      if (key === guideKey) return;
+      guideKey = key;
+      const mouse = '<rect x="7" y="3.5" width="10" height="17" rx="5"/><path class="wh" d="M12 7.5v2.5"/>';
+      guide.replaceChildren(...shown.flatMap(([, what, name], i) => {
+        const b = rects[i];
+        const size = Math.max(b.width, b.height) + 8;
+        const ring = el('div', { class: 'gring' });
+        Object.assign(ring.style, { left: `${b.left + b.width / 2 - size / 2}px`, top: `${b.top + b.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
+        const right = b.left + b.width / 2 < innerWidth / 2; // controls on the left: labels go right
+        const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(mouse), name, el('span', {}, what));
+        call.style.setProperty('--gx', right ? '-6px' : '6px');
+        call.style.animationDelay = `${i * 90}ms`;
+        call.style.top = `${b.top + b.height / 2}px`;
+        call.style.translate = '0 -50%';
+        if (right) call.style.left = `${b.left + b.width / 2 + size / 2 + 12}px`;
+        else call.style.right = `${innerWidth - (b.left + b.width / 2 - size / 2 - 12)}px`;
+        return [ring, call];
+      }));
+    }
     function toggle(name) {
       if (name !== 'help' && settings.tucked) toggleTucked(false);
       if (name === 'panel' && settings.collapsed) toggleCollapsed(false);
@@ -1923,6 +1981,11 @@
       pillDur = el('span', {}, '0:00');
       pillTime = el('button', { type: 'button', class: 'time', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': 'Show   E' }, pillCur, pillDur);
       pillTime.onclick = () => toggleCollapsed(true);
+      pillTime.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        seekBy(e.deltaY < 0 ? 1 : -1);
+      }, { passive: false });
       pill.append(tuckBtn, pillTime, powerBtn);
       makeDraggable(pill);
       // while off, the power button shows faintly once the mouse comes near
@@ -2074,36 +2137,38 @@
       help = el('div', { class: 'help', role: 'dialog', 'aria-label': 'Scroll mode help', hidden: '', tabindex: '-1' });
       // laid out like the settings menu: a label on the left, the key or effect on the right
       const keys = (k) => k.split('  ').map((x) => el('kbd', {}, x));
-      const row = (label, right) => el('div', { class: 'row' }, el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
-      const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([l, r]) => row(l, r)));
+      const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
+      const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
+      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, '⇧ X': P.power };
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X-Algo-Scroll ${VERSION}`)),
-        part('Keys', KEYS.map(([k, what]) => [what, keys(k)])),
-        part('Mouse', [
-          ['Wheel or drag the video', 'Next · previous'],
-          ['Wheel on play', 'Speed'],
-          ['Wheel on next', 'Like, then move'],
-          ['Wheel on the time', '±1 second'],
-          ['Wheel on the speaker', 'Volume'],
-          ['Click the video', 'X’s own overlay'],
-        ]),
-        part('Feeds', [
-          ['Algorithmic', 'X’s picks for this video'],
-          ['Creator', 'This author, then Algorithmic'],
-          ['Skip repeats', 'Passes over seen videos'],
-        ]),
-        part('Caption box', [
-          ['Hover', 'Wakes it'],
-          ['Pin', 'Keeps it up'],
-          ['Drag', 'Moves it'],
-          ['#tag · @user', 'Open in a new tab'],
-        ]),
-        part('Controls', [
-          ['Fold', 'Short strip'],
-          ['Hide button', 'Tucks the controls away'],
-          ['Power button', 'X’s own viewer'],
-        ]),
-        el('p', { class: 'foot' }, 'H or a click outside closes this'));
+        el('div', { class: 'cols' },
+          el('div', {}, part('Keys', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
+          el('div', {},
+            part('Scroll wheel', [
+              [P.down, 'On the video', 'One video per flick'],
+              [P.play, 'On play', 'Faster ↑ · slower ↓'],
+              [P.heart, 'On next', 'Like, then move'],
+              [P.line, 'On the time', '+1 s ↑ · −1 s ↓'],
+              [P.speaker, 'On the speaker', 'Volume ±1%'],
+            ]),
+            part('Feeds', [
+              [P.related, 'Algorithmic', 'X picks videos like this'],
+              [P.creator, 'Creator', 'This author, then Algorithmic'],
+              [P.repeat, 'Skip repeats', 'Skips what you’ve seen'],
+            ]),
+            part('Caption box', [
+              [P.text, 'Top bar', 'Drag to move'],
+              [P.pin, 'Pin', 'Stays on screen'],
+              [P.reel, '#tag · @user', 'Opens a new tab'],
+            ]),
+            part('Controls', [
+              [P.minimize, 'Fold', 'Only the essentials'],
+              [P.hide, 'Hide', 'Leaves time and power'],
+              [P.line, 'Time, when hidden', 'Click to bring back'],
+              [P.power, 'Power', 'Hands the feed to X'],
+            ]))),
+        el('p', { class: 'foot' }, 'The glowing marks show where the wheel works · H or a click outside closes this'));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
 
@@ -2185,7 +2250,8 @@
       addEventListener('pointercancel', capEnd, true);
       addEventListener('blur', capEnd);
       addEventListener('resize', placeCap);
-      wrap.append(startBtn, seekBar, capGroup, rail, pill, volPop, panel, help, toastEl);
+      guide = el('div', { class: 'guide', hidden: '', 'aria-hidden': 'true' });
+      wrap.append(startBtn, seekBar, capGroup, rail, pill, volPop, panel, help, guide, toastEl);
       syncTheme();
       syncVolume();
       syncPanel();
@@ -2201,6 +2267,7 @@
 
       const loop = () => {
         if (live() && !document.hidden) syncProgress();
+        syncGuide();
         requestAnimationFrame(loop);
       };
       requestAnimationFrame(loop);
