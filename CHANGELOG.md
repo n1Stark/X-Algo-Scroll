@@ -1,9 +1,13 @@
 # Changelog
 
-## 1.0.4 (2026-11-30)
+## 1.0.5 (2026-11-30)
 
 - Safari (macOS, iPadOS): in an extension world (`runtime.id` visible) re-runs itself in the page, with the nonce of X's own scripts (x.com CSP)
 - `@inject-into auto` (was `page`, which x.com's CSP blocks in Safari Userscripts)
+
+## 1.0.4 (2026-11-30)
+
+- Safari (macOS, iPadOS): first attempt (test build); x.com's CSP blocked it
 - Trackpads: wheel on time / speaker ticks once per 50 px instead of once per event; notched wheels unchanged
 - README: Safari install and iPad notes
 

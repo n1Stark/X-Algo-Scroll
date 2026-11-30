@@ -60,7 +60,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.4'; // keep in step with @version
+  const VERSION = '1.0.5'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
