@@ -20,6 +20,11 @@ You need to be logged in to X. Grab the code first: **Code → Download ZIP**, t
 4. Click **Load unpacked** and pick the folder
 5. ✅ Done.
 
+**🐒 Tampermonkey (any browser)**
+1. Install [Tampermonkey](https://www.tampermonkey.net/)
+2. Open [x-algo-scroll.user.js](https://raw.githubusercontent.com/n1Stark/x-algo-scroll/main/x-algo-scroll.user.js) and click **Install**
+3. ✅ Done. It updates itself.
+
 **▶️ Go:** open [x.com](https://x.com), hover a video, click **Scroll mode** (or press **V**).
 
 ## ✨ What you can do
