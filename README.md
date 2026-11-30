@@ -10,7 +10,7 @@ Requires a logged-in x.com session.
 
 ### Userscript (recommended, auto-updates)
 
-[![Install](https://img.shields.io/badge/Install-userscript-1d9bf0?style=for-the-badge)](https://raw.githubusercontent.com/n1Stark/x-vibe-scroll/main/x-vibe-scroll.user.js)
+[![Install](https://img.shields.io/badge/Install-userscript-1d9bf0?style=for-the-badge)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)
 
 Needs [Tampermonkey](https://www.tampermonkey.net/). Firefox: Tampermonkey Settings → Advanced → *Content Script API: Content Script*. Disable the extension if both are installed.
 

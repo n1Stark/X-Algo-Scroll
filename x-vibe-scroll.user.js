@@ -1,13 +1,13 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.1
+// @version      1.0.2
 // @description  Unlocks X's algorithmic vertical video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
 // @homepageURL  https://github.com/n1Stark/x-vibe-scroll
-// @updateURL    https://raw.githubusercontent.com/n1Stark/x-vibe-scroll/main/x-vibe-scroll.user.js
-// @downloadURL  https://raw.githubusercontent.com/n1Stark/x-vibe-scroll/main/x-vibe-scroll.user.js
+// @updateURL    https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
+// @downloadURL  https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @match        https://x.com/*
 // @grant        none
 // @run-at       document-start
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.1'; // keep in step with @version
+  const VERSION = '1.0.2'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;

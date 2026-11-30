@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2 (2026-11-30)
+
+- Install, `@updateURL` and `@downloadURL` served from jsDelivr (`cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/…`), for networks that can't reach raw.githubusercontent.com. `@main` is cached up to 12 h.
+- No code changes
+
 ## 1.0.1 (2026-11-30)
 
 - Renamed X-Algo-Scroll → X Vibe Scroll (Browser); repo `n1Stark/x-vibe-scroll`
