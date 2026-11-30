@@ -10,7 +10,9 @@ Requires a logged-in x.com session.
 
 ### Userscript (recommended, auto-updates)
 
-[![Install](https://img.shields.io/badge/Install-userscript-1d9bf0?style=for-the-badge)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)
+[![Install from Greasy Fork](https://img.shields.io/badge/Install-Greasy%20Fork-1d9bf0?style=for-the-badge)](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)
+
+Direct: [x-vibe-scroll.user.js](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js) (jsDelivr).
 
 Needs [Tampermonkey](https://www.tampermonkey.net/). Firefox: Tampermonkey Settings → Advanced → *Content Script API: Content Script*. Disable the extension if both are installed.
 

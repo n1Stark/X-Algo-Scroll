@@ -3,6 +3,7 @@
 ## 1.0.2 (2026-11-30)
 
 - Install, `@updateURL` and `@downloadURL` served from jsDelivr (`cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/…`), for networks that can't reach raw.githubusercontent.com. `@main` is cached up to 12 h.
+- Published on [Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser), synced from this repo; README button points there
 - No code changes
 
 ## 1.0.1 (2026-11-30)
