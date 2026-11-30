@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      2.1
+// @version      2.2
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '2.1'; // keep in step with @version
+  const VERSION = '2.2'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1520,9 +1520,9 @@
     font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; line-height: 1.5; letter-spacing: .005em;
     white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; user-select: text; cursor: text;
   }
-  /* dimmed, long text folds down to three lines */
-  .capgroup.dim .captext { max-height: calc(3 * 1.5em + 12px); overflow: hidden; }
-  .captext.long, .capgroup.dim .captext.long {
+  /* after its first rest, long text stays folded to three lines until clicked */
+  .capgroup.short .captext { max-height: calc(3 * 1.5em + 12px); overflow: hidden; cursor: pointer; }
+  .captext.long {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
   }
@@ -2182,6 +2182,7 @@
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],
+              [P.text, 'Click the text', 'Expand or fold'],
               [P.pin, 'Pin', 'Stays on screen'],
               [P.reel, '#tag · @user', 'Opens a new tab'],
             ]),
@@ -2266,6 +2267,14 @@
         e.stopPropagation();
         window.open(a.href, '_blank', 'noopener');
       });
+      // a click on the text folds or unfolds it (not after a drag or a text selection)
+      capText.addEventListener('click', (e) => {
+        if (capDragged || (origin(e) instanceof Element && origin(e).closest('a[href]'))) return;
+        const sel = (root.getSelection ? root.getSelection() : getSelection())?.toString();
+        if (sel) return;
+        capOpened = capGroup.classList.toggle('short') === false;
+        capText.scrollTop = 0;
+      });
       let capDragged = false;
       capGroup.addEventListener('dragstart', (e) => e.preventDefault()); // links and the avatar never start a native drag
       capGroup.addEventListener('click', (e) => { if (capDragged) { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -2338,11 +2347,13 @@
     // pinned. Off entirely from the settings menu.
     let capFor = null;
     let capTimer;
+    let capOpened = false; // the user clicked it open for this video
     // At rest: pinned dims (unless "stays bright"), unpinned fades out.
     function capRestSoon(ms) {
       clearTimeout(capTimer);
       capTimer = setTimeout(() => {
         if (capGroup.matches(':hover') || capGroup.classList.contains('dragging')) return;
+        if (!capOpened) capGroup.classList.add('short'); // folds once, then only a click opens it
         if (!settings.capPinned) capGroup.classList.replace('dim', 'faded') || capGroup.classList.add('faded');
         else capGroup.classList.toggle('dim', !settings.capBright);
       }, ms);
@@ -2404,6 +2415,8 @@
         capAv.hidden = !avatar;
         if (avatar && capAv.src !== avatar) capAv.src = avatar;
         fillCaption(text);
+        capGroup.classList.remove('short');
+        capOpened = false;
         capText.scrollTop = 0;
         capText.classList.toggle('long', capText.scrollHeight > capText.clientHeight + 2);
       }
