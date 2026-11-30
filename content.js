@@ -48,34 +48,22 @@
   let hopUntil = 0;
   const hopping = () => Date.now() < hopUntil;
 
-  // Settings, stored in x.com localStorage. `v` is the schema version.
+  // Settings, stored in x.com localStorage.
   const SETTINGS_KEY = 'x-scroll-mode:settings';
-  const SETTINGS_VERSION = 4;
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const FEEDS = ['related', 'creator'];
-  const DEFAULTS = { v: SETTINGS_VERSION, quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null };
-  const settings = { ...DEFAULTS };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-    if (saved.v >= 2) {
-      if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
-      if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
-      if (saved.skipRepeats === false) settings.skipRepeats = false;
-      if (saved.seekbar === false) settings.seekbar = false;
-    }
-    if (saved.v >= 3) {
-      if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-      if (saved.repeats === 'off' || saved.skipRepeats === false) settings.skipRepeats = false;
-      if (typeof saved.collapsed === 'boolean') settings.collapsed = saved.collapsed;
-      if (typeof saved.tucked === 'boolean') settings.tucked = saved.tucked;
-    }
-    if (saved.v >= 4) {
-      const p = saved.pos;
-      if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
-        settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
-      }
-    }
+    if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
+    if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
+    if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    const p = saved.pos;
+    if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
+    }
   } catch { /* storage unavailable */ }
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
