@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3 (2026-11-30)
+
+- Runs with any script manager's default settings: in a sandbox (Firefox) it re-runs itself in the page
+- Runs once per page (`window.__xvsRan`)
+
 ## 1.0.2 (2026-11-30)
 
 - Install, `@updateURL` and `@downloadURL` served from jsDelivr (`cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/…`), for networks that can't reach raw.githubusercontent.com. `@main` is cached up to 12 h.

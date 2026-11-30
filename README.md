@@ -12,8 +12,6 @@ A userscript is a single JS file run by a script manager such as [Tampermonkey](
 Have a script manager? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
 Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
 
-Firefox + Tampermonkey: Settings → Advanced → *Content Script API: Content Script*.
-
 ### 2. Extension (manual updates)
 
 | Browser | Download | Load |
