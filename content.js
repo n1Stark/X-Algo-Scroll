@@ -949,7 +949,7 @@
     ['B', 'Bookmark'],
     ['C', 'Switch Related ⇄ Creator'],
     ['P', 'Progress bar on or off'],
-    ['E', 'Hide the controls into a pill'],
+    ['E', 'Hide or show the controls'],
     ['H', 'This help'],
     ['V', 'Open scroll mode (on a post)'],
   ];
@@ -1120,7 +1120,7 @@
   .start.nudge { animation: nudge .5s var(--spring); }
   @keyframes nudge { 30% { transform: translateX(-4px); } 60% { transform: translateX(3px); } }
 
-  /* rail (also the folded bar), pill */
+  /* rail (also the folded bar), and the hide button just below it */
   .rail, .pill {
     position: fixed; z-index: 2147483647; left: 0; top: 0;
     display: flex; flex-direction: column; align-items: center;
@@ -1131,8 +1131,9 @@
   }
   .rail { width: 40px; padding: 5px 0; gap: 1px; }
   .rail.folded { width: 34px; padding: 4px 0; }
-  .rail.folded :is(.grip, .seg, .seg + .sep, .time, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
-  .pill { width: 22px; padding: 6px 0; }
+  .rail.folded :is(.grip, .seg, .seg + .sep, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
+  .rail.tucked { visibility: hidden; }
+  .pill { width: 22px; padding: 1px 0; cursor: default; }
   .pill .ib.small { width: 20px; height: 20px; }
   .pill .ib.small svg { width: 11px; height: 11px; }
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
@@ -1165,7 +1166,7 @@
   #next:hover svg { transform: translateY(2px); }
   #cog[aria-expanded="true"] svg, #cog:hover svg { transform: rotate(60deg); }
   #fold:hover svg { transform: scale(.85); }
-  #unfold:hover svg, #untuck:hover svg { transform: scale(1.12); }
+  #unfold:hover svg, #tuck:hover svg { transform: scale(1.12); }
   #mprev:hover svg { transform: translateY(-2px); }
   #mnext:hover svg { transform: translateY(2px); }
   .ib[data-level="low"] .w2, .ib[data-level="min"] .w2, .ib[data-level="min"] .w1 { opacity: .2; }
@@ -1318,7 +1319,7 @@
   }`;
 
   const ui = (() => {
-    let host, root, wrap, startBtn, rail, pill, help, toastEl, panel, volPop;
+    let host, root, wrap, startBtn, rail, pill, tuckBtn, help, toastEl, panel, volPop;
     let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow;
@@ -1334,22 +1335,23 @@
     const iconButton = (id, label, tip, icon, extra = {}) =>
       el('button', { type: 'button', class: 'ib', id, 'aria-label': label, ...(tip ? { 'data-tip': tip } : {}), ...extra }, svg(icon));
 
-    // Position: nearest side, distance from it and vertical centre, as
-    // fractions of the window. Shared by rail, folded bar and pill.
+    // Rail position: nearest side, distance from it and vertical centre, as
+    // fractions of the window. The hide button sits just below the rail.
     const MARGIN = 16;
+    const PILL_GAP = 6;
+    function stickPill() {
+      pill.style.left = `${rail.offsetLeft + (rail.offsetWidth - pill.offsetWidth) / 2}px`;
+      pill.style.top = `${rail.offsetTop + rail.offsetHeight + PILL_GAP}px`;
+    }
     function place() {
-      const box = shown();
-      if (!box || box.hidden) return;
+      if (!rail || rail.hidden) return;
       const pos = settings.pos ?? { h: 'right', x: MARGIN / innerWidth, y: 0.5 };
-      for (const b of [rail, pill]) {
-        if (b.hidden) continue;
-        const r = { width: b.offsetWidth, height: b.offsetHeight }; // layout size, ignores transforms
-        const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - r.width - 8));
-        const left = pos.h === 'right' ? innerWidth - x - r.width : x;
-        const top = clamp(pos.y * innerHeight - r.height / 2, 8, Math.max(8, innerHeight - r.height - 8));
-        b.style.left = `${left}px`;
-        b.style.top = `${top}px`;
-      }
+      const w = rail.offsetWidth; // layout size, ignores transforms
+      const h = rail.offsetHeight;
+      const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - w - 8));
+      rail.style.left = `${pos.h === 'right' ? innerWidth - x - w : x}px`;
+      rail.style.top = `${clamp(pos.y * innerHeight - h / 2, 8, Math.max(8, innerHeight - h - PILL_GAP - pill.offsetHeight - 8))}px`;
+      stickPill();
       wrap.classList.toggle('left', pos.h === 'left');
       placeMenus();
     }
@@ -1361,9 +1363,9 @@
         y: (r.top + r.height / 2) / innerHeight,
       };
     }
-    // Drag by any non-button area. onClick runs for a click without movement.
+    // Drag by any non-button area.
     const interactive = (t) => t instanceof Element && !!t.closest('button, input');
-    function makeDraggable(box, { onClick } = {}) {
+    function makeDraggable(box) {
       let start = null;
       box.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || interactive(origin(e))) return;
@@ -1381,15 +1383,16 @@
         const r = box.getBoundingClientRect();
         const left = clamp(start.left + dx, 8, innerWidth - r.width - 8);
         box.style.left = `${left}px`;
-        box.style.top = `${clamp(start.top + dy, 8, innerHeight - r.height - 8)}px`;
+        box.style.top = `${clamp(start.top + dy, 8, innerHeight - r.height - PILL_GAP - pill.offsetHeight - 8)}px`;
+        stickPill();
         wrap.classList.toggle('left', left + r.width / 2 < innerWidth / 2);
       });
-      const end = (e) => {
+      const end = () => {
         if (!start) return;
         const moved = start.moved;
         start = null;
         box.classList.remove('dragging');
-        if (!moved) return onClick?.(e);
+        if (!moved) return;
         settings.pos = anchorOf(box.getBoundingClientRect());
         saveSettings();
         place();
@@ -1465,9 +1468,13 @@
     function syncCollapsed() {
       if (!rail) return;
       const viewer = inViewer();
-      rail.hidden = !viewer || settings.tucked;
+      rail.hidden = !viewer;
       rail.classList.toggle('folded', settings.collapsed);
-      pill.hidden = !viewer || !settings.tucked;
+      rail.classList.toggle('tucked', settings.tucked);
+      pill.hidden = !viewer;
+      tuckBtn.replaceChildren(svg(settings.tucked ? P.expand : P.hide));
+      tuckBtn.setAttribute('aria-label', settings.tucked ? 'Show the controls' : 'Hide the controls');
+      tuckBtn.dataset.tip = settings.tucked ? 'Show   E' : 'Hide   E';
       seekBar.hidden = !viewer || !settings.seekbar;
       const box = settings.tucked ? 'pill' : settings.collapsed ? 'folded' : 'rail';
       if (box !== lastBox) { lastBox = box; closeAll(false); }
@@ -1660,19 +1667,15 @@
       const unfold = iconButton('unfold', 'Show all the controls', 'Unfold', P.expand, { class: 'ib small' });
       unfold.onclick = () => toggleCollapsed(false);
 
-      const tuck = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
-      tuck.onclick = () => toggleTucked(true);
-
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, markBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold, tuck);
+      rail.append(grip, seg, sep(), likeBtn, markBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
 
-      // pill (E)
-      pill = el('div', { class: 'pill', role: 'toolbar', 'aria-label': 'Scroll mode controls (hidden)', hidden: '' });
-      const untuck = iconButton('untuck', 'Show the controls', 'Show   E', P.expand, { class: 'ib small' });
-      untuck.onclick = () => toggleTucked(false);
-      pill.append(untuck);
-      makeDraggable(pill, { onClick: () => toggleTucked(false) });
+      // hide button (E), just below the rail; the controls hide into it
+      pill = el('div', { class: 'pill', hidden: '' });
+      tuckBtn = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
+      tuckBtn.onclick = () => toggleTucked();
+      pill.append(tuckBtn);
 
       const volWheel = (e) => {
         e.preventDefault();
@@ -1805,7 +1808,7 @@
             el('ul', {},
               note(P.repeat, 'Skip repeats passes over videos X already showed you in this feed.'),
               note(P.heart, 'Like and Bookmark press X’s own buttons, so X saves them as usual.'),
-              note(P.minimize, 'Fold keeps like, bookmark, previous, play, next and volume. Hide (E) tucks it all into a small pill.'),
+              note(P.minimize, 'Fold keeps like, bookmark, previous, play, time, next and volume. The small button below (or E) hides them into itself.'),
               note(P.cc, 'Captions start off. X’s CC button turns them back on.')))),
         el('p', { class: 'foot' }, 'Press H or click outside to close.'));
 
