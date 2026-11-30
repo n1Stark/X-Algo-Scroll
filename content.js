@@ -1018,8 +1018,8 @@
   .start.nudge { animation: nudge .5s var(--spring); }
   @keyframes nudge { 30% { transform: translateX(-4px); } 60% { transform: translateX(3px); } }
 
-  /* rail, folded bar, pill */
-  .rail, .mini, .pill {
+  /* rail (also the folded bar), pill */
+  .rail, .pill {
     position: fixed; z-index: 2147483647; left: 0; top: 0;
     display: flex; flex-direction: column; align-items: center;
     background: var(--card); box-shadow: var(--shadow); color: var(--fg); border-radius: 999px;
@@ -1028,14 +1028,15 @@
     touch-action: none; cursor: grab; user-select: none; animation: rise .3s var(--out);
   }
   .rail { width: 40px; padding: 5px 0; gap: 1px; }
-  .mini { width: 34px; padding: 4px 0; gap: 1px; }
+  .rail.folded { width: 34px; padding: 4px 0; }
+  .rail.folded :is(.grip, .seg, .seg + .sep, .time, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
   .pill { width: 22px; padding: 6px 0; }
   .pill .ib.small { width: 20px; height: 20px; }
   .pill .ib.small svg { width: 11px; height: 11px; }
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
   .dragging { transition: none !important; cursor: grabbing; }
   .rail.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; transform: scale(.96); }
-  .mini.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .45; }
+  .rail.folded.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .45; transform: none; }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .3; }
   .sep { width: 14px; height: 1px; margin: 3px 0; background: var(--line); flex: none; }
   .grip { width: 16px; height: 6px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 50% / 5.33px 4px repeat-x; opacity: .7; }
@@ -1050,13 +1051,13 @@
   .ib:active { transform: scale(.88); background: var(--press); transition-duration: .08s; }
   .ib[aria-expanded="true"] { background: var(--press); }
   .ib[aria-disabled="true"] { opacity: .35; }
-  .ib.small { width: 26px; height: 26px; color: var(--muted); }
-  .ib.small:hover { color: var(--fg); }
-  .ib.small svg { width: 13px; height: 13px; }
+  .ib.small, .folded :is(#prev, #next, #vol) { width: 26px; height: 26px; color: var(--muted); }
+  .ib.small:hover, .folded :is(#prev, #next, #vol):hover { color: var(--fg); }
+  .ib.small svg, .folded :is(#prev, #next, #vol) svg { width: 13px; height: 13px; }
   .ib.hero { width: 32px; height: 32px; background: var(--hero); color: var(--hero-fg); margin: 2px 0; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
   .ib.hero svg { width: 14px; height: 14px; }
   .ib.hero:hover { background: var(--hero); transform: scale(1.06); }
-  .mini .ib.hero { width: 30px; height: 30px; margin: 0; }
+  .folded .ib.hero { width: 30px; height: 30px; margin: 0; }
   .ib svg { transition: transform .3s var(--spring); }
   #prev:hover svg { transform: translateY(-2px); }
   #next:hover svg { transform: translateY(2px); }
@@ -1218,13 +1219,12 @@
   }`;
 
   const ui = (() => {
-    let host, root, wrap, startBtn, rail, mini, pill, help, toastEl, panel, volPop, miniVol, miniLike, miniMark;
-    let playBtn, miniPlay, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
+    let host, root, wrap, startBtn, rail, pill, help, toastEl, panel, volPop;
+    let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow;
-    const volButton = () => (settings.collapsed ? miniVol : volBtn);
-    const menus = () => [[panel, cogBtn], [volPop, volButton()], [help, null]];
-    const shown = () => (settings.tucked ? pill : settings.collapsed ? mini : rail);
+    const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
+    const shown = () => (settings.tucked ? pill : rail);
 
     function el(tag, attrs = {}, ...children) {
       const n = document.createElement(tag);
@@ -1242,7 +1242,7 @@
       const box = shown();
       if (!box || box.hidden) return;
       const pos = settings.pos ?? { h: 'right', x: MARGIN / innerWidth, y: 0.5 };
-      for (const b of [rail, mini, pill]) {
+      for (const b of [rail, pill]) {
         if (b.hidden) continue;
         const r = { width: b.offsetWidth, height: b.offsetHeight }; // layout size, ignores transforms
         const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - r.width - 8));
@@ -1312,12 +1312,10 @@
       const paused = !v || v.paused;
       wrap.classList.toggle('paused', paused);
       if (playBtn.dataset.state === String(paused)) return;
-      for (const b of [playBtn, miniPlay]) {
-        b.dataset.state = String(paused);
-        b.replaceChildren(svg(paused ? P.play : P.pause));
-        b.setAttribute('aria-label', paused ? 'Play' : 'Pause');
-        b.dataset.tip = paused ? 'Play   Space' : 'Pause   Space';
-      }
+      playBtn.dataset.state = String(paused);
+      playBtn.replaceChildren(svg(paused ? P.play : P.pause));
+      playBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+      playBtn.dataset.tip = paused ? 'Play   Space' : 'Pause   Space';
     }
     function syncVolume() {
       if (!volBtn) return;
@@ -1326,11 +1324,9 @@
       volInput.setAttribute('aria-valuenow', String(Math.round(v * 100)));
       volInput.setAttribute('aria-valuetext', `${Math.round(v * 100)}%`);
       volOut.value = `${Math.round(v * 100)}`;
-      for (const b of [volBtn, miniVol]) {
-        b.dataset.level = v > 0.5 ? 'high' : v > 0.15 ? 'low' : 'min';
-        b.setAttribute('aria-label', `Volume ${Math.round(v * 100)}%`);
-        b.dataset.tip = `Volume ${Math.round(v * 100)}%`;
-      }
+      volBtn.dataset.level = v > 0.5 ? 'high' : v > 0.15 ? 'low' : 'min';
+      volBtn.setAttribute('aria-label', `Volume ${Math.round(v * 100)}%`);
+      volBtn.dataset.tip = `Volume ${Math.round(v * 100)}%`;
     }
     function syncFeed() {
       if (!seg) return;
@@ -1351,37 +1347,33 @@
       const key = JSON.stringify(a);
       if (key === lastActions) return;
       lastActions = key;
-      for (const b of [likeBtn, miniLike]) {
-        b.setAttribute('aria-pressed', String(a.liked));
-        b.setAttribute('aria-disabled', String(!a.canLike));
-        b.setAttribute('aria-label', a.liked ? 'Unlike' : 'Like');
-        b.dataset.tip = a.liked ? 'Unlike   L' : 'Like   L';
-      }
-      for (const b of [markBtn, miniMark]) {
-        b.setAttribute('aria-pressed', String(a.marked));
-        b.setAttribute('aria-disabled', String(!a.canMark));
-        b.setAttribute('aria-label', a.marked ? 'Remove bookmark' : 'Bookmark');
-        b.dataset.tip = a.marked ? 'Remove bookmark   B' : 'Bookmark   B';
-      }
+      likeBtn.setAttribute('aria-pressed', String(a.liked));
+      likeBtn.setAttribute('aria-disabled', String(!a.canLike));
+      likeBtn.setAttribute('aria-label', a.liked ? 'Unlike' : 'Like');
+      likeBtn.dataset.tip = a.liked ? 'Unlike   L' : 'Like   L';
+      markBtn.setAttribute('aria-pressed', String(a.marked));
+      markBtn.setAttribute('aria-disabled', String(!a.canMark));
+      markBtn.setAttribute('aria-label', a.marked ? 'Remove bookmark' : 'Bookmark');
+      markBtn.dataset.tip = a.marked ? 'Remove bookmark   B' : 'Bookmark   B';
     }
     function pulse(kind, on) {
       lastActions = '';
-      for (const b of kind === 'like' ? [likeBtn, miniLike] : [markBtn, miniMark]) {
-        b.setAttribute('aria-pressed', String(on));
-        b.classList.remove('pop-in');
-        void b.offsetWidth;
-        if (on) b.classList.add('pop-in');
-      }
+      const b = kind === 'like' ? likeBtn : markBtn;
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.remove('pop-in');
+      void b.offsetWidth;
+      if (on) b.classList.add('pop-in');
     }
     let lastBox = null;
     function syncCollapsed() {
       if (!rail) return;
       const viewer = inViewer();
-      rail.hidden = !viewer || settings.tucked || settings.collapsed;
-      mini.hidden = !viewer || settings.tucked || !settings.collapsed;
+      rail.hidden = !viewer || settings.tucked;
+      rail.classList.toggle('folded', settings.collapsed);
       pill.hidden = !viewer || !settings.tucked;
       seekBar.hidden = !viewer || !settings.seekbar;
-      if (shown() !== lastBox) { lastBox = shown(); closeAll(false); }
+      const box = settings.tucked ? 'pill' : settings.collapsed ? 'folded' : 'rail';
+      if (box !== lastBox) { lastBox = box; closeAll(false); }
       place();
       requestAnimationFrame(syncFeed);
     }
@@ -1506,7 +1498,7 @@
     function toggle(name) {
       if (name !== 'help' && settings.tucked) toggleTucked(false);
       if (name === 'panel' && settings.collapsed) toggleCollapsed(false);
-      const [pop, button] = { panel: [panel, cogBtn], vol: [volPop, volButton()], help: [help, null] }[name];
+      const [pop, button] = { panel: [panel, cogBtn], vol: [volPop, volBtn], help: [help, null] }[name];
       if (pop.hidden) openMenu(pop, button);
       else closeAll(true);
     }
@@ -1568,35 +1560,15 @@
       cogBtn.onclick = () => toggle('panel');
       const fold = iconButton('fold', 'Fold the controls', 'Fold', P.minimize, { class: 'ib small' });
       fold.onclick = () => toggleCollapsed(true);
+      const unfold = iconButton('unfold', 'Show all the controls', 'Unfold', P.expand, { class: 'ib small' });
+      unfold.onclick = () => toggleCollapsed(false);
 
       const tuck = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
       tuck.onclick = () => toggleTucked(true);
 
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, markBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, tuck);
+      rail.append(grip, seg, sep(), likeBtn, markBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold, tuck);
       makeDraggable(rail);
-
-      // folded bar
-      mini = el('div', { class: 'mini', role: 'toolbar', 'aria-label': 'Scroll mode controls (folded)', 'aria-orientation': 'vertical', hidden: '' });
-      const mprev = iconButton('mprev', 'Previous video', 'Previous   ↑', P.up, { class: 'ib small' });
-      mprev.onclick = () => step(-1);
-      miniPlay = iconButton('mplay', 'Pause', 'Pause   Space', P.pause, { class: 'ib hero' });
-      miniPlay.onclick = togglePlay;
-      const mnext = iconButton('mnext', 'Next video', 'Next   ↓', P.down, { class: 'ib small' });
-      mnext.onclick = () => step(1);
-      miniVol = iconButton('mvol', 'Volume', 'Volume', P.speaker, { class: 'ib small', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'volpop' });
-      miniVol.onclick = () => toggle('vol');
-      const unfold = iconButton('unfold', 'Show all the controls', 'Unfold', P.expand, { class: 'ib small' });
-      unfold.onclick = () => toggleCollapsed(false);
-      miniLike = iconButton('mlike', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
-      miniLike.onclick = () => toggleAction('like');
-      miniMark = iconButton('mmark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
-      miniMark.onclick = () => toggleAction('bookmark');
-      const mtuck = iconButton('mtuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
-      mtuck.onclick = () => toggleTucked(true);
-      const msep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      mini.append(miniLike, miniMark, msep(), mprev, miniPlay, mnext, msep(), miniVol, unfold, mtuck);
-      makeDraggable(mini);
 
       // pill (E)
       pill = el('div', { class: 'pill', role: 'toolbar', 'aria-label': 'Scroll mode controls (hidden)', hidden: '' });
@@ -1610,7 +1582,7 @@
         e.stopPropagation();
         setVolume(settings.volume + (e.deltaY < 0 ? 0.01 : -0.01));
       };
-      for (const b of [volBtn, miniVol]) b.addEventListener('wheel', volWheel, { passive: false });
+      volBtn.addEventListener('wheel', volWheel, { passive: false });
 
       // volume
       volPop = el('div', { class: 'pop vol', id: 'volpop', hidden: '' });
@@ -1743,7 +1715,7 @@
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
 
-      wrap.append(startBtn, seekBar, rail, mini, pill, volPop, panel, help, toastEl);
+      wrap.append(startBtn, seekBar, rail, pill, volPop, panel, help, toastEl);
       syncTheme();
       syncVolume();
       syncPanel();
@@ -1869,7 +1841,6 @@
       setIdle(idle) {
         const on = idle && !ui.anyOpen() && !wrap?.classList.contains('paused');
         rail?.classList.toggle('idle', on);
-        mini?.classList.toggle('idle', on);
         pill?.classList.toggle('idle', on);
       },
     };
