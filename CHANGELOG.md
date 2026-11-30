@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.9 (2026-11-30)
+
+- Click outside the comments now closes them on x.com: the viewer itself sits in X's `#layers`, so only X's popups (menus, dialogs, hover cards) without the feed are exempt.
+
+## 1.0.8 (2026-11-30)
+
+- Comments open on every visit to scroll mode; T, the button or a click outside closes them until the next visit. Nothing saved.
+- A click outside the comments only closes them, like the menus: X's overlay doesn't open. X's own menus and dialogs from the comments still work.
+- Comments icon in Twitter blue.
+
+## 1.0.7 (2026-11-30)
+
+- Comments button on the control strip, key **T**: turns on X's own comment drawer, which X builds into the viewer but never shows. Floats over the right edge as glass in X's colours, follows each swipe, remembered. Off by default.
+- In the drawer, x.com links and posts open in a new tab, so the feed stays. Wheel and drag over it scroll the replies, not the feed.
+- The caption box steps aside from the drawer.
 ## 1.0.6 (2026-11-30)
 
 - Repost button on the control strip, key **R**: presses X's repost button and picks *Repost* (or *Undo repost*) from X's menu; never Quote. Green when reposted, flashes like L/B.

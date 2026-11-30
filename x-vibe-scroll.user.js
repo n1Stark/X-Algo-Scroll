@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.6
+// @version      1.0.9
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -58,12 +58,14 @@
     repost: '[data-testid="retweet"], [data-testid="unretweet"]',
     reposted: 'unretweet',
     repostConfirm: '[data-testid="retweetConfirm"], [data-testid="unretweetConfirm"]',
+    // the viewer's desktop comments drawer (built in, never turned on by X)
+    drawer: '[data-testid="immersive-viewer-desktop-conversation-drawer"]',
     phoneWidth: 400,
     // React fiber key prefix on DOM nodes
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.6'; // keep in step with @version
+  const VERSION = '1.0.9'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -754,6 +756,7 @@
   // X's alone: no swipe, no step, nothing behind it reacts.
   const X_UI = '[data-testid^="immersive-tweet-ui-content-container-"]';
   const X_CONTROL = 'a[href], button, [role="button"], [role="link"], [role="slider"], [role="menuitem"], [role="tab"], [role="checkbox"], input, textarea, select, label';
+  const inDrawer = (t) => t instanceof Element && !!t.closest(X.drawer);
   const xUiShowing = () => !guardEl.isConnected && !stealthEl?.isConnected;
   const onXControl = (t) => xUiShowing() && t instanceof Element && !!t.closest(X_UI) && !!t.closest(X_CONTROL);
   function inXScroller(t, dy) {
@@ -771,7 +774,7 @@
     if (!live() || e.ctrlKey || scrollBroken) return;
     const t = origin(e);
     const feed = feedEl();
-    if (ui.owns(t) || !feed || !(t instanceof Node) || !onFeed(t, e) || inXScroller(t, e.deltaY)) return;
+    if (ui.owns(t) || !feed || !(t instanceof Node) || inDrawer(t) || !onFeed(t, e) || inXScroller(t, e.deltaY)) return;
     if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -790,7 +793,7 @@
     if (!live() || e.pointerType !== 'mouse' || e.button !== 0) return;
     const t = origin(e);
     const feed = feedEl();
-    if (ui.owns(t) || !feed || !(t instanceof Element) || !onFeed(t, e) || onXControl(t)) return;
+    if (ui.owns(t) || !feed || !(t instanceof Element) || inDrawer(t) || !onFeed(t, e) || onXControl(t)) return;
     // leave real controls alone
     if (t.closest(`a[href], button, [role="slider"], input, textarea, ${X.like}, ${X.bookmark}, ${X.repost}`)) return;
     swipe = { x: e.clientX, y: e.clientY, moved: false };
@@ -993,6 +996,92 @@
     captionsDoneFor = set;
     set(false);
   }
+
+  // Comments (T). X's viewer has a desktop layout with the post's replies in
+  // a drawer, following each swipe, but never turns it on: wide screens go to
+  // the post page instead. It is one useState flag in the viewer component,
+  // the one after [unused = false] and [current post]; we set it, and float
+  // the drawer over the right edge as glass in X's own colours.
+  const drawerEl = () => document.querySelector(X.drawer);
+  function xDrawerSwitch() {
+    let f = fiberOf(feedEl() ?? document.body);
+    for (let n = 0; f && n < 120; f = f.return, n++) {
+      const p = f.memoizedProps;
+      if (!p || !('pinnedTweetId' in p) || typeof p.fetchTweetIfNeeded !== 'function') continue;
+      const s = [];
+      for (let h = f.memoizedState; h; h = h.next) if (typeof h.queue?.dispatch === 'function') s.push(h);
+      for (let i = 0; i + 2 < s.length; i++) {
+        const post = s[i + 1].memoizedState;
+        if (s[i].memoizedState === false && (post === null || typeof post?.id_str === 'string') && typeof s[i + 2].memoizedState === 'boolean') return s[i + 2].queue.dispatch;
+      }
+      return null;
+    }
+    return null;
+  }
+  const drawerStyle = document.createElement('style');
+  function paintDrawer() {
+    const bg = getComputedStyle(document.body).backgroundColor || 'rgb(0, 0, 0)';
+    const css = `${X.drawer} { position: fixed !important; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: color-mix(in srgb, ${bg} 70%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 6px 22px rgba(0, 0, 0, .3); }
+${X.drawer} > * { flex: 1 1 auto; width: 100% !important; min-height: 0; background: transparent !important; border: 0 !important; }
+${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent !important; }`;
+    if (drawerStyle.textContent !== css) drawerStyle.textContent = css;
+    if (!drawerStyle.isConnected) document.documentElement.append(drawerStyle);
+  }
+  // Open on every visit to scroll mode; T, the button or a click outside
+  // closes it until the next visit.
+  let commentsOpen = true;
+  let drawerTries = 0;
+  let drawerWas = false;
+  function syncComments() {
+    const want = live() && commentsOpen;
+    const has = !!drawerEl();
+    if (has !== drawerWas) { drawerWas = has; ui.placeCap(); }
+    if (want) paintDrawer();
+    else if (!has) drawerStyle.remove();
+    if (want === has) { if (has) drawerTries = 0; return; }
+    if (want && drawerTries >= 8) return;
+    xDrawerSwitch()?.(want);
+    if (want && ++drawerTries === 8) {
+      commentsOpen = false;
+      ui.syncComments();
+      toast('Couldn’t open X’s comments', 'no comments drawer in X’s viewer', 'warn');
+    }
+  }
+  function toggleComments(force) {
+    commentsOpen = typeof force === 'boolean' ? force : !commentsOpen;
+    drawerTries = 0;
+    ui.syncComments();
+    syncComments();
+  }
+  // A click outside the comments only closes them (like the menus): it goes
+  // nowhere else. Our controls and X's popups (menus, dialogs, hover cards)
+  // still work; the viewer itself is a dialog, so only those without the feed.
+  const X_POPUP = '[role="menu"], [role="listbox"], [role="dialog"], [aria-modal="true"], [data-testid="HoverCard"]';
+  const inXPopup = (t) => { const p = t instanceof Element && t.closest(X_POPUP); return !!p && !p.contains(feedEl()); };
+  addEventListener('pointerdown', (e) => {
+    const t = origin(e);
+    if (!live() || !drawerEl() || inDrawer(t) || ui.owns(t) || ui.anyOpen() || inXPopup(t)) return;
+    toggleComments(false);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    eatClick = true;
+    setTimeout(() => (eatClick = false), 1500); // in case no click follows
+  }, true);
+  // In the comments, x.com links and posts open in a new tab, so the feed
+  // stays. Buttons, the reply box and other sites' links stay X's.
+  addEventListener('click', (e) => {
+    const t = origin(e);
+    if (!live() || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !inDrawer(t) || typing(t)) return;
+    let a = t.closest('a[href]');
+    if (!a) {
+      if (t.closest('button, [role="button"], [role="menuitem"], [role="tab"], input, label')) return;
+      a = t.closest('article')?.querySelector('a[href*="/status/"] time')?.closest('a[href]');
+    }
+    if (!a || new URL(a.href).origin !== location.origin) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    window.open(a.href, '_blank', 'noopener');
+  }, true);
   // Keeps X's UI invisible while it is shown for a press.
   const STEALTH = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; transition: none !important; }';
   let stealthEl = null;
@@ -1163,6 +1252,7 @@
     ['L', 'Like'],
     ['B', 'Bookmark'],
     ['R', 'Repost'],
+    ['T', 'Comments'],
     ['C', 'Switch Algorithmic ⇄ Creator'],
     ['P', 'Progress bar on or off'],
     ['D', 'Caption box on or off'],
@@ -1195,6 +1285,7 @@
         l: () => toggleAction('like'),
         b: () => toggleAction('bookmark'),
         r: () => toggleAction('repost'),
+        t: () => toggleComments(),
         c: () => switchFeed(urlMode() === 'creator' ? 'related' : 'creator'),
         p: toggleSeekbar,
         d: () => ui.toggleCaption(),
@@ -1203,7 +1294,7 @@
         v: close,
       };
       if (e.shiftKey) return;
-      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrcpdehv'.includes(k) ? null : actions[k];
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtcpdehv'.includes(k) ? null : actions[k];
       if (act) stop(e, act);
     },
     true
@@ -1228,6 +1319,7 @@
     speaker: '<path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" fill="currentColor" stroke-linejoin="round"/><path class="w1" d="M15 9.5a3.5 3.5 0 010 5"/><path class="w2" d="M17.5 7a7 7 0 010 10"/>',
     heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0112 7.3 4.3 4.3 0 0119.5 10c0 5.6-7.5 10-7.5 10z"/>',
     repost: '<path d="M4.5 9l3-3 3 3M7.5 6v9.5a2 2 0 002 2H13"/><path d="M19.5 15l-3 3-3-3M16.5 18V8.5a2 2 0 00-2-2H11"/>',
+    talk: '<path d="M12 4.5c4.4 0 8 2.9 8 6.5s-3.6 6.5-8 6.5c-.9 0-1.8-.1-2.6-.4L5 19l1.1-3.6C4.8 14.2 4 12.7 4 11c0-3.6 3.6-6.5 8-6.5z" stroke-linejoin="round"/>',
     mark: '<path d="M7 4.5h10a.5.5 0 01.5.5v14.6l-6-4.1-5.5 4.1V5a.5.5 0 01.5-.5z" transform="translate(.5 0)"/>',
     minimize: '<path d="M14 4v6h6M10 20v-6H4"/>',
     expand: '<path d="M14 4h6v6M10 20H4v-6"/>',
@@ -1460,6 +1552,7 @@
   .act.mark[aria-pressed="true"] { color: var(--mark); }
   .act.rt[aria-pressed="true"] { color: var(--repost); }
   .act.rt[aria-pressed="true"] svg path { fill: none; }
+  .act.talk, .root[data-look="minimal"] .rail .act.talk { color: var(--mark); }
   .act.pop-in svg { animation: beat .45s var(--spring); }
   @keyframes beat { 30% { transform: scale(1.35); } }
 
@@ -1711,7 +1804,7 @@
 
   const ui = (() => {
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
-    let playBtn, likeBtn, markBtn, rtBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
+    let playBtn, likeBtn, markBtn, rtBtn, talkBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
@@ -2176,6 +2269,8 @@
       markBtn.onclick = () => toggleAction('bookmark');
       rtBtn = iconButton('repost', 'Repost', 'Repost   R', P.repost, { class: 'ib act rt', 'aria-pressed': 'false' });
       rtBtn.onclick = () => toggleAction('repost');
+      talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'true' });
+      talkBtn.onclick = () => toggleComments();
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
       prev.onclick = () => step(-1);
@@ -2205,7 +2300,7 @@
       unfold.onclick = () => toggleCollapsed(false);
 
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, markBtn, rtBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      rail.append(grip, seg, sep(), likeBtn, markBtn, rtBtn, talkBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
 
       // hide button (E), just below the rail; the controls hide into it
@@ -2381,7 +2476,7 @@
       const keys = (k) => k.split('  ').map((x) => (x === '+' ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x)));
       const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
-      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
+      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
@@ -2687,7 +2782,7 @@
       const p = settings.capSpot ?? { x: 0.5, y: (innerHeight - 56) / innerHeight }; // lower centre, above the progress bar
       let left = clamp(p.x * innerWidth - w / 2, 8, maxLeft);
       const top = clamp(p.y * innerHeight - h, 8, Math.max(8, innerHeight - h - 8));
-      for (const c of [rail, pill]) {
+      for (const c of [rail, pill, drawerEl()]) {
         if (!c || c.hidden || (c === rail && c.classList.contains('tucked')) || !c.offsetWidth) continue;
         const r = c.getBoundingClientRect();
         if (left < r.right + 12 && left + w > r.left - 12 && top < r.bottom + 12 && top + h > r.top - 12) {
@@ -2819,6 +2914,8 @@
       syncProgress,
       syncFeed,
       syncActions,
+      syncComments: () => talkBtn?.setAttribute('aria-pressed', String(commentsOpen)),
+      placeCap,
       syncTheme,
       pulse,
       toggle,
@@ -2895,7 +2992,8 @@
       ui.syncCaption();
       captionsOff();
     }
-    if (now && !wasInViewer) { wake(); ui.introGuide(); }
+    if (now) syncComments();
+    if (now && !wasInViewer) { wake(); ui.introGuide(); toggleComments(true); }
     if (wasInViewer && !now) {
       xUiGuard(false);
       // Left the feed: refresh the width now and while X re-lays out the page.
