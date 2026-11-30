@@ -31,7 +31,7 @@ One IIFE, in order:
    - `close`, `addressChanged`: restore width, switches and cache.
 4. **Quality**: `findHls` + `applyQuality` set the hls.js level. Fallback: `pickVariant` trims master playlists in X's XHR responses. No own requests.
 5. **Feed**: `step` (X's pager, scroll fallback), wheel (one gesture = one step, 180 ms quiet), drag, `checkCreatorEnd`, skip repeats (post id + media id).
-6. **X overlay**: `xUiGuard` hides it until the video is clicked. `stealth` + `pressX` + `toggleAction` drive X's like/bookmark buttons. `onXControl`, `inXScroller` pass through X's own input while its overlay shows.
+6. **X overlay**: `xUiGuard` hides it until the video is clicked. `stealth` + `pressX` + `toggleAction` drive X's like/bookmark/repost buttons. Repost opens X's menu; `pressX` picks `retweetConfirm` / `unretweetConfirm` from it (menu kept at opacity 0) before X's UI hides again. `onXControl`, `inXScroller` pass through X's own input while its overlay shows.
 7. **Keys**: one capture-phase `keydown`. Keys never wake the controls.
 8. **UI** (`ui`): shadow root. Styles in `CSS`; icons in `P` (constant SVG via `DOMParser`).
 9. **Loop**: one `requestAnimationFrame`, active only in the viewer: time, progress, guide, caption.
@@ -79,4 +79,4 @@ One IIFE, in order:
 No in-repo suite. Development used a Playwright-driven mock of the x.com parts the script uses (177 checks at 1.0). Manual pass before release, one package active at a time:
 - Extension: Firefox `about:debugging`; Chromium *Load unpacked*.
 - Userscript: Tampermonkey.
-- Cover: both feeds, wheel actions, like/bookmark, caption links, power, hide.
+- Cover: both feeds, wheel actions, like/bookmark/repost, caption links, power, hide.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6 (2026-11-30)
+
+- Repost button on the control strip, key **R**: presses X's repost button and picks *Repost* (or *Undo repost*) from X's menu; never Quote. Green when reposted, flashes like L/B.
+- Skips 1.0.4/1.0.5 (used for Safari test builds)
+
 ## 1.0.3 (2026-11-30)
 
 - Runs with any script manager's default settings: in a sandbox (Firefox) it re-runs itself in the page

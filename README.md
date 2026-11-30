@@ -32,7 +32,7 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 - **Navigation:** wheel (1 flick = 1 video), drag, **↑ / ↓**
 - **Wheel on controls:** play = speed, next = like + move, time = ±1 s, speaker = ±1%
 - **Caption box:** full post text, bold/italic, emoji, #tag and @user links. Fold, pin, move, resize.
-- **Like / bookmark:** **L** / **B**, through X's own buttons
+- **Like / bookmark / repost:** **L** / **B** / **R**, through X's own buttons. Repost is a plain repost (no quote); pressing again undoes it. Reposts are public.
 - **Quality and speed:** Auto, Best or fixed height; 0.5×–2×
 - **Skip repeats:** skips seen posts and reposted media, but never on scroll-back
 - **Controls:** sleep until the mouse is near, fold, hide (**E**), drag
@@ -48,7 +48,7 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 | Space | Play / pause |
 | ↑ / ↓ | Previous / next video |
 | ← / → | −5 s / +5 s |
-| L / B | Like / bookmark |
+| L / B / R | Like / bookmark / repost |
 | C | Algorithmic ⇄ Creator |
 | P | Progress bar |
 | D | Caption box |

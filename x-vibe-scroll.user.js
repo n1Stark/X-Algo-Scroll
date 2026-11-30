@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.3
+// @version      1.0.6
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -54,12 +54,16 @@
     liked: 'unlike',
     bookmark: '[data-testid="bookmark"], [data-testid="removeBookmark"]',
     bookmarked: 'removeBookmark',
+    // repost opens a menu: Repost / Undo repost (we never pick Quote)
+    repost: '[data-testid="retweet"], [data-testid="unretweet"]',
+    reposted: 'unretweet',
+    repostConfirm: '[data-testid="retweetConfirm"], [data-testid="unretweetConfirm"]',
     phoneWidth: 400,
     // React fiber key prefix on DOM nodes
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.3'; // keep in step with @version
+  const VERSION = '1.0.6'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -788,7 +792,7 @@
     const feed = feedEl();
     if (ui.owns(t) || !feed || !(t instanceof Element) || !onFeed(t, e) || onXControl(t)) return;
     // leave real controls alone
-    if (t.closest(`a[href], button, [role="slider"], input, textarea, ${X.like}, ${X.bookmark}`)) return;
+    if (t.closest(`a[href], button, [role="slider"], input, textarea, ${X.like}, ${X.bookmark}, ${X.repost}`)) return;
     swipe = { x: e.clientX, y: e.clientY, moved: false };
   }, true);
   addEventListener('pointermove', (e) => {
@@ -913,7 +917,7 @@
     },
   };
 
-  // Like / bookmark: press X's own buttons for the current post.
+  // Like / bookmark / repost: press X's own buttons for the current post.
 
   // The video's slide: the widest ancestor holding no other feed video
   // (each slide also has a blurred copy of its video).
@@ -1010,8 +1014,22 @@
     return b;
   }
   // Press X's button. Returns the prior state (true = active), or null if not found.
-  async function pressX(sel, onSel) {
-    const press = (b) => { const was = b.dataset.testid === onSel; b.click(); return was; };
+  const menuEl = document.createElement('style');
+  // confirm: the menu item to pick after the press (repost), clicked before X's UI hides again.
+  async function pressX(sel, onSel, confirm) {
+    const press = async (b) => {
+      const was = b.dataset.testid === onSel;
+      if (!confirm) { b.click(); return was; }
+      // X's menu stays invisible while we pick from it
+      menuEl.textContent = `[role="menu"]:has(${confirm}) { opacity: 0 !important; }`;
+      document.documentElement.append(menuEl);
+      b.click();
+      let c = document.querySelector(confirm);
+      for (let i = 0; !c && i < 15; i++) { await later(40); c = document.querySelector(confirm); }
+      c?.click();
+      setTimeout(() => menuEl.remove(), 300);
+      return c ? was : null;
+    };
     let b = xButton(sel);
     if (b) return press(b);
     const show = xUiSwitch();
@@ -1019,7 +1037,7 @@
       stealth(true);
       show(false);
       b = await poll(sel, 15, 40);
-      const was = b ? press(b) : null;
+      const was = b ? await press(b) : null;
       // hide X's UI again after the press
       setTimeout(() => { show(true); stealth(false); }, 120);
       if (b) return was;
@@ -1030,22 +1048,25 @@
   function actionState() {
     const like = xButton(X.like);
     const mark = xButton(X.bookmark);
+    const rt = xButton(X.repost);
     const t = getState()?.entities?.tweets?.entities?.[currentTweetId()];
     return {
       canLike: !!like || !!t,
       liked: like ? like.dataset.testid === X.liked : !!(t?.favorited ?? t?.legacy?.favorited),
       canMark: !!mark || !!t,
       marked: mark ? mark.dataset.testid === X.bookmarked : !!(t?.bookmarked ?? t?.legacy?.bookmarked),
+      canRepost: !!rt || !!t,
+      reposted: rt ? rt.dataset.testid === X.reposted : !!(t?.retweeted ?? t?.legacy?.retweeted),
     };
   }
   let pressing = false;
   async function toggleAction(kind) {
     if (pressing) return;
     pressing = true;
-    const like = kind === 'like';
+    const [sel, onSel, confirm] = { like: [X.like, X.liked], bookmark: [X.bookmark, X.bookmarked], repost: [X.repost, X.reposted, X.repostConfirm] }[kind];
     try {
-      const was = await pressX(like ? X.like : X.bookmark, like ? X.liked : X.bookmarked);
-      if (was === null) return toast(like ? 'Couldn’t reach X’s like button' : 'Couldn’t reach X’s bookmark button', 'no X action button for the video on screen', 'warn');
+      const was = await pressX(sel, onSel, confirm);
+      if (was === null) return toast(`Couldn’t reach X’s ${kind} button`, 'no X action button for the video on screen', 'warn');
       ui.pulse(kind, !was);
       setTimeout(ui.syncActions, 350);
     } finally {
@@ -1141,6 +1162,7 @@
     ['←  →', 'Back or forward 5 seconds'],
     ['L', 'Like'],
     ['B', 'Bookmark'],
+    ['R', 'Repost'],
     ['C', 'Switch Algorithmic ⇄ Creator'],
     ['P', 'Progress bar on or off'],
     ['D', 'Caption box on or off'],
@@ -1172,6 +1194,7 @@
         ArrowLeft: () => seekBy(-5), ArrowRight: () => seekBy(5),
         l: () => toggleAction('like'),
         b: () => toggleAction('bookmark'),
+        r: () => toggleAction('repost'),
         c: () => switchFeed(urlMode() === 'creator' ? 'related' : 'creator'),
         p: toggleSeekbar,
         d: () => ui.toggleCaption(),
@@ -1180,7 +1203,7 @@
         v: close,
       };
       if (e.shiftKey) return;
-      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbcpdehv'.includes(k) ? null : actions[k];
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrcpdehv'.includes(k) ? null : actions[k];
       if (act) stop(e, act);
     },
     true
@@ -1204,6 +1227,7 @@
     pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
     speaker: '<path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" fill="currentColor" stroke-linejoin="round"/><path class="w1" d="M15 9.5a3.5 3.5 0 010 5"/><path class="w2" d="M17.5 7a7 7 0 010 10"/>',
     heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0112 7.3 4.3 4.3 0 0119.5 10c0 5.6-7.5 10-7.5 10z"/>',
+    repost: '<path d="M4.5 9l3-3 3 3M7.5 6v9.5a2 2 0 002 2H13"/><path d="M19.5 15l-3 3-3-3M16.5 18V8.5a2 2 0 00-2-2H11"/>',
     mark: '<path d="M7 4.5h10a.5.5 0 01.5.5v14.6l-6-4.1-5.5 4.1V5a.5.5 0 01.5-.5z" transform="translate(.5 0)"/>',
     minimize: '<path d="M14 4v6h6M10 20v-6H4"/>',
     expand: '<path d="M14 4h6v6M10 20H4v-6"/>',
@@ -1273,6 +1297,7 @@
     --glass: blur(18px) saturate(1.4);
     --heart: #f91880;
     --mark: #1d9bf0;
+    --repost: #00ba7c;
     --spring: cubic-bezier(.34, 1.56, .64, 1);
     --out: cubic-bezier(.2, .8, .2, 1);
     font: 500 calc(13px * var(--ts, 1))/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
@@ -1428,11 +1453,13 @@
   #unfold:hover svg, #tuck:hover svg { transform: scale(1.12); }
   .ib[data-level="low"] .w2, .ib[data-level="min"] .w2, .ib[data-level="min"] .w1 { opacity: .2; }
   .ib .w1, .ib .w2 { transition: opacity .2s; }
-  /* like / bookmark */
+  /* like / bookmark / repost */
   .act svg { width: 13px; height: 13px; }
   .act[aria-pressed="true"] svg path { fill: currentColor; }
   .act.like[aria-pressed="true"] { color: var(--heart); }
   .act.mark[aria-pressed="true"] { color: var(--mark); }
+  .act.rt[aria-pressed="true"] { color: var(--repost); }
+  .act.rt[aria-pressed="true"] svg path { fill: none; }
   .act.pop-in svg { animation: beat .45s var(--spring); }
   @keyframes beat { 30% { transform: scale(1.35); } }
 
@@ -1684,7 +1711,7 @@
 
   const ui = (() => {
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
-    let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
+    let playBtn, likeBtn, markBtn, rtBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
@@ -1849,10 +1876,13 @@
       markBtn.setAttribute('aria-pressed', String(a.marked));
       markBtn.setAttribute('aria-disabled', String(!a.canMark));
       markBtn.setAttribute('aria-label', a.marked ? 'Remove bookmark' : 'Bookmark');
+      rtBtn.setAttribute('aria-pressed', String(a.reposted));
+      rtBtn.setAttribute('aria-disabled', String(!a.canRepost));
+      rtBtn.setAttribute('aria-label', a.reposted ? 'Undo repost' : 'Repost');
     }
     function pulse(kind, on) {
       lastActions = '';
-      const b = kind === 'like' ? likeBtn : markBtn;
+      const b = { like: likeBtn, bookmark: markBtn, repost: rtBtn }[kind];
       b.setAttribute('aria-pressed', String(on));
       b.classList.remove('pop-in');
       void b.offsetWidth;
@@ -2144,6 +2174,8 @@
       likeBtn.onclick = () => toggleAction('like');
       markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
       markBtn.onclick = () => toggleAction('bookmark');
+      rtBtn = iconButton('repost', 'Repost', 'Repost   R', P.repost, { class: 'ib act rt', 'aria-pressed': 'false' });
+      rtBtn.onclick = () => toggleAction('repost');
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
       prev.onclick = () => step(-1);
@@ -2173,7 +2205,7 @@
       unfold.onclick = () => toggleCollapsed(false);
 
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, markBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      rail.append(grip, seg, sep(), likeBtn, markBtn, rtBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
 
       // hide button (E), just below the rail; the controls hide into it
@@ -2349,7 +2381,7 @@
       const keys = (k) => k.split('  ').map((x) => (x === '+' ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x)));
       const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
-      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
+      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
