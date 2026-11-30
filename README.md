@@ -1,17 +1,15 @@
 # X Vibe Scroll (Browser)
 
-Unlocks X's algorithmic video feed on desktop, where X ships it but keeps it switched off. Adds a compact control strip.
+Unlocks X's algorithmic video feed on Web Browsers (Desktop). The feed is in x.com's own web app but is disabled for desktop almost all the time. This script enables the mode and adds a compact control strip.
 
 ## 📦 Install
 
-Requires a logged-in x.com session. Pick one method; if both are active, disable the other.
+For those that dont want another lousy extension i recommend the script manager route. swift and easy to install and resides in your own script library, and doesn't have to be re-added after restart.
 
 ### 1. Userscript (recommended)
-
-A userscript is a single JS file run by a script manager such as [Tampermonkey](https://www.tampermonkey.net/) or Violentmonkey. It installs in one click and auto-updates.
+A userscript is a single JS file run by a script manager such as [Tampermonkey](https://www.tampermonkey.net/) . It installs in one click and auto-updates.
 
 Have a script manager? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
-
 Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
 
 ### 2. Extension (manual updates)
