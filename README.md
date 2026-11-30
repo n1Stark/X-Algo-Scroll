@@ -4,7 +4,7 @@ Unlocks X's algorithmic video feed on Web Browsers (Desktop). The feed is in x.c
 
 ## 📦 Install
 
-For Simplicity, i recommend the Userscript. Userscript doesn't have to be re-added after restart neither.
+For simplicity, i recommend the Userscript. Userscript doesn't have to be re-added after restart neither.
 
 ### 1. Userscript (recommended)
 A userscript is a bunch of code running on a browser add-on like [Tampermonkey](https://www.tampermonkey.net/) etc. . It installs in one click and auto-updates.
