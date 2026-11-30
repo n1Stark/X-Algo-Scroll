@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      1.8
+// @version      1.9
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.8'; // keep in step with @version
+  const VERSION = '1.9'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -71,23 +71,24 @@
   // Settings, stored in x.com localStorage.
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  const TEXT_SCALES = [0.85, 1, 1.15, 1.3, 1.5];
   const FEEDS = ['related', 'creator'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, timeOn: true, capAt: null, off: false, tips: 'small', capFont: 'm', solid: false, calm: false };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, off: false, theme: 'dark', textScale: 1, tips: true };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'timeOn', 'off', 'solid', 'calm']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
     }
-    if (['off', 'small', 'large'].includes(saved.tips)) settings.tips = saved.tips;
-    if (['s', 'm', 'l'].includes(saved.capFont)) settings.capFont = saved.capFont;
-    const cp = saved.capAt;
-    if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capAt = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
+    if (saved.theme === 'light' || saved.theme === 'dark') settings.theme = saved.theme;
+    if (TEXT_SCALES.includes(saved.textScale)) settings.textScale = saved.textScale;
+    const cp = saved.capSpot;
+    if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capSpot = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
   } catch { /* storage unavailable */ }
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
@@ -569,7 +570,7 @@
       repeats.newFeed();
       navigate(viewerUrl(post.user, post.id, mode), true);
       hopUntil = 0;
-      toast(mode === 'creator' ? `@${post.user}’s videos` : 'X algorithm', '', mode);
+      toast(mode === 'creator' ? `@${post.user}’s videos` : 'Algorithmic', '', mode);
       verify(post);
     }, 80);
   }
@@ -1078,13 +1079,13 @@
     ['←  →', 'Back or forward 5 seconds'],
     ['L', 'Like'],
     ['B', 'Bookmark'],
-    ['C', 'Switch X algorithm ⇄ Creator'],
+    ['C', 'Switch Algorithmic ⇄ Creator'],
     ['P', 'Progress bar on or off'],
     ['D', 'Caption box on or off'],
     ['E', 'Hide or show the controls'],
     ['H', 'This help'],
     ['V', 'Open or close scroll mode'],
-    ['⇧ X', 'Controls off or on'],
+    ['⇧ X', 'Power'],
   ];
   addEventListener(
     'keydown',
@@ -1154,6 +1155,8 @@
     line: '<path d="M4 12h8"/><path d="M12 12h8" opacity=".35"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>',
     bars: '<path d="M6 19v-4M10 19V9M14 19v-7M18 19V5"/>',
     repeat: '<path d="M4 11V9.5A3.5 3.5 0 017.5 6H19"/><path d="M16 3l3 3-3 3"/><path d="M20 13v1.5a3.5 3.5 0 01-3.5 3.5H5"/><path d="M8 21l-3-3 3-3"/>',
+    tip: '<path d="M5 6.5h14a1.5 1.5 0 011.5 1.5v7a1.5 1.5 0 01-1.5 1.5h-7l-4 3v-3H5A1.5 1.5 0 013.5 15V8A1.5 1.5 0 015 6.5z"/>',
+    size: '<path d="M3.5 18l4.5-12 4.5 12M5.2 13.5h5.6"/><path d="M14.5 18l3-8 3 8M15.6 15.3h3.8"/>',
     eye: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/>',
     power: '<path d="M12 4v7.5"/><path d="M7.2 7.3a7 7 0 109.6 0"/>',
     hide: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 4.5l15 15"/>',
@@ -1187,12 +1190,6 @@
   };
 
   // 'light' or 'dark', from X's page background.
-  function xTheme() {
-    const c = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g)?.map(Number);
-    if (!c || (c.length > 3 && c[3] < 0.5)) return 'dark';
-    return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > 150 ? 'light' : 'dark';
-  }
-
   const CSS = `
   :host { all: initial; }
   * { box-sizing: border-box; }
@@ -1209,12 +1206,12 @@
     --thumb: rgba(255, 255, 255, .18);
     --hero: #f5f7f8;
     --hero-fg: #0f1419;
-    --shadow: 0 6px 22px rgba(0, 0, 0, .3), 0 0 0 1px rgba(255, 255, 255, .07);
+    --shadow: 0 6px 22px rgba(0, 0, 0, .3);
     --heart: #f91880;
     --mark: #1d9bf0;
     --spring: cubic-bezier(.34, 1.56, .64, 1);
     --out: cubic-bezier(.2, .8, .2, 1);
-    font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 500 calc(13px * var(--ts, 1))/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     color: var(--fg);
     -webkit-font-smoothing: antialiased;
   }
@@ -1231,14 +1228,14 @@
     --thumb: #ffffff;
     --hero: #0f1419;
     --hero-fg: #ffffff;
-    --shadow: 0 6px 22px rgba(15, 20, 25, .12), 0 0 0 1px rgba(15, 20, 25, .06);
+    --shadow: 0 6px 22px rgba(15, 20, 25, .12);
   }
   [hidden] { display: none !important; }
   button { font: inherit; color: inherit; margin: 0; }
   svg { width: 16px; height: 16px; display: block; }
   button:focus-visible, input:focus-visible, .seek:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   kbd {
-    display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px;
+    display: inline-block; min-width: 20px; padding: 1px 6px; border: 0;
     border-radius: 6px; background: var(--soft); font: 600 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
     text-align: center; color: var(--fg); white-space: pre;
   }
@@ -1254,7 +1251,7 @@
     transition: opacity .18s, gap .25s var(--out), transform .2s var(--spring);
   }
   .start.on { opacity: .9; pointer-events: auto; transform: none; }
-  .start .label { max-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; transition: max-width .3s var(--out); }
+  .start .label { max-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: calc(12px * var(--ts, 1)); font-weight: 600; transition: max-width .3s var(--out); }
   .start kbd { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #fff; min-width: 18px; padding: 0 5px; }
   .start.on:hover, .start.on:focus-visible { opacity: 1; gap: 7px; }
   .start:hover .label, .start:focus-visible .label { max-width: 160px; }
@@ -1277,8 +1274,20 @@
   .rail.tucked { visibility: hidden; }
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
   .dragging { transition: none !important; cursor: grabbing; }
-  .rail.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; transform: scale(.96); }
-  .pill.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; }
+  .rail { transition: opacity .35s var(--out), transform .35s var(--out), background .35s, box-shadow .35s; }
+  .rail > * { transition: opacity .35s var(--out); }
+  .rail.idle:not(:hover):not(:focus-within):not(.dragging) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .rail.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; }
+  /* the time stays, dim; it fades last and lights up under the mouse */
+  .rail.idle:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: .35; transition: opacity .6s var(--out) 1.2s; }
+  .rail.idle > .time:hover { opacity: 1 !important; transition-delay: 0s !important; }
+  .pill { transition: opacity .35s var(--out), background .35s, box-shadow .35s; }
+  .pill > * { transition: opacity .35s var(--out); }
+  .pill.idle:not(:hover):not(:focus-within):not(.dragging) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .pill.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; }
+  .pill.idle:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: .35; transition: opacity .6s var(--out) 1.2s; }
+  .pill.idle > .time:hover { opacity: 1 !important; transition-delay: 0s !important; }
+  #pilltime { border: 0; background: transparent; color: var(--fg); cursor: pointer; width: 22px; }
   /* power off: only the power button stays, out of sight until the mouse comes near */
   .off .rail { visibility: hidden; }
   .off #tuck, .off .capgroup, .off .seek { display: none !important; }
@@ -1339,7 +1348,7 @@
   .seg button[aria-checked="true"], .seg button:hover { color: var(--fg); }
 
   /* time */
-  .time { display: grid; justify-items: center; gap: 0; padding: 1px 0; font-size: 8px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; cursor: inherit; }
+  .time { display: grid; justify-items: center; gap: 0; padding: 1px 0; font-size: calc(8px * var(--ts, 1)); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; cursor: inherit; }
   .time span:last-child { color: var(--muted); font-weight: 500; }
 
   /* progress bar */
@@ -1359,7 +1368,7 @@
   .seek:hover .knob, .seek.dragging .knob, .seek:focus-visible .knob { transform: scale(1); }
   .hovertime {
     position: absolute; bottom: 14px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
-    background: var(--hero); color: var(--hero-fg); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    background: var(--hero); color: var(--hero-fg); font-size: calc(11px * var(--ts, 1)); font-weight: 600; font-variant-numeric: tabular-nums;
     opacity: 0; pointer-events: none; transition: opacity .12s; white-space: nowrap;
   }
   .seek:hover .hovertime, .seek.dragging .hovertime { opacity: 1; }
@@ -1370,21 +1379,15 @@
     transform: translate(4px, -50%); white-space: pre; pointer-events: none;
     padding: 3px 7px; border-radius: 7px; background: var(--card); color: var(--fg); box-shadow: var(--shadow);
     -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
-    font-size: 10.5px; font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
+    font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
   }
-  .tips-large [data-tip]::after { padding: 5px 10px; border-radius: 9px; font-size: 12.5px; }
-  .tips-off [data-tip]::after { display: none; }
   /* in the caption box, above the button so it never leaves the screen */
   .capgroup [data-tip]::after { left: 50% !important; right: auto !important; top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 3px) !important; }
   .capgroup [data-tip]:hover::after { transform: translate(-50%, 0) !important; }
-  /* accessibility */
-  .root.solid { --card: var(--solid); --capcard: var(--solid); }
-  .calm *, .calm *::after { animation: none !important; transition: none !important; }
-  .cap-s .captext { font-size: 11.5px; }
-  .cap-l .captext { font-size: 14.5px; }
+
   .left [data-tip]::after { right: auto; left: calc(100% + 12px); transform: translate(-4px, -50%); }
   [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translate(0, -50%); transition-delay: .45s; }
-  [aria-expanded="true"]::after, .dragging [data-tip]::after, .toasting [data-tip]::after { display: none; }
+  [aria-expanded="true"]::after, .dragging [data-tip]::after, .toasting [data-tip]::after, .notips [data-tip]::after { display: none; }
 
   /* menus */
   .pop {
@@ -1401,11 +1404,11 @@
   .vknob { position: absolute; left: 2px; bottom: calc(var(--v, 20%) - 6px); width: 12px; height: 12px; border-radius: 50%; background: var(--fg); transition: transform .15s var(--spring); }
   .vtrack:hover .vknob, .dragging .vknob { transform: scale(1.15); }
   .vtrack:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-  .vol output { font-size: 11px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .vol output { font-size: calc(11px * var(--ts, 1)); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
   .panel { width: max-content; min-width: 190px; max-width: 300px; padding: 5px; max-height: calc(100vh - 24px); overflow: auto; }
   .menurow, .choice, .back {
     display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 10px;
-    border: 0; border-radius: 12px; background: transparent; cursor: pointer; text-align: left; font-size: 13.5px; font-weight: 700; color: var(--fg);
+    border: 0; border-radius: 12px; background: transparent; cursor: pointer; text-align: left; font-size: calc(13.5px * var(--ts, 1)); font-weight: 700; color: var(--fg);
     white-space: nowrap; transition: background .12s;
   }
   .menurow:hover, .choice:hover, .back:hover, .menurow:focus-visible, .choice:focus-visible, .back:focus-visible { background: var(--hover); outline: none; }
@@ -1421,7 +1424,7 @@
   .choice svg { width: 15px; height: 15px; flex: none; color: var(--fg); visibility: hidden; }
   .choice[aria-checked="true"] { font-weight: 700; }
   .choice[aria-checked="true"] svg { visibility: visible; }
-  .note { max-width: 220px; padding: 4px 10px 6px 37px; color: var(--muted); font-size: 11.5px; white-space: normal; }
+  .note { max-width: 220px; padding: 4px 10px 6px 37px; color: var(--muted); font-size: calc(11.5px * var(--ts, 1)); white-space: normal; }
   .switch { flex: none; width: 30px; height: 18px; border-radius: 999px; background: var(--press); position: relative; transition: background .2s; }
   .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: transform .25s var(--spring); }
   [aria-checked="true"] > .switch { background: var(--fg); }
@@ -1429,48 +1432,46 @@
   [aria-checked="true"] > .switch::after { transform: translateX(12px); }
 
   /* help */
-  .grp { padding: 8px 10px 2px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .tsz { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+  .tsz button { width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; font-size: calc(15px * var(--ts, 1)); font-weight: 600; color: var(--fg); }
+  .tsz button:hover { background: var(--hover); }
+  .tsz button:disabled { opacity: .3; cursor: default; background: transparent; }
+  .tsz .aa { min-width: 26px; text-align: center; font-size: calc(12px * var(--ts, 1)); font-weight: 700; color: var(--muted); }
+  .grp { padding: 8px 10px 2px; font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .help:focus { outline: none; }
   .help {
-    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 440px; max-width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px); overflow: auto; scrollbar-width: thin;
-    transform: translate(-50%, -50%); padding: 14px 18px 12px; border-radius: 18px;
+    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 320px; max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px); overflow: auto; scrollbar-width: none;
+    transform: translate(-50%, -50%); padding: 5px; border-radius: 18px;
     background: var(--card); box-shadow: var(--shadow);
     -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
     animation: fade .2s var(--out);
   }
   @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
-  .help header { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-  .help h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .02em; }
-  .help .ver { font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
-  .help section { margin-top: 12px; }
-  .help h3 { display: flex; gap: 8px; align-items: baseline; margin: 0 0 4px; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-  .help h3 .n { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); opacity: .55; }
-  .help table { width: 100%; border-collapse: collapse; }
-  .help:focus { outline: none; }
-  .help td { padding: 5px 0; border-top: 1px solid var(--line); font-size: 11.5px; line-height: 1.4; vertical-align: baseline; }
-  .help tr:first-child td { border-top: 0; }
-  .help td:first-child { width: 36%; padding-right: 12px; color: var(--muted); white-space: nowrap; }
-  .help td:first-child kbd { margin-right: 3px; }
-  .help .foot { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10.5px; text-align: center; }
+  .help header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 0 10px; }
+  .help h2 { margin: 0; font-size: calc(13.5px * var(--ts, 1)); font-weight: 700; }
+  .help .ver { font-size: calc(11px * var(--ts, 1)); color: var(--muted); }
+  .help .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 30px; padding: 0 10px; border-radius: 12px; font-size: calc(12.5px * var(--ts, 1)); font-weight: 600; }
+  .help .row > span:last-child { color: var(--muted); font-weight: 500; text-align: right; }
+  .help .row kbd { margin-left: 3px; }
+  .help .foot { margin: 4px 0 2px; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: center; }
 
   /* caption group: time pill over the caption box, lower centre; drag from anywhere */
   .capgroup {
     position: fixed; z-index: 2147483646; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
-    cursor: grab; touch-action: none; user-select: none;
     transition: opacity .35s var(--out), transform .35s var(--out); animation: rise .3s var(--out);
   }
   .capgroup.dim:not(.dragging) { opacity: .3; }
   .capgroup.faded:not(.dragging) { opacity: 0; transform: translateY(4px) scale(.98); }
   .capgroup.dragging { cursor: grabbing; }
-  .capbox, .captime {
+  .capbox {
     background: var(--capcard); color: var(--fg); box-shadow: var(--shadow);
     -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
   }
   .capbox { display: flex; flex-direction: column; border-radius: 16px; width: max-content; min-width: 180px; max-width: min(560px, calc(100vw - 32px)); }
-  .captime { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-  .caphead { display: flex; align-items: center; gap: 2px; height: 24px; padding: 2px 10px 0 4px; flex: none; }
+  .caphead { display: flex; align-items: center; gap: 2px; height: 24px; padding: 2px 10px 0 4px; flex: none; cursor: grab; touch-action: none; user-select: none; }
   .capav { width: 16px; height: 16px; margin-left: 4px; border-radius: 50%; flex: none; object-fit: cover; background: var(--soft); }
-  .capuser { flex: 1; min-width: 0; margin-left: 4px; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+  .capuser { flex: 0 1 auto; min-width: 0; margin-left: 4px; font-size: calc(11px * var(--ts, 1)); font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
   .capuser:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
   .capav[hidden] + .capuser { margin-left: 4px; }
     .caphead .ib[aria-pressed="true"] { color: var(--fg); }
@@ -1478,8 +1479,8 @@
   .captext {
     max-height: min(150px, 30vh); overflow: auto; overscroll-behavior: contain; padding: 2px 12px 10px; margin: 0;
     transition: max-height .35s var(--out);
-    font-size: 12.5px; font-weight: 500; line-height: 1.5; letter-spacing: .005em;
-    white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none;
+    font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; line-height: 1.5; letter-spacing: .005em;
+    white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; user-select: text; cursor: text;
   }
   /* dimmed, long text folds down to three lines */
   .capgroup.dim .captext { max-height: calc(3 * 1.5em + 12px); overflow: hidden; }
@@ -1495,7 +1496,7 @@
   .toast {
     position: fixed; z-index: 2147483647; left: 0; top: 0; display: flex; align-items: center; gap: 7px;
     max-width: min(300px, calc(100vw - 32px)); padding: 6px 11px 6px 8px; border-radius: 999px;
-    background: var(--card); color: var(--fg); box-shadow: var(--shadow); font-size: 12px; font-weight: 600; white-space: nowrap;
+    background: var(--card); color: var(--fg); box-shadow: var(--shadow); font-size: calc(12px * var(--ts, 1)); font-weight: 600; white-space: nowrap;
     -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
     animation: chip .28s var(--spring); pointer-events: none;
   }
@@ -1512,10 +1513,10 @@
   }`;
 
   const ui = (() => {
-    let host, root, wrap, startBtn, rail, pill, tuckBtn, powerBtn, help, toastEl, panel, volPop, capGroup, capTime, capBox, capText, capPin, capUser, capAv;
+    let host, root, wrap, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
-    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow, capRow, brightRow, timeRow;
+    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow, capRow, brightRow, tipsRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
     const shown = () => (settings.tucked ? pill : rail);
 
@@ -1538,6 +1539,7 @@
       rail.style.top = `${top}px`;
       pill.style.left = `${left + (rail.offsetWidth - pill.offsetWidth) / 2}px`;
       pill.style.top = `${top + rail.offsetHeight + PILL_GAP}px`;
+      placeCap();
     }
     // Lowest and highest rail top that keeps what shows on screen. While the
     // controls are hidden only the hide button has to fit.
@@ -1579,6 +1581,7 @@
       // on the window: the pointer leaves a small box before a drag starts
       addEventListener('pointermove', (e) => {
         if (!start) return;
+        if (!e.buttons) return end();
         const dx = e.clientX - start.x;
         const dy = e.clientY - start.y;
         if (!start.moved && Math.hypot(dx, dy) < 4) return;
@@ -1605,8 +1608,9 @@
         saveSettings();
         place();
       };
-      addEventListener('pointerup', end);
-      addEventListener('pointercancel', end);
+      addEventListener('pointerup', end, true);
+      addEventListener('pointercancel', end, true);
+      addEventListener('blur', end);
       box.addEventListener('click', (e) => {
         if (!swallow) return;
         swallow = false;
@@ -1686,9 +1690,9 @@
       rail.classList.toggle('folded', settings.collapsed);
       rail.classList.toggle('tucked', settings.tucked);
       pill.hidden = !viewer;
-      tuckBtn.replaceChildren(svg(settings.tucked ? P.expand : P.hide));
-      tuckBtn.setAttribute('aria-label', settings.tucked ? 'Show the controls' : 'Hide the controls');
-      tuckBtn.dataset.tip = settings.tucked ? 'Show   E' : 'Hide   E';
+      // hidden controls leave only the time (click: the folded strip) and power
+      tuckBtn.hidden = settings.tucked;
+      pillTime.hidden = !settings.tucked;
       seekBar.hidden = !viewer || !settings.seekbar;
       const box = settings.tucked ? 'pill' : settings.collapsed ? 'folded' : 'rail';
       if (box !== lastBox) { lastBox = box; closeAll(false); }
@@ -1732,12 +1736,9 @@
     }
     function syncLook() {
       if (!wrap) return;
-      wrap.classList.toggle('tips-off', settings.tips === 'off');
-      wrap.classList.toggle('tips-large', settings.tips === 'large');
-      wrap.classList.toggle('cap-s', settings.capFont === 's');
-      wrap.classList.toggle('cap-l', settings.capFont === 'l');
-      wrap.classList.toggle('solid', settings.solid);
-      wrap.classList.toggle('calm', settings.calm);
+      wrap.style.setProperty('--ts', String(settings.textScale));
+      wrap.classList.toggle('notips', !settings.tips);
+      syncTheme();
     }
     function syncPanel() {
       if (!panel) return;
@@ -1746,20 +1747,14 @@
       barRow.setAttribute('aria-checked', String(settings.seekbar));
       capRow.setAttribute('aria-checked', String(settings.capOn));
       brightRow.setAttribute('aria-checked', String(settings.capBright));
-      timeRow.setAttribute('aria-checked', String(settings.timeOn));
+      tipsRow.setAttribute('aria-checked', String(settings.tips));
+      themeRow.setAttribute('aria-checked', String(settings.theme === 'light'));
+      const i = TEXT_SCALES.indexOf(settings.textScale);
+      sizeMinus.disabled = i <= 0;
+      sizePlus.disabled = i >= TEXT_SCALES.length - 1;
+      sizeLabel.textContent = `${Math.round(settings.textScale * 100)}%`;
       if (view === 'speed') {
         fillList(SPEEDS.map((v) => choiceRow(v === 1 ? 'Normal' : `${v}×`, v === settings.speed, () => setSpeed(v))));
-        setNote('');
-      }
-      if (view === 'access') {
-        const pick = (key, value) => () => { settings[key] = value; saveSettings(); syncLook(); syncPanel(); };
-        const group = (title, key, options) => [el('div', { class: 'grp' }, title), ...options.map(([label, value]) => choiceRow(label, settings[key] === value, pick(key, value)))];
-        fillList([
-          ...group('Tooltips', 'tips', [['Small', 'small'], ['Large', 'large'], ['Off', 'off']]),
-          ...group('Caption text', 'capFont', [['Small', 's'], ['Medium', 'm'], ['Large', 'l']]),
-          ...group('Glass', 'solid', [['See-through', false], ['Solid', true]]),
-          ...group('Motion', 'calm', [['Full', false], ['Reduced', true]]),
-        ]);
         setNote('');
       }
       lastQualityKey = '';
@@ -1782,27 +1777,30 @@
       view = next;
       mainView.hidden = next !== 'main';
       subView.hidden = next === 'main';
-      subTitle.textContent = { speed: 'Playback speed', quality: 'Video quality', access: 'Accessibility' }[next] ?? '';
+      subTitle.textContent = next === 'speed' ? 'Playback speed' : 'Video quality';
       syncPanel();
       (panel.querySelector(next === 'main' ? '.menurow' : '.choice[aria-checked="true"]') ?? panel.querySelector('button'))?.focus({ preventScroll: true });
       placeMenus();
     }
     function syncProgress() {
-      if (!seekBar || seekBar.hidden) return;
+      if (!seekBar) return;
       const v = currentVideo();
       const d = v?.duration;
       const ok = v && isFinite(d) && d > 0;
       const t = ok ? v.currentTime : 0;
+      const cur = ok ? fmt(t) : '0:00';
+      const dur = ok ? fmt(d) : '0:00';
+      for (const [a, b] of [[curEl, durEl], [pillCur, pillDur]]) {
+        if (a.textContent !== cur) a.textContent = cur;
+        if (b.textContent !== dur) b.textContent = dur;
+      }
+      if (seekBar.hidden) return;
       const p = ok ? t / d : 0;
       fillEl.style.width = `${p * 100}%`;
       knobEl.style.left = `${p * 100}%`;
       let buf = 0;
       if (ok) for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= t) buf = Math.max(buf, v.buffered.end(i));
       bufEl.style.width = `${ok ? (buf / d) * 100 : 0}%`;
-      const cur = ok ? fmt(t) : '0:00';
-      const dur = ok ? fmt(d) : '0:00';
-      if (curEl.textContent !== cur) curEl.textContent = cur;
-      if (durEl.textContent !== dur) durEl.textContent = dur;
       seekBar.setAttribute('aria-valuenow', String(Math.round(t)));
       seekBar.setAttribute('aria-valuemax', String(ok ? Math.round(d) : 0));
       seekBar.setAttribute('aria-valuetext', ok ? `${cur} of ${dur}` : 'No video');
@@ -1873,15 +1871,15 @@
       seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Feed' });
       segThumb = el('span', { class: 'thumb', 'aria-hidden': 'true' });
       seg.append(segThumb);
-      for (const [mode, label, tip, icon] of [['related', 'X algorithm', 'X algorithm   C', P.related], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
+      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic   C', P.related], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
         const b = el('button', { type: 'button', role: 'radio', 'data-mode': mode, 'data-tip': tip, 'aria-label': label, 'aria-checked': 'false' }, svg(icon));
         b.onclick = () => switchFeed(mode);
         seg.append(b);
       }
 
-      likeBtn = iconButton('like', 'Like', null, P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
+      likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      markBtn = iconButton('mark', 'Bookmark', null, P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
+      markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
       markBtn.onclick = () => toggleAction('bookmark');
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
@@ -1921,7 +1919,11 @@
       tuckBtn.onclick = () => toggleTucked();
       powerBtn = iconButton('power', 'Turn the controls off', 'Controls off   ⇧X', P.power, { class: 'ib small' });
       powerBtn.onclick = () => setPower(settings.off);
-      pill.append(tuckBtn, powerBtn);
+      pillCur = el('span', {}, '0:00');
+      pillDur = el('span', {}, '0:00');
+      pillTime = el('button', { type: 'button', class: 'time', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': 'Show   E' }, pillCur, pillDur);
+      pillTime.onclick = () => toggleCollapsed(true);
+      pill.append(tuckBtn, pillTime, powerBtn);
       makeDraggable(pill);
       // while off, the power button shows faintly once the mouse comes near
       addEventListener('pointermove', (e) => {
@@ -1991,16 +1993,33 @@
       brightRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'A pinned description box stays fully lit instead of dimming while you watch' },
         svg(P.pin), el('span', { class: 'mt' }, 'Pinned box always awake'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       brightRow.onclick = () => { settings.capBright = !settings.capBright; saveSettings(); syncPanel(); if (capGroup && !capGroup.hidden) capShow(); };
-      timeRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'Elapsed time and length in a small glass pill above the caption' },
-        svg(P.speed), el('span', { class: 'mt' }, 'Time pill'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
-      timeRow.onclick = () => { settings.timeOn = !settings.timeOn; saveSettings(); syncPanel(); syncCaption(); };
-      const accessRow = menuRow(P.eye, 'Accessibility', el('span', { class: 'mv' }), () => showView('access'));
+      tipsRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'Small labels when you hover a button' },
+        svg(P.tip), el('span', { class: 'mt' }, 'Tooltips'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      tipsRow.onclick = () => { settings.tips = !settings.tips; saveSettings(); syncLook(); syncPanel(); };
+      themeRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'Light or dark glass for everything here' },
+        svg(P.eye), el('span', { class: 'mt' }, 'Light mode'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      themeRow.onclick = () => { settings.theme = settings.theme === 'light' ? 'dark' : 'light'; saveSettings(); syncLook(); syncPanel(); };
+      const sizeStep = (d) => () => {
+        const i = clamp(TEXT_SCALES.indexOf(settings.textScale) + d, 0, TEXT_SCALES.length - 1);
+        settings.textScale = TEXT_SCALES[i];
+        saveSettings();
+        syncLook();
+        syncPanel();
+        placeMenus();
+      };
+      sizeMinus = el('button', { type: 'button', 'aria-label': 'Smaller text' }, '−');
+      sizePlus = el('button', { type: 'button', 'aria-label': 'Larger text' }, '+');
+      sizeLabel = el('span', { class: 'aa', 'aria-live': 'polite' });
+      sizeMinus.onclick = sizeStep(-1);
+      sizePlus.onclick = sizeStep(1);
+      const sizeRow = el('div', { class: 'menurow', role: 'group', 'aria-label': 'Text size' },
+        svg(P.size), el('span', { class: 'mt' }, 'Text size'), el('span', { class: 'tsz' }, sizeMinus, el('span', { class: 'aa', 'aria-hidden': 'true' }, 'aA'), sizeLabel, sizePlus));
       const keysRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.keys), el('span', { class: 'mt' }, 'Help & shortcuts'), el('span', { class: 'mv' }, 'H'));
       keysRow.onclick = () => toggle('help');
       mainView = el('div', {},
         menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
         menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
-        skipRow, barRow, capRow, brightRow, timeRow, accessRow, keysRow);
+        skipRow, barRow, capRow, brightRow, tipsRow, themeRow, sizeRow, keysRow);
       subTitle = el('span');
       const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
       back.onclick = () => showView('main');
@@ -2053,41 +2072,38 @@
 
       // help
       help = el('div', { class: 'help', role: 'dialog', 'aria-label': 'Scroll mode help', hidden: '', tabindex: '-1' });
-      const table = (rows) => el('table', {}, el('tbody', {}, ...rows.map(([k, v]) => el('tr', {}, el('td', {}, ...k), el('td', {}, v)))));
+      // laid out like the settings menu: a label on the left, the key or effect on the right
       const keys = (k) => k.split('  ').map((x) => el('kbd', {}, x));
-      let n = 0;
-      const part = (title, rows) => el('section', {}, el('h3', {}, el('span', { class: 'n' }, String(++n).padStart(2, '0')), title), table(rows));
+      const row = (label, right) => el('div', { class: 'row' }, el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
+      const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([l, r]) => row(l, r)));
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X-Algo-Scroll ${VERSION}`)),
-        part('Keys', KEYS.map(([k, what]) => [keys(k), what])),
-        part('Feeds', [
-          [['X algorithm'], 'Videos X’s algorithm picks from the one you started on.'],
-          [['Creator'], 'More from this video’s author, then on to X algorithm.'],
-          [['Skip repeats'], 'Passes over videos this feed already showed you.'],
-        ]),
+        part('Keys', KEYS.map(([k, what]) => [what, keys(k)])),
         part('Mouse', [
-          [['Wheel or drag video'], 'One flick or drag moves one video.'],
-          [['Wheel on play'], 'Speed: up faster, down slower.'],
-          [['Wheel on next'], 'Like, then move: down next, up previous. Never unlikes.'],
-          [['Wheel on time'], 'Seek: up +1 s, down −1 s.'],
-          [['Wheel on speaker'], 'Volume ±1%.'],
-          [['Click video'], 'Shows X’s own overlay. Never pauses.'],
+          ['Wheel or drag the video', 'Next · previous'],
+          ['Wheel on play', 'Speed'],
+          ['Wheel on next', 'Like, then move'],
+          ['Wheel on the time', '±1 second'],
+          ['Wheel on the speaker', 'Volume'],
+          ['Click the video', 'X’s own overlay'],
+        ]),
+        part('Feeds', [
+          ['Algorithmic', 'X’s picks for this video'],
+          ['Creator', 'This author, then Algorithmic'],
+          ['Skip repeats', 'Passes over seen videos'],
         ]),
         part('Caption box', [
-          [['Shows'], 'Post text and a time pill for a few seconds per video.'],
-          [['Hover'], 'Wakes it: dim, then lit after half a second.'],
-          [['Pin'], 'Keeps it up. It dims while you watch unless “always awake” is on.'],
-          [['Drag'], 'Anywhere on the box. #hashtags and @user open in a new tab.'],
-          [keys('D'), 'Box on or off. The time pill has its own switch in Settings.'],
+          ['Hover', 'Wakes it'],
+          ['Pin', 'Keeps it up'],
+          ['Drag', 'Moves it'],
+          ['#tag · @user', 'Open in a new tab'],
         ]),
         part('Controls', [
-          [['Fold'], 'Keeps like, bookmark, previous, play, time, next and volume.'],
-          [keys('E'), 'Hides the controls into the small button below them.'],
-          [keys('⇧ X'), 'Power: controls off, X’s own viewer on X algorithm. Near the ⏻ button, click to turn back on.'],
-          [['Like · Bookmark'], 'Press X’s own buttons, so X saves them as usual.'],
-          [['Captions'], 'Start off. X’s CC button turns them on.'],
+          ['Fold', 'Short strip'],
+          ['Hide button', 'Tucks the controls away'],
+          ['Power button', 'X’s own viewer'],
         ]),
-        el('p', { class: 'foot' }, 'H or a click outside closes this.'));
+        el('p', { class: 'foot' }, 'H or a click outside closes this'));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
 
@@ -2108,8 +2124,7 @@
       capText = el('p', { class: 'captext' });
       capText.addEventListener('scroll', () => capText.classList.toggle('long', capText.scrollTop + capText.clientHeight < capText.scrollHeight - 2));
       capBox = el('div', { class: 'capbox', role: 'note', 'aria-label': 'Post text', hidden: '' }, capHead, capText);
-      capTime = el('div', { class: 'captime', 'aria-hidden': 'true' }, '0:00 / 0:00');
-      capGroup = el('div', { class: 'capgroup', hidden: '' }, capTime, capBox);
+      capGroup = el('div', { class: 'capgroup', hidden: '' }, capBox);
       new ResizeObserver(() => placeCap()).observe(capGroup);
       // hovering wakes it dim, then bright after half a second
       capGroup.addEventListener('mouseenter', () => {
@@ -2117,22 +2132,24 @@
         if (!capGroup.classList.contains('faded') && !capGroup.classList.contains('dim')) return;
         capGroup.classList.remove('faded');
         capGroup.classList.add('dim');
-        capTimer = setTimeout(() => capGroup.classList.remove('dim'), 500);
+        capTimer = setTimeout(() => capGroup.classList.remove('dim'), 1000);
       });
       capGroup.addEventListener('mouseleave', () => capRestSoon(1500));
       // drag from anywhere on the box; a short press still clicks links
       let capSt = null;
       capGroup.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || origin(e).closest('button')) return;
+        const t = origin(e);
+        if (e.button !== 0 || !(t instanceof Element) || !t.closest('.caphead') || t.closest('button, a')) return;
         capSt = { id: e.pointerId, x: e.clientX, y: e.clientY, r: capGroup.getBoundingClientRect(), moved: false };
       });
       // on the window: a quick flick can leave the box before the drag starts
       addEventListener('pointermove', (e) => {
         if (!capSt) return;
+        if (!e.buttons) return capEnd(); // the release went somewhere we didn't hear
         const dx = e.clientX - capSt.x;
         const dy = e.clientY - capSt.y;
         if (!capSt.moved) {
-          if (Math.hypot(dx, dy) < 4) return;
+          if (Math.hypot(dx, dy) < 6) return;
           capSt.moved = true;
           capGroup.setPointerCapture(capSt.id);
           capGroup.classList.add('dragging');
@@ -2140,8 +2157,8 @@
         const { r } = capSt;
         capGroup.style.left = `${clamp(r.left + dx, 8, innerWidth - r.width - 8)}px`;
         capGroup.style.top = `${clamp(r.top + dy, 8, innerHeight - r.height - 8)}px`;
-      });
-      const capEnd = () => {
+      }, true);
+      function capEnd() {
         const st = capSt;
         capSt = null;
         if (!st?.moved) return;
@@ -2149,14 +2166,24 @@
         capDragged = true; // swallow the click that ends the drag
         setTimeout(() => (capDragged = false), 0);
         const r = capGroup.getBoundingClientRect();
-        settings.capAt = { x: (r.left + r.width / 2) / innerWidth, y: r.bottom / innerHeight };
+        settings.capSpot = { x: (r.left + r.width / 2) / innerWidth, y: r.bottom / innerHeight };
         saveSettings();
+        placeCap();
         capRestSoon(1500);
-      };
+      }
+      capGroup.addEventListener('click', (e) => {
+        const a = origin(e) instanceof Element && origin(e).closest('a[href]');
+        if (!a || capDragged) return;
+        e.preventDefault();
+        e.stopPropagation();
+        window.open(a.href, '_blank', 'noopener');
+      });
       let capDragged = false;
+      capGroup.addEventListener('dragstart', (e) => e.preventDefault()); // links and the avatar never start a native drag
       capGroup.addEventListener('click', (e) => { if (capDragged) { e.preventDefault(); e.stopPropagation(); } }, true);
-      addEventListener('pointerup', capEnd);
-      addEventListener('pointercancel', capEnd);
+      addEventListener('pointerup', capEnd, true);
+      addEventListener('pointercancel', capEnd, true);
+      addEventListener('blur', capEnd);
       addEventListener('resize', placeCap);
       wrap.append(startBtn, seekBar, capGroup, rail, pill, volPop, panel, help, toastEl);
       syncTheme();
@@ -2173,7 +2200,7 @@
       addEventListener('resize', place);
 
       const loop = () => {
-        if (live() && !document.hidden) { syncProgress(); syncCapTime(); }
+        if (live() && !document.hidden) syncProgress();
         requestAnimationFrame(loop);
       };
       requestAnimationFrame(loop);
@@ -2181,8 +2208,7 @@
     }
 
     function syncTheme() {
-      const theme = xTheme();
-      if (wrap && wrap.dataset.theme !== theme) wrap.dataset.theme = theme;
+      if (wrap && wrap.dataset.theme !== settings.theme) wrap.dataset.theme = settings.theme;
     }
 
     const TOAST_ICON = {
@@ -2243,22 +2269,25 @@
       syncCaption();
       toast(settings.capOn ? 'Caption box on' : 'Caption box off · D brings it back', '', 'text');
     }
-    // Saved place (centre x, bottom y), else lower centre, clear of the
-    // progress bar's hover time.
+    // Saved place (centre x, bottom y), else lower right, clear of the
+    // progress bar's hover time. Never on top of the controls.
     function placeCap() {
       if (!capGroup || capGroup.hidden || capGroup.classList.contains('dragging')) return;
       const w = capGroup.offsetWidth;
       const h = capGroup.offsetHeight;
-      const p = settings.capAt ?? { x: 0.5, y: (innerHeight - 64) / innerHeight };
-      capGroup.style.left = `${clamp(p.x * innerWidth - w / 2, 8, Math.max(8, innerWidth - w - 8))}px`;
-      capGroup.style.top = `${clamp(p.y * innerHeight - h, 8, Math.max(8, innerHeight - h - 8))}px`;
-    }
-    function syncCapTime() {
-      if (!capGroup || capGroup.hidden || capTime.hidden) return;
-      const v = currentVideo();
-      const d = v?.duration;
-      const text = v && isFinite(d) && d > 0 ? `${fmt(v.currentTime)} / ${fmt(d)}` : '0:00 / 0:00';
-      if (capTime.textContent !== text) capTime.textContent = text;
+      const maxLeft = Math.max(8, innerWidth - w - 8);
+      const p = settings.capSpot ?? { x: (innerWidth - 16 - w / 2) / innerWidth, y: (innerHeight - 56) / innerHeight };
+      let left = clamp(p.x * innerWidth - w / 2, 8, maxLeft);
+      const top = clamp(p.y * innerHeight - h, 8, Math.max(8, innerHeight - h - 8));
+      for (const c of [rail, pill]) {
+        if (!c || c.hidden || c.classList.contains('tucked') || !c.offsetWidth) continue;
+        const r = c.getBoundingClientRect();
+        if (left < r.right + 12 && left + w > r.left - 12 && top < r.bottom + 12 && top + h > r.top - 12) {
+          left = clamp(r.left + r.width / 2 > left + w / 2 ? r.left - 12 - w : r.right + 12, 8, maxLeft);
+        }
+      }
+      capGroup.style.left = `${left}px`;
+      capGroup.style.top = `${top}px`;
     }
     // Text with #hashtags as links (opened in a new tab, so the feed stays).
     function fillCaption(text) {
@@ -2272,14 +2301,13 @@
       if (!capGroup) return;
       const id = currentTweetId();
       const text = settings.capOn && id ? postText(id) : '';
-      const key = `${id}|${settings.capOn}|${settings.timeOn}|${!!text}`;
+      const key = `${id}|${settings.capOn}|${!!text}`;
       if (key === capFor) return;
       capFor = key;
       capBox.hidden = !text;
-      capTime.hidden = !settings.timeOn;
-      capGroup.hidden = !id || (!text && !settings.timeOn);
-      if (capGroup.hidden) return;
-      if (text) {
+      capGroup.hidden = !text;
+      if (!text) return;
+      {
         const { user, avatar } = postAuthor(id);
         capUser.textContent = user ? `@${user}` : '';
         if (user) capUser.href = `/${user}`; else capUser.removeAttribute('href');
@@ -2289,7 +2317,6 @@
         capText.scrollTop = 0;
         capText.classList.toggle('long', capText.scrollHeight > capText.clientHeight + 2);
       }
-      syncCapTime();
       placeCap();
       capShow();
     }
