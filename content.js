@@ -17,8 +17,6 @@
     feed: '[data-testid="vss-scroll-view"]',
     // cached feed lists for a post in state.urt (related, creator)
     timelineKeys: (id) => [`immersiveMedia-${id}`, `immersiveProfile-${id}`],
-    // media id in a playlist URL
-    mediaIdInUrl: /\/(?:ext_tw_video|amplify_video|tweet_video)\/(\d+)\//,
     // a post's media in X's state (several shapes)
     mediaOf: (t) => t?.extended_entities?.media ?? t?.legacy?.extended_entities?.media ?? t?.entities?.media ?? [],
     // like / bookmark buttons; the test id flips when active
@@ -194,117 +192,14 @@
     }
   }
 
-  // Video quality, fallback path: hls.js loads master playlists (.m3u8) over
-  // XHR. Inside the feed, record each video's qualities and strip all but the
-  // chosen variant. Auto leaves the playlist unchanged.
-  function parseVariants(text) {
-    const lines = text.split(/\r?\n/);
-    const variants = [];
-    for (let i = 0; i < lines.length; i++) {
-      if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
-      let uri = i + 1;
-      while (uri < lines.length && (!lines[uri].trim() || lines[uri].startsWith('#'))) uri++;
-      const res = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
-      variants.push({
-        tag: i,
-        uri,
-        height: res ? Math.min(+res[1], +res[2]) : 0, // short side: 720x1280 is 720p
-        bandwidth: +(/BANDWIDTH=(\d+)/.exec(lines[i])?.[1] ?? 0),
-      });
-    }
-    variants.sort((a, b) => (b.height - a.height) || (b.bandwidth - a.bandwidth));
-    return { lines, variants };
-  }
   // The chosen height, or the closest lower one.
   function choose(variants, quality) {
     const cap = quality === 'best' ? Infinity : Number(quality);
     return variants.find((v) => v.height <= cap) ?? variants[variants.length - 1];
   }
-  function pickVariant(text, quality) {
-    if (quality === 'auto' || !text.includes('#EXT-X-STREAM-INF')) return text;
-    const { lines, variants } = parseVariants(text);
-    if (variants.length < 2) return text;
-    const keep = choose(variants, quality);
-    const drop = new Set(variants.filter((v) => v !== keep).flatMap((v) => [v.tag, v.uri]));
-    return lines.filter((_, i) => !drop.has(i)).join('\n');
-  }
 
-  // Known qualities by media id, oldest first (capped at 200).
-  const qualitiesByMedia = new Map();
-  function rememberQualities(url, text) {
-    if (!text.includes('#EXT-X-STREAM-INF')) return;
-    const heights = [...new Set(parseVariants(text).variants.map((v) => v.height).filter(Boolean))];
-    if (!heights.length) return;
-    const id = X.mediaIdInUrl.exec(url)?.[1] ?? url;
-    qualitiesByMedia.delete(id);
-    qualitiesByMedia.set(id, heights);
-    if (qualitiesByMedia.size > 200) qualitiesByMedia.delete(qualitiesByMedia.keys().next().value);
-    ui.syncQuality();
-  }
-
-  // Qualities of the current video, best first: from its playlist, else from
-  // the mp4 variants in X's state.
-  function currentQualities() {
-    const tweet = getState()?.entities?.tweets?.entities?.[currentTweetId()];
-    for (const m of X.mediaOf(tweet)) {
-      const known = qualitiesByMedia.get(m?.id_str ?? String(m?.id ?? ''));
-      if (known) return known;
-    }
-    for (const m of X.mediaOf(tweet)) {
-      const heights = (m?.video_info?.variants ?? [])
-        .map((v) => /\/(\d+)x(\d+)\//.exec(v?.url ?? ''))
-        .filter(Boolean)
-        .map((r) => Math.min(+r[1], +r[2]));
-      if (heights.length) return [...new Set(heights)].sort((a, b) => b - a);
-    }
-    return null;
-  }
-
-  const xhrPatch = {
-    done: false,
-    install() {
-      if (this.done) return;
-      const proto = XMLHttpRequest.prototype;
-      const textDesc = Object.getOwnPropertyDescriptor(proto, 'responseText');
-      const respDesc = Object.getOwnPropertyDescriptor(proto, 'response');
-      const nativeOpen = proto.open;
-      if (!textDesc?.get || !respDesc?.get || typeof nativeOpen !== 'function') return warn('Quality setting unavailable: XMLHttpRequest cannot be patched');
-      const urls = new WeakMap();
-      const cache = new WeakMap();
-      const filtered = (xhr, value) => {
-        if (typeof value !== 'string' || !inViewer() || xhr.readyState !== 4) return value;
-        const url = urls.get(xhr);
-        if (!url || !/\.m3u8(?:[?#]|$)/i.test(url)) return value;
-        const hit = cache.get(xhr);
-        if (hit?.source === value && hit.quality === settings.quality) return hit.out;
-        let out = value;
-        try {
-          if (!hit) rememberQualities(url, value);
-          // not needed once the hls.js player is reachable
-          if (!hlsReachable) out = pickVariant(value, settings.quality);
-        } catch (e) { warn('Could not apply the quality setting:', e.message); }
-        cache.set(xhr, { source: value, quality: settings.quality, out });
-        return out;
-      };
-      const wrappers = {
-        open(method, url, ...rest) {
-          try { urls.set(this, String(url)); } catch { /* non-string URL */ }
-          return nativeOpen.call(this, method, url, ...rest);
-        },
-        get responseText() { return filtered(this, textDesc.get.call(this)); },
-        get response() { return filtered(this, respDesc.get.call(this)); },
-      };
-      Object.defineProperty(proto, 'open', { ...Object.getOwnPropertyDescriptor(proto, 'open'), value: wrappers.open });
-      Object.defineProperty(proto, 'responseText', { ...textDesc, get: Object.getOwnPropertyDescriptor(wrappers, 'responseText').get });
-      Object.defineProperty(proto, 'response', { ...respDesc, get: Object.getOwnPropertyDescriptor(wrappers, 'response').get });
-      this.done = true;
-    },
-  };
-  xhrPatch.install();
-
-  // Video quality, main path: set the level on the video's hls.js instance,
-  // found through its React fiber. Applies immediately.
-  let hlsReachable = false;
+  // Video quality: set the level on the video's hls.js instance, found
+  // through its React fiber.
   const hlsFound = new WeakMap();
   const hlsTried = new WeakMap();
   const isHls = (o) => !!o && typeof o === 'object' && Array.isArray(o.levels) && 'currentLevel' in o && typeof o.loadSource === 'function';
@@ -347,7 +242,6 @@
   }
   function remember(video, hls) {
     hlsFound.set(video, hls);
-    if (!hlsReachable) { hlsReachable = true; warn('Found X\'s video player; quality changes apply right away.'); }
     return hls;
   }
   const levelsOf = (hls) => hls.levels.map((l, i) => ({
@@ -378,8 +272,6 @@
       heights = [...new Set(levels.map((l) => l.height).filter(Boolean))].sort((a, b) => b - a);
       const cur = levels[hls.currentLevel];
       if (cur?.height) playing = cur.height;
-    } else {
-      heights = currentQualities();
     }
     return { heights, playing, live: !!hls };
   }
