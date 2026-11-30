@@ -1140,24 +1140,21 @@
     transition: opacity .35s var(--out), transform .35s var(--out);
     touch-action: none; cursor: grab; user-select: none; animation: rise .3s var(--out);
   }
-  .rail { width: 40px; padding: 5px 0; gap: 1px; }
-  .rail.folded { width: 34px; padding: 4px 0; }
+  .rail, .pill { width: 22px; padding: 1px 0; }
+  .rail { gap: 1px; }
   .rail.folded :is(.grip, .seg, .seg + .sep, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
   .rail.tucked { visibility: hidden; }
-  .pill { width: 22px; padding: 1px 0; cursor: default; }
-  .pill .ib.small { width: 20px; height: 20px; }
-  .pill .ib.small svg { width: 11px; height: 11px; }
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
   .dragging { transition: none !important; cursor: grabbing; }
   .rail.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; transform: scale(.96); }
   .rail.folded.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .45; transform: none; }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .3; }
-  .sep { width: 14px; height: 1px; margin: 3px 0; background: var(--line); flex: none; }
-  .grip { width: 16px; height: 6px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 50% / 5.33px 4px repeat-x; opacity: .7; }
+  .sep { width: 10px; height: 1px; margin: 2px 0; background: var(--line); flex: none; }
+  .grip { width: 12px; height: 6px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 50% / 5.33px 4px repeat-x; opacity: .7; }
 
   /* icon buttons */
   .ib {
-    position: relative; display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0;
+    position: relative; display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0;
     border: 0; border-radius: 50%; background: transparent; cursor: pointer; color: var(--fg);
     transition: background .15s, transform .25s var(--spring), color .15s, opacity .15s;
   }
@@ -1165,25 +1162,23 @@
   .ib:active { transform: scale(.88); background: var(--press); transition-duration: .08s; }
   .ib[aria-expanded="true"] { background: var(--press); }
   .ib[aria-disabled="true"] { opacity: .35; }
-  .ib.small, .folded :is(#prev, #next, #vol) { width: 26px; height: 26px; color: var(--muted); }
+  .ib svg { width: 12px; height: 12px; }
+  .ib.small, .folded :is(#prev, #next, #vol) { color: var(--muted); }
   .ib.small:hover, .folded :is(#prev, #next, #vol):hover { color: var(--fg); }
-  .ib.small svg, .folded :is(#prev, #next, #vol) svg { width: 13px; height: 13px; }
-  .ib.hero { width: 32px; height: 32px; background: var(--hero); color: var(--hero-fg); margin: 2px 0; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
-  .ib.hero svg { width: 14px; height: 14px; }
+  .ib.small svg, .folded :is(#prev, #next, #vol) svg { width: 11px; height: 11px; }
+  .ib.hero { background: var(--hero); color: var(--hero-fg); margin: 1px 0; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+  .ib.hero svg { width: 10px; height: 10px; }
   .ib.hero:hover { background: var(--hero); transform: scale(1.06); }
-  .folded .ib.hero { width: 30px; height: 30px; margin: 0; }
   .ib svg { transition: transform .3s var(--spring); }
   #prev:hover svg { transform: translateY(-2px); }
   #next:hover svg { transform: translateY(2px); }
   #cog[aria-expanded="true"] svg, #cog:hover svg { transform: rotate(60deg); }
   #fold:hover svg { transform: scale(.85); }
   #unfold:hover svg, #tuck:hover svg { transform: scale(1.12); }
-  #mprev:hover svg { transform: translateY(-2px); }
-  #mnext:hover svg { transform: translateY(2px); }
   .ib[data-level="low"] .w2, .ib[data-level="min"] .w2, .ib[data-level="min"] .w1 { opacity: .2; }
   .ib .w1, .ib .w2 { transition: opacity .2s; }
   /* like / bookmark */
-  .act svg { width: 17px; height: 17px; }
+  .act svg { width: 13px; height: 13px; }
   .act[aria-pressed="true"] svg path { fill: currentColor; }
   .act.like[aria-pressed="true"] { color: var(--heart); }
   .act.mark[aria-pressed="true"] { color: var(--mark); }
@@ -1191,20 +1186,20 @@
   @keyframes beat { 30% { transform: scale(1.35); } }
 
   /* feed switch */
-  .seg { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 2px; border-radius: 999px; background: var(--soft); cursor: default; flex: none; }
+  .seg { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 1px; border-radius: 999px; background: var(--soft); cursor: default; flex: none; }
   .seg .thumb {
-    position: absolute; left: 2px; right: 2px; top: 2px; height: 0; border-radius: 999px; background: var(--thumb);
+    position: absolute; left: 1px; right: 1px; top: 1px; height: 0; border-radius: 999px; background: var(--thumb);
     box-shadow: 0 1px 4px rgba(0, 0, 0, .16); transition: top .3s var(--spring);
   }
   .seg button {
-    position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 999px;
+    position: relative; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 999px;
     background: transparent; color: var(--muted); cursor: pointer; transition: color .2s;
   }
-  .seg button svg { width: 14px; height: 14px; }
+  .seg button svg { width: 10px; height: 10px; }
   .seg button[aria-checked="true"], .seg button:hover { color: var(--fg); }
 
   /* time */
-  .time { display: grid; justify-items: center; gap: 0; padding: 2px 0; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: inherit; }
+  .time { display: grid; justify-items: center; gap: 0; padding: 1px 0; font-size: 8px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; cursor: inherit; }
   .time span:last-child { color: var(--muted); font-weight: 500; }
 
   /* progress bar */
@@ -1350,9 +1345,20 @@
     // fractions of the window. The hide button sits just below the rail.
     const MARGIN = 16;
     const PILL_GAP = 6;
-    function stickPill() {
-      pill.style.left = `${rail.offsetLeft + (rail.offsetWidth - pill.offsetWidth) / 2}px`;
-      pill.style.top = `${rail.offsetTop + rail.offsetHeight + PILL_GAP}px`;
+    // Put the rail at (left, top) and the hide button just below it.
+    function putRail(left, top) {
+      rail.style.left = `${left}px`;
+      rail.style.top = `${top}px`;
+      pill.style.left = `${left + (rail.offsetWidth - pill.offsetWidth) / 2}px`;
+      pill.style.top = `${top + rail.offsetHeight + PILL_GAP}px`;
+    }
+    // Lowest and highest rail top that keeps what shows on screen. While the
+    // controls are hidden only the hide button has to fit.
+    function railTops() {
+      const h = rail.offsetHeight;
+      const below = PILL_GAP + pill.offsetHeight;
+      const hi = Math.max(8, innerHeight - h - below - 8);
+      return settings.tucked ? [8 - h - PILL_GAP, hi] : [8, hi];
     }
     function place() {
       if (!rail || rail.hidden) return;
@@ -1360,9 +1366,7 @@
       const w = rail.offsetWidth; // layout size, ignores transforms
       const h = rail.offsetHeight;
       const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - w - 8));
-      rail.style.left = `${pos.h === 'right' ? innerWidth - x - w : x}px`;
-      rail.style.top = `${clamp(pos.y * innerHeight - h / 2, 8, Math.max(8, innerHeight - h - PILL_GAP - pill.offsetHeight - 8))}px`;
-      stickPill();
+      putRail(pos.h === 'right' ? innerWidth - x - w : x, clamp(pos.y * innerHeight - h / 2, ...railTops()));
       wrap.classList.toggle('left', pos.h === 'left');
       placeMenus();
     }
@@ -1374,29 +1378,32 @@
         y: (r.top + r.height / 2) / innerHeight,
       };
     }
-    // Drag by any non-button area.
+    // Drag the rail by any non-button area, or the hide button itself; the
+    // two move together.
     const interactive = (t) => t instanceof Element && !!t.closest('button, input');
     function makeDraggable(box) {
       let start = null;
+      let swallow = false; // the click that ends a drag
       box.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || interactive(origin(e))) return;
-        const r = box.getBoundingClientRect();
-        start = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false };
-        box.setPointerCapture(e.pointerId);
+        if (e.button !== 0 || (box === rail && interactive(origin(e)))) return;
+        start = { x: e.clientX, y: e.clientY, left: rail.offsetLeft, top: rail.offsetTop, id: e.pointerId, moved: false };
         e.preventDefault();
       });
-      box.addEventListener('pointermove', (e) => {
+      // on the window: the pointer leaves a small box before a drag starts
+      addEventListener('pointermove', (e) => {
         if (!start) return;
         const dx = e.clientX - start.x;
         const dy = e.clientY - start.y;
         if (!start.moved && Math.hypot(dx, dy) < 4) return;
-        if (!start.moved) { start.moved = true; box.classList.add('dragging'); closeAll(false); }
-        const r = box.getBoundingClientRect();
-        const left = clamp(start.left + dx, 8, innerWidth - r.width - 8);
-        box.style.left = `${left}px`;
-        box.style.top = `${clamp(start.top + dy, 8, innerHeight - r.height - PILL_GAP - pill.offsetHeight - 8)}px`;
-        stickPill();
-        wrap.classList.toggle('left', left + r.width / 2 < innerWidth / 2);
+        if (!start.moved) {
+          start.moved = true;
+          box.setPointerCapture(start.id);
+          box.classList.add('dragging');
+          closeAll(false);
+        }
+        const left = clamp(start.left + dx, 8, innerWidth - rail.offsetWidth - 8);
+        putRail(left, clamp(start.top + dy, ...railTops()));
+        wrap.classList.toggle('left', left + rail.offsetWidth / 2 < innerWidth / 2);
       });
       const end = () => {
         if (!start) return;
@@ -1404,14 +1411,23 @@
         start = null;
         box.classList.remove('dragging');
         if (!moved) return;
-        settings.pos = anchorOf(box.getBoundingClientRect());
+        swallow = true;
+        setTimeout(() => (swallow = false), 0);
+        const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = rail;
+        settings.pos = anchorOf({ left, top, width, height, right: left + width });
         saveSettings();
         place();
       };
-      box.addEventListener('pointerup', end);
-      box.addEventListener('pointercancel', end);
-      // double-click resets the position
-      box.addEventListener('dblclick', (e) => {
+      addEventListener('pointerup', end);
+      addEventListener('pointercancel', end);
+      box.addEventListener('click', (e) => {
+        if (!swallow) return;
+        swallow = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }, true);
+      // double-click on the rail resets the position
+      if (box === rail) box.addEventListener('dblclick', (e) => {
         if (interactive(origin(e))) return;
         settings.pos = null;
         saveSettings();
@@ -1687,6 +1703,7 @@
       tuckBtn = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
       tuckBtn.onclick = () => toggleTucked();
       pill.append(tuckBtn);
+      makeDraggable(pill);
 
       const volWheel = (e) => {
         e.preventDefault();
