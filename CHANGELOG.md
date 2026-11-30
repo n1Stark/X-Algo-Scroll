@@ -2,8 +2,8 @@
 
 ## 1.0.3 (2026-11-30)
 
-- Firefox script managers: when run in an isolated sandbox (Tampermonkey's default *UserScripts API* mode), the script re-runs its own function in the page via a `<script>` element. The *Content Script API: Content Script* setting is no longer needed. If the page blocks it, the console says so.
-- Runs once per page (`window.__xvsRan`), also when both extension and userscript are active
+- Runs with any script manager's default settings: in a sandbox (Firefox) it re-runs itself in the page
+- Runs once per page (`window.__xvsRan`)
 
 ## 1.0.2 (2026-11-30)
 

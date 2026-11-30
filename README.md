@@ -1,6 +1,6 @@
 # X Vibe Scroll (Browser)
 
-Unlocks X's algorithmic vertical video feed on desktop. The feed ships in x.com's web app but is disabled for desktop. This script enables it and adds a compact control strip.
+Unlocks X's algorithmic video feed on desktop, where X ships it but keeps it switched off. Adds a compact control strip.
 
 ## 📦 Install
 
