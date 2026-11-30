@@ -124,6 +124,11 @@ On leaving, it puts the screen width, switches and cached post back.
 2. If X has hidden its buttons, it shows them invisibly for a moment.
 3. It presses the button, and X saves the like as usual.
 
+## 📚 More
+
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release
+- [docs/TECHNICAL.md](docs/TECHNICAL.md): how the code works, the main functions, and the privacy and safety rules
+
 ## ⚠️ Heads up
 
 This relies on X's internal code. If X changes its site, the extension may stop working until it's updated.

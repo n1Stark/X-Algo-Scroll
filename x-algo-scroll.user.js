@@ -2515,7 +2515,7 @@
         if (!a || capDragged(e)) return;
         e.preventDefault();
         e.stopPropagation();
-        window.open(a.href, '_blank', 'noopener');
+        if (new URL(a.href).origin === location.origin) window.open(a.href, '_blank', 'noopener'); // x.com links only
       });
       // a click on the box shows the whole text, a second click folds it
       // (not on its buttons or links, after a drag, or to end a text selection)
@@ -2703,8 +2703,9 @@
         const { user, avatar } = postAuthor(id);
         capUser.textContent = user ? `@${user}` : '';
         if (user && /^\w{1,15}$/.test(user)) capUser.href = `/${user}`; else capUser.removeAttribute('href');
-        capAv.hidden = !avatar;
-        if (avatar && capAv.src !== avatar) capAv.src = avatar;
+        const avOk = /^https:\/\/pbs\.twimg\.com\//.test(avatar); // X's own image server only
+        capAv.hidden = !avOk;
+        if (avOk && capAv.src !== avatar) capAv.src = avatar;
         fillCaption(runs);
         capGroup.classList.remove('short', 'full');
         fitCap();
