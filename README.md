@@ -1,12 +1,12 @@
 # X-Algo-Scroll (WIP)
 
-A small Firefox extension that brings X's (Twitter's) TikTok / Reels-style vertical video feed to the desktop site.
+A small browser extension for Firefox and Chromium browsers (Chrome, Edge, Brave and others) that brings X's (Twitter's) TikTok / Reels-style vertical video feed to the desktop site.
 
 On the X phone app, tapping a video opens a full-screen feed where you scroll from one video to the next. That feed also exists in the desktop web app, but X hides it. This extension adds a button that opens it, plus a thin set of controls on the side.
 
 Based on [x-scroll-mode](https://github.com/maiki74/x-scroll-mode) by maiki74.
 
-**Firefox only for now** (version 142 or newer).
+Works in **Firefox 142** or newer and **Chrome / Edge / Brave 111** or newer.
 
 ## Features
 
@@ -49,12 +49,24 @@ On a timeline or post page:
 
 ## Install
 
-1. Download this repo (**Code → Download ZIP**) and unzip it, or `git clone` it.
-2. Open `about:debugging#/runtime/this-firefox` in Firefox.
-3. Click **Load Temporary Add-on…** and pick `manifest.json` in the folder.
-4. Open [x.com](https://x.com), hover any video and click **Scroll mode** (or press **V**).
+Download this repo (**Code → Download ZIP**) and unzip it, or `git clone` it. You need to be logged in to X.
 
-A temporary add-on stays until Firefox restarts. You need to be logged in to X.
+**Firefox**
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on…** and pick `manifest.json` in the folder.
+
+A temporary add-on stays until Firefox restarts.
+
+**Chrome, Edge, Brave and other Chromium browsers**
+
+1. Open `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`).
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and pick the folder.
+
+Chrome may show a warning about `browser_specific_settings`. That part is for Firefox and is safe to ignore.
+
+Then open [x.com](https://x.com), hover any video and click **Scroll mode** (or press **V**).
 
 ## How it works
 
