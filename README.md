@@ -4,24 +4,24 @@ Unlocks X's algorithmic video feed on Web Browsers (Desktop). The feed is in x.c
 
 ## 📦 Install
 
-For those that dont want another lousy extension i recommend the script manager route. swift and easy to install and resides in your own script library, and doesn't have to be re-added after restart.
+For Simplicity, i recommend the Userscript. Userscript doesn't have to be re-added after restart neither.
 
 ### 1. Userscript (recommended)
-A userscript is a single JS file run by a script manager such as [Tampermonkey](https://www.tampermonkey.net/) . It installs in one click and auto-updates.
+A userscript is a bunch of code running on a browser add-on like [Tampermonkey](https://www.tampermonkey.net/) etc. . It installs in one click and auto-updates.
 
-Have a script manager? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
+Already have a userscript add-on? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
 Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
 
 ### 2. Extension (manual updates)
 
 | Browser | Download | Load |
 | --- | --- | --- |
-| 🦊 Firefox 142+ | [firefox.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-firefox.zip) | `about:debugging` → This Firefox → *Load Temporary Add-on* → pick the zip. Removed on restart. |
-| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-chromium.zip) | Unzip → `chrome://extensions` → Developer mode → *Load unpacked* → pick the folder. |
+| 🦊 Firefox 142+ | [firefox.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-firefox.zip) | `about:debugging` → This Firefox → *Load Temporary Add-on* → pick the zip. Gets removed on restart. |
+| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-chromium.zip) | Unzip → `chrome://extensions` → Developer mode → *Load unpacked* → pick the folder. Gets removed on restart. |
 
 ### ▶️ Use
 
-Hover a video on x.com → **Scroll mode**, or press **V**. Shift-click opens the Creator feed.
+Click **Scroll mode** when mouse is on a video, or press **V** button on keyboard.
 
 ## ✨ Features
 
