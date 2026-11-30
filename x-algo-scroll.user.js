@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      2.2
+// @version      2.3
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '2.2'; // keep in step with @version
+  const VERSION = '2.3'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -71,24 +71,24 @@
   // Settings, stored in x.com localStorage.
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-  const LOOKS = [['glass', 'Glass'], ['frosted', 'Frosted'], ['solid', 'Solid'], ['minimal', 'Minimal']];
-  const TEXT_SCALES = [0.25, 0.5, 0.75, 0.85, 1, 1.15, 1.3, 1.5];
+  const LOOKS = [['glass', 'Glass', 'See-through'], ['frosted', 'Frosted', 'Soft, calm blur'], ['solid', 'Solid', 'Most readable'], ['minimal', 'Minimal', 'Bare icons']];
+  const TEXT_SCALES = [0.75, 0.85, 1, 1.15, 1.3, 1.5];
   const FEEDS = ['related', 'creator'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, off: false, theme: 'dark', textScale: 1, tips: true, look: 'glass' };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, off: false, theme: 'dark', textScale: 1, tips: true, look: 'glass', guide: true };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
     }
     if (saved.theme === 'light' || saved.theme === 'dark') settings.theme = saved.theme;
     if (LOOKS.some(([k]) => k === saved.look)) settings.look = saved.look;
-    if (TEXT_SCALES.includes(saved.textScale)) settings.textScale = saved.textScale;
+    if (typeof saved.textScale === 'number') settings.textScale = TEXT_SCALES.find((v) => v >= saved.textScale) ?? 1.5; // 75% at least
     const cp = saved.capSpot;
     if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capSpot = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
   } catch { /* storage unavailable */ }
@@ -1167,6 +1167,7 @@
     keys: '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>',
     pin: '<path d="M9.5 4.5h5l-.8 5.2 2.8 2.8h-9l2.8-2.8z" stroke-linejoin="round"/><path d="M12 12.5v6.5"/>',
     text: '<path d="M5 7h14M5 12h14M5 17h9"/>',
+    wheel: '<rect x="7" y="3.5" width="10" height="17" rx="5"/><path class="wh" d="M12 7.5v2.5"/>',
     reel: '<rect x="6.5" y="3" width="11" height="18" rx="3"/><path d="M10.5 9.3v5.4l4.3-2.7z" fill="currentColor" stroke="none"/>',
     cog: (() => {
       const pts = [];
@@ -1197,12 +1198,12 @@
   :host { all: initial; }
   * { box-sizing: border-box; }
   .root {
-    --card: rgba(22, 24, 28, .62);
-    --capcard: rgba(22, 24, 28, .38);
+    --card: rgba(16, 18, 22, .6);
+    --capcard: rgba(16, 18, 22, .5);
     --solid: #16181c;
     --line: rgba(255, 255, 255, .08);
-    --fg: #f5f7f8;
-    --muted: #8b949e;
+    --fg: #ffffff;
+    --muted: #c3cad1;
     --soft: rgba(255, 255, 255, .08);
     --hover: rgba(255, 255, 255, .1);
     --press: rgba(255, 255, 255, .16);
@@ -1220,13 +1221,13 @@
     -webkit-font-smoothing: antialiased;
   }
   .root[data-theme="light"] {
-    --card: rgba(255, 255, 255, .44);
-    --capcard: rgba(255, 255, 255, .38);
-    --glass: blur(26px) saturate(1.8) brightness(1.06);
+    --card: rgba(255, 255, 255, .7);
+    --capcard: rgba(255, 255, 255, .66);
+    --glass: blur(26px) saturate(1.8) brightness(1.08);
     --solid: #ffffff;
     --line: rgba(15, 20, 25, .08);
     --fg: #000000;
-    --muted: #2f3740;
+    --muted: #262c33;
     --soft: #f1f3f4;
     --hover: rgba(15, 20, 25, .06);
     --press: rgba(15, 20, 25, .12);
@@ -1235,13 +1236,22 @@
     --hero-fg: #ffffff;
     --shadow: 0 6px 22px rgba(15, 20, 25, .12);
   }
-  /* looks */
-  .root[data-look="frosted"] { --card: rgba(22, 24, 28, .86); --capcard: rgba(22, 24, 28, .8); --glass: blur(32px) saturate(1.6); }
-  .root[data-theme="light"][data-look="frosted"] { --card: rgba(255, 255, 255, .84); --capcard: rgba(255, 255, 255, .8); }
-  .root[data-look="solid"] { --card: var(--solid); --capcard: var(--solid); --glass: none; }
-  .root[data-look="minimal"] :is(.rail, .pill) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .root[data-look="minimal"] :is(.rail, .pill) > * { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .75)); }
-  .root[data-look="minimal"][data-theme="light"] :is(.rail, .pill) > * { filter: drop-shadow(0 0 2px rgba(255, 255, 255, .9)); }
+  /* looks: Glass lets the video through, Frosted calms it behind heavy blur,
+     Solid is opaque for the most contrast, Minimal is bare icons over the video. */
+  .root[data-look="frosted"] { --card: rgba(16, 18, 22, .82); --capcard: rgba(16, 18, 22, .78); --glass: blur(40px) saturate(1.2); }
+  .root[data-theme="light"][data-look="frosted"] { --card: rgba(246, 247, 249, .9); --capcard: rgba(246, 247, 249, .88); --glass: blur(40px) saturate(1.2); }
+  .root[data-look="solid"] { --card: var(--solid); --capcard: var(--solid); --glass: none; --muted: #d6dce1; --shadow: 0 4px 16px rgba(0, 0, 0, .45); }
+  .root[data-theme="light"][data-look="solid"] { --muted: #1f252b; --shadow: 0 4px 16px rgba(0, 0, 0, .25); }
+  /* minimal: like a video player, the bare controls are always white with a
+     dark halo so they read on any frame; menus still follow light or dark */
+  .root[data-look="minimal"] :is(.rail, .pill) {
+    --fg: #ffffff; --muted: rgba(255, 255, 255, .88); --line: rgba(255, 255, 255, .35); --hover: rgba(0, 0, 0, .28); --press: rgba(0, 0, 0, .4);
+    --hero: #ffffff; --hero-fg: #000000; --soft: rgba(0, 0, 0, .32); --thumb: #ffffff;
+    color: #ffffff; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .root[data-look="minimal"] :is(.rail, .pill) > * { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .6)); }
+  .root[data-look="minimal"] .seg .thumb { background: #ffffff !important; }
+  .root[data-look="minimal"] .seg button[aria-checked="true"] { color: #000000 !important; }
   [hidden] { display: none !important; }
   button { font: inherit; color: inherit; margin: 0; }
   svg { width: 16px; height: 16px; display: block; }
@@ -1300,12 +1310,17 @@
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: .35; transition: opacity .6s var(--out) 1.2s; }
   .pill.idle > .time:hover { opacity: 1 !important; transition-delay: 0s !important; }
   #pilltime { border: 0; background: transparent; color: var(--fg); cursor: pointer; width: calc(22px * var(--cs, 1)); }
-  /* power off: only the power button stays, out of sight until the mouse comes near */
+  /* power off: only the power button stays, blinking softly like a standby light;
+     faster once the mouse comes near, lit with "Turn on?" under it */
+  .off #pilltime { display: none !important; }
+  .off .pill > #power { pointer-events: auto !important; }
   .off .rail { visibility: hidden; }
   .off #tuck, .off .capgroup, .off .seek { display: none !important; }
   .off .pill { left: auto !important; right: calc(12px * var(--cs, 1)); top: calc(12px * var(--cs, 1)) !important; }
-  .off .pill:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; }
-  .off .pill.near:not(:hover):not(:focus-within):not(.dragging) { opacity: .35; }
+  .off .pill:not(:hover):not(:focus-within):not(.dragging) { opacity: 1; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .off .pill:not(:hover) #power { animation: standby 2.4s ease-in-out infinite; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); color: #ffffff; }
+  .off .pill.near:not(:hover) #power { animation-duration: 1.2s; }
+  @keyframes standby { 0%, 100% { opacity: .12; } 50% { opacity: .7; } }
   .off .pill:hover { animation: ring 1.4s var(--out) infinite; }
   .off .pill:hover #power svg { animation: breathe 1.4s var(--out) infinite; }
   .off .pill [data-tip]:hover::after { transition-delay: 0s; }
@@ -1438,13 +1453,16 @@
   .menurow .switch { margin-left: auto; }
   .back { gap: calc(6px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); margin-bottom: calc(2px * var(--cs, 1)); }
   .choice { justify-content: space-between; gap: calc(18px * var(--cs, 1)); font-weight: 500; min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)) 0 calc(33px * var(--cs, 1)); }
+  .choice .hint { margin-left: auto; padding-left: calc(10px * var(--cs, 1)); font-size: calc(11px * var(--ts, 1)); font-weight: 500; color: var(--muted); }
   .choice svg { width: calc(15px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); flex: none; color: var(--fg); visibility: hidden; }
   .choice[aria-checked="true"] { font-weight: 700; }
   .choice[aria-checked="true"] svg { visibility: visible; }
   .note { max-width: calc(220px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(6px * var(--cs, 1)) calc(33px * var(--cs, 1)); color: var(--muted); font-size: calc(11.5px * var(--ts, 1)); white-space: normal; }
-  .switch { flex: none; width: calc(26px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); background: var(--press); position: relative; transition: background .2s; }
-  .switch::after { content: ""; position: absolute; top: calc(2px * var(--cs, 1)); left: calc(2px * var(--cs, 1)); width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); border-radius: 50%; background: #fff; box-shadow: 0 calc(1px * var(--cs, 1)) calc(2px * var(--cs, 1)) rgba(0, 0, 0, .2); transition: transform .25s var(--spring); }
-  [aria-checked="true"] > .switch { background: var(--fg); }
+  .switch { flex: none; width: calc(26px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); background: transparent; box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--muted); position: relative; transition: background .2s, box-shadow .2s; }
+  .switch::after { content: ""; position: absolute; top: calc(2px * var(--cs, 1)); left: calc(2px * var(--cs, 1)); width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); border-radius: 50%; background: var(--muted); transition: transform .25s var(--spring), background .2s; }
+  /* off: an outline; on: filled, so the state reads at a glance */
+  [aria-checked="true"] > .switch { background: var(--fg); box-shadow: none; }
+  [aria-checked="true"] > .switch::after { background: #ffffff; }
   .root[data-theme="dark"] [aria-checked="true"] > .switch::after { background: #0f1419; }
   [aria-checked="true"] > .switch::after { transform: translateX(11px); }
 
@@ -1466,20 +1484,21 @@
   }
   /* wheel guide over the real controls while help is open */
   .guide { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
-  .gring { position: fixed; border-radius: 50%; box-shadow: 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg);
-    animation: gring .35s var(--spring) both, gpulse 1.6s var(--out) infinite; animation-delay: calc(var(--d) + .55s), calc(var(--d) + .9s); }
-  @keyframes gring { from { opacity: 0; transform: scale(.4); } }
-  @keyframes gpulse { 0% { box-shadow: 0 0 0 1.5px var(--fg), 0 0 0 0 rgba(255, 255, 255, .35); } 100% { box-shadow: 0 0 0 1.5px var(--fg), 0 0 0 10px rgba(255, 255, 255, 0); } }
-  .gcall { position: fixed; display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(6px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); white-space: nowrap;
-    background: var(--card); color: var(--fg); box-shadow: var(--shadow); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
-    font-size: calc(11px * var(--ts, 1)); font-weight: 700; animation: gin .4s var(--out) both; animation-delay: var(--d); }
-  .gcall::after { content: ""; position: absolute; top: 50%; width: calc(10px * var(--cs, 1)); height: calc(1.5px * var(--cs, 1)); background: var(--fg); opacity: .5; animation: gline .25s var(--out) both; animation-delay: calc(var(--d) + .35s); }
-  .gcall.l::after { left: 100%; transform-origin: left; } .gcall.r::after { right: 100%; transform-origin: right; }
-  @keyframes gline { from { transform: scaleX(0); } }
-  .gcall span { color: var(--muted); font-weight: 600; }
-  .gcall svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); }
-  .gcall .wh { animation: gwheel 1.1s var(--out) infinite; animation-delay: calc(var(--d) + .2s); }
-  @keyframes gwheel { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(3px); opacity: .4; } }
+  /* the same on every look and theme: white ring and a dark label, readable on any frame */
+  .guide { transition: opacity .45s var(--out); }
+  .guide.ending { opacity: 0; }
+  .gring { position: fixed; border-radius: 50%; border: calc(1.5px * var(--cs, 1)) solid #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .35);
+    animation: gring .4s var(--spring) both, gpulse 2.2s ease-in-out infinite; animation-delay: var(--d), calc(var(--d) + .4s); }
+  @keyframes gring { from { opacity: 0; transform: scale(1.6); } }
+  @keyframes gpulse { 50% { transform: scale(1.12); } }
+  .gcall { position: fixed; display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(7px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); white-space: nowrap;
+    background: rgba(10, 12, 14, .86); color: #ffffff; box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+    font-size: calc(11.5px * var(--ts, 1)); font-weight: 600; animation: gin .35s var(--out) both; animation-delay: calc(var(--d) + .15s); }
+  .gcall b { font-weight: 750; }
+  .gcall span { color: rgba(255, 255, 255, .78); }
+  .gcall svg { width: calc(15px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); flex: none; }
+  .gcall .wh { animation: gwheel 1.2s ease-in-out infinite; }
+  @keyframes gwheel { 0% { transform: translateY(-1px); opacity: 0; } 30% { opacity: 1; } 80%, 100% { transform: translateY(4px); opacity: 0; } }
   @keyframes gin { from { opacity: 0; transform: translateX(var(--gx, 6px)); } }
   @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
   .help header { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(30px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); }
@@ -1554,7 +1573,7 @@
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
-    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, themeRow, sizeMinus, sizePlus, sizeLabel;
+    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
     const shown = () => (settings.tucked ? pill : rail);
 
@@ -1790,13 +1809,14 @@
       capRow.setAttribute('aria-checked', String(settings.capOn));
       brightRow.setAttribute('aria-checked', String(settings.capBright));
       tipsRow.setAttribute('aria-checked', String(settings.tips));
+      guideRow.setAttribute('aria-checked', String(settings.guide));
       themeRow.setAttribute('aria-checked', String(settings.theme === 'light'));
       const i = TEXT_SCALES.indexOf(settings.textScale);
       sizeMinus.disabled = i <= 0;
       sizePlus.disabled = i >= TEXT_SCALES.length - 1;
       sizeLabel.textContent = `${Math.round(settings.textScale * 100)}%`;
       if (view === 'look') {
-        fillList(LOOKS.map(([k, label]) => choiceRow(label, settings.look === k, () => { settings.look = k; saveSettings(); syncLook(); syncPanel(); })));
+        fillList(LOOKS.map(([k, label, hint]) => choiceRow(label, settings.look === k, () => { settings.look = k; saveSettings(); syncLook(); syncPanel(); }, hint)));
         setNote('');
       }
       if (view === 'speed') {
@@ -1812,8 +1832,8 @@
       subList.replaceChildren(...rows);
       if (hadFocus) subList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
     }
-    function choiceRow(label, checked, onPick) {
-      const b = el('button', { type: 'button', class: 'choice', role: 'menuitemradio', 'aria-checked': String(checked) }, el('span', {}, label), svg(P.check));
+    function choiceRow(label, checked, onPick, hint) {
+      const b = el('button', { type: 'button', class: 'choice', role: 'menuitemradio', 'aria-checked': String(checked) }, el('span', {}, label), ...(hint ? [el('span', { class: 'hint' }, hint)] : []), svg(P.check));
       b.onclick = onPick;
       return b;
     }
@@ -1882,32 +1902,42 @@
     }
     // While help is open, mark each control the wheel works on, with a
     // moving wheel and what it does, placed on the open side of the controls.
+    // Also shown for a few seconds each time scroll mode opens ("Wheel guide on start").
     let guideKey = '';
+    let introUntil = 0;
+    function introGuide() {
+      if (settings.guide) introUntil = performance.now() + 6000;
+    }
     function syncGuide() {
       if (!guide) return;
-      const on = !help.hidden && live();
+      const intro = performance.now() < introUntil;
+      const on = (!help.hidden || intro) && live();
       if (!on) { if (!guide.hidden) { guide.hidden = true; guideKey = ''; } return; }
+      guide.classList.toggle('ending', help.hidden && introUntil - performance.now() < 500);
       const targets = settings.tucked
-        ? [[pillTime, '1 s per notch', 'Seek']]
-        : [[playBtn, 'Faster ↑ · slower ↓', 'Speed'], [rail.querySelector('#next'), 'Like, then move', 'Like'], [rail.querySelector('.time'), '1 s per notch', 'Seek'], [volBtn, '±1%', 'Volume']];
+        ? [[pillTime, '↑ +1 s · ↓ −1 s', 'Seek']]
+        : [[playBtn, '↑ faster · ↓ slower', 'Speed'], [rail.querySelector('#next'), 'like + next', 'Like'], [rail.querySelector('.time'), '↑ +1 s · ↓ −1 s', 'Seek'], [volBtn, '↑ louder · ↓ quieter', 'Volume']];
       const shown = targets.filter(([t]) => t && t.offsetWidth);
       const rects = shown.map(([t]) => t.getBoundingClientRect());
       const key = rects.map((b) => `${Math.round(b.left)},${Math.round(b.top)}`).join('|');
       guide.hidden = false;
       if (key === guideKey) return;
       guideKey = key;
-      const mouse = '<rect x="7" y="3.5" width="10" height="17" rx="5"/><path class="wh" d="M12 7.5v2.5"/>';
+      // labels keep at least one label height apart, so close controls never overlap
+      const gap = 28 * Math.max(0.6, settings.textScale);
+      let lastY = -Infinity;
+      const ys = rects.map((b) => (lastY = Math.max(b.top + b.height / 2, lastY + gap)));
       guide.replaceChildren(...shown.flatMap(([, what, name], i) => {
         const b = rects[i];
-        const size = Math.max(b.width, b.height) + 8;
+        const size = Math.max(b.width, b.height) + 6;
         const ring = el('div', { class: 'gring' });
         Object.assign(ring.style, { left: `${b.left + b.width / 2 - size / 2}px`, top: `${b.top + b.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
         const right = b.left + b.width / 2 < innerWidth / 2; // controls on the left: labels go right
-        const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(mouse), name, el('span', {}, what));
-        call.style.setProperty('--gx', right ? '-14px' : '14px');
-        call.style.setProperty('--d', `${i * 320}ms`);
-        ring.style.setProperty('--d', `${i * 320}ms`);
-        call.style.top = `${b.top + b.height / 2}px`;
+        const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(P.wheel), el('b', {}, name), el('span', {}, what));
+        call.style.setProperty('--gx', right ? '-10px' : '10px');
+        call.style.setProperty('--d', `${i * 220}ms`);
+        ring.style.setProperty('--d', `${i * 220}ms`);
+        call.style.top = `${ys[i]}px`;
         call.style.translate = '0 -50%';
         if (right) call.style.left = `${b.left + b.width / 2 + size / 2 + 12}px`;
         else call.style.right = `${innerWidth - (b.left + b.width / 2 - size / 2 - 12)}px`;
@@ -2082,6 +2112,9 @@
       tipsRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.tip), el('span', { class: 'mt' }, 'Tooltips'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       tipsRow.onclick = () => { settings.tips = !settings.tips; saveSettings(); syncLook(); syncPanel(); };
+      guideRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
+        svg(P.wheel), el('span', { class: 'mt' }, 'Wheel guide on start'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      guideRow.onclick = () => { settings.guide = !settings.guide; saveSettings(); syncPanel(); };
       themeRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.sun), el('span', { class: 'mt' }, 'Light mode'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       themeRow.onclick = () => { settings.theme = settings.theme === 'light' ? 'dark' : 'light'; saveSettings(); syncLook(); syncPanel(); };
@@ -2105,7 +2138,7 @@
       mainView = el('div', {},
         menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
         menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
-        skipRow, barRow, capRow, brightRow, tipsRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), themeRow, sizeRow, keysRow);
+        skipRow, barRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), themeRow, sizeRow, keysRow);
       subTitle = el('span');
       const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
       back.onclick = () => showView('main');
@@ -2459,6 +2492,7 @@
 
     return {
       build,
+      introGuide,
       showToast,
       syncCaption,
       toggleCaption,
@@ -2546,7 +2580,7 @@
       ui.syncCaption();
       captionsOff();
     }
-    if (now && !wasInViewer) wake();
+    if (now && !wasInViewer) { wake(); ui.introGuide(); }
     if (wasInViewer && !now) {
       xUiGuard(false);
       // Left the feed: refresh the width now and while X re-lays out the page.
