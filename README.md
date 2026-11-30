@@ -2,32 +2,34 @@
 
 Unlocks X's algorithmic vertical video feed on desktop. The feed ships in x.com's web app but is disabled for desktop. This script enables it and adds a compact control strip.
 
-Formerly X-Algo-Scroll. Fork of [x-scroll-mode](https://github.com/maiki74/x-scroll-mode) (MIT).
+## 📦 Install
 
-## Install
+Requires a logged-in x.com session. Pick one method; if both are active, disable the other.
 
-Requires a logged-in x.com session.
+### 1. Userscript (recommended)
 
-### Userscript (recommended, auto-updates)
+A userscript is a single JS file run by a script manager such as [Tampermonkey](https://www.tampermonkey.net/) or Violentmonkey. It installs in one click and auto-updates.
 
-[![Install from Greasy Fork](https://img.shields.io/badge/Install-Greasy%20Fork-1d9bf0?style=for-the-badge)](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)
+Have a script manager? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
 
-Direct: [x-vibe-scroll.user.js](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js) (jsDelivr).
+Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
 
-Needs [Tampermonkey](https://www.tampermonkey.net/). Firefox: Tampermonkey Settings → Advanced → *Content Script API: Content Script*. Disable the extension if both are installed.
+Firefox + Tampermonkey: Settings → Advanced → *Content Script API: Content Script*.
 
-### Extension (manual, no auto-update)
+### 2. Extension (manual updates)
 
-Download the repository (Code → Download ZIP) and unzip.
+| Browser | Download | Load |
+| --- | --- | --- |
+| 🦊 Firefox 142+ | [firefox.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-firefox.zip) | `about:debugging` → This Firefox → *Load Temporary Add-on* → pick the zip. Removed on restart. |
+| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-chromium.zip) | Unzip → `chrome://extensions` → Developer mode → *Load unpacked* → pick the folder. |
 
-- **Firefox 142+:** `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on* → `manifest.json`. Unloaded on restart.
-- **Chrome / Edge / Brave 111+:** replace `manifest.json` with `chromium/manifest.json`, then `chrome://extensions` → Developer mode → *Load unpacked*.
-
-### Use
+### ▶️ Use
 
 Hover a video on x.com → **Scroll mode**, or press **V**. Shift-click opens the Creator feed.
 
-## Features
+## ✨ Features
+
+<img src="docs/controls.png" width="64" align="right" alt="Control strip">
 
 - **Algorithmic feed:** X's own next-video feed for the starting post
 - **Creator feed:** the author's videos, then Algorithmic (**C** switches)
@@ -42,7 +44,7 @@ Hover a video on x.com → **Scroll mode**, or press **V**. Shift-click opens th
 - **Looks:** Glass (light or dark) or Minimal; size 75–150%
 - **Privacy:** no network requests of its own; settings stay in x.com localStorage
 
-## Keys
+## ⌨️ Keys
 
 | Key | Action |
 | --- | --- |
@@ -59,7 +61,7 @@ Hover a video on x.com → **Scroll mode**, or press **V**. Shift-click opens th
 | Shift + X | Power off / on |
 | Esc | Close menu |
 
-## How it unlocks the feed
+## 🔓 How it unlocks the feed
 
 1. Finds the post that owns the chosen video.
 2. Sets X's feature switches `explore_relaunch_enable_immersive_web` (plus `immersive_viewer_enable_profile_viewer` for Creator).
