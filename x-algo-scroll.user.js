@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      2.4
+// @version      2.5
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '2.4'; // keep in step with @version
+  const VERSION = '2.5'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1285,6 +1285,7 @@
     text-shadow: 0 0 1px rgba(0, 0, 0, .9), 0 1px 3px rgba(0, 0, 0, .65);
   }
   .root[data-look="minimal"] :is(.pop, .help, .capbox, .toast) svg { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+  .root[data-look="minimal"] :is(.pop, .help) { background: rgba(0, 0, 0, .74); }
   .root[data-look="minimal"] [data-tip]::after { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .root[data-look="minimal"] .ib.hero { text-shadow: none; }
   .root[data-look="minimal"] :is(.rail, .pill) {
@@ -1340,16 +1341,17 @@
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
   .dragging { transition: none !important; cursor: grabbing; }
   .rail { transition: opacity .35s var(--out), transform .35s var(--out), background .35s, box-shadow .35s; }
-  .rail > * { transition: opacity .35s var(--out); }
+  /* the time is first in and last out: the rest wait a beat to come back and leave at once */
+  .rail > *, .pill > * { transition: opacity .35s var(--out) .15s; }
+  .rail > .time, .pill > .time { transition-delay: 0s; }
   .rail.idle:not(:hover):not(:focus-within):not(.dragging) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .rail.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; }
+  .rail.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; transition-delay: 0s; }
   /* the time stays, dim; it fades last and lights up under the mouse */
   .rail.idle:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: .35; transition: opacity .6s var(--out) 1.2s; }
   .rail.idle > .time:hover { opacity: 1 !important; transition-delay: 0s !important; }
   .pill { transition: opacity .35s var(--out), background .35s, box-shadow .35s; }
-  .pill > * { transition: opacity .35s var(--out); }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .pill.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; }
+  .pill.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; transition-delay: 0s; }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: .35; transition: opacity .6s var(--out) 1.2s; }
   .pill.idle > .time:hover { opacity: 1 !important; transition-delay: 0s !important; }
   /* hidden controls: the time stays out of sight until the mouse comes near */
@@ -1459,10 +1461,24 @@
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
   }
-  /* a tip with a shortcut: the text, a keyboard mark and the key */
-  [data-key][data-tip]::after { display: flex; align-items: center; gap: 4px; }
-  [data-key][data-tip]::after { content: attr(data-tip) "   " url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='13' height='13' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='6.5' width='18' height='11' rx='2'/%3E%3Cpath d='M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8'/%3E%3C/svg%3E") " " attr(data-key); }
-  .root[data-theme="light"]:not([data-look="minimal"]) [data-key][data-tip]::after { content: attr(data-tip) "   " url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='13' height='13' fill='none' stroke='%23000000' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='6.5' width='18' height='11' rx='2'/%3E%3Cpath d='M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8'/%3E%3C/svg%3E") " " attr(data-key); }
+  /* a tip with a shortcut: the text, then the key as a key cap like in the help */
+  [data-key][data-tip]::after { padding-right: calc(var(--kw, 1) * 6px * var(--ts, 1) + 21px); }
+  .left [data-key][data-tip]::after { padding-right: 7px; padding-left: calc(var(--kw, 1) * 6px * var(--ts, 1) + 21px); }
+  [data-key]::before {
+    content: attr(data-key); position: absolute; top: 50%; right: calc(100% + 17px); z-index: 3; pointer-events: none;
+    width: calc(var(--kw, 1) * 6px * var(--ts, 1) + 8px); border-radius: 5px; background: var(--soft); color: var(--fg); text-align: center; white-space: pre;
+    font: 600 calc(10px * var(--ts, 1))/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+    opacity: 0; transform: translate(4px, -50%); transition: opacity .12s, transform .2s var(--out);
+  }
+  .left [data-key]::before { right: auto; left: calc(100% + 17px); transform: translate(-4px, -50%); }
+  [data-key]:hover::before, [data-key]:focus-visible::before { opacity: 1; transform: translate(0, -50%); transition-delay: .45s; }
+  .root[data-look="minimal"] [data-key]::before { background: rgba(255, 255, 255, .2); }
+  [aria-expanded="true"]::before, .dragging [data-key]::before, .toasting [data-key]::before, .notips [data-key]::before, .capgroup [data-key]::before { display: none; }
+  .capgroup [data-key][data-tip]::after { padding: 3px 7px; }
+  /* the parked power button sits top right: its tip always opens to the left */
+  .off .pill [data-tip]::after { right: calc(100% + 12px) !important; left: auto !important; padding-left: 7px; padding-right: calc(var(--kw, 1) * 6px * var(--ts, 1) + 21px); }
+  .off .pill [data-key]::before { right: calc(100% + 17px) !important; left: auto !important; }
+  .off .pill [data-key]:hover::before { transition-delay: 0s; }
   /* the time's tip is a scroll indicator: a turning wheel and what it does */
   .wtip[data-tip]::after { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'%3E%3Crect x='7' y='3.5' width='10' height='17' rx='5'/%3E%3Cpath d='M12 7.5v2.5'/%3E%3C/svg%3E") " " attr(data-tip); display: flex; align-items: center; gap: 4px; }
   .root[data-theme="light"]:not([data-look="minimal"]) .wtip[data-tip]::after { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='%23000000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='7' y='3.5' width='10' height='17' rx='5'/%3E%3Cpath d='M12 7.5v2.5'/%3E%3C/svg%3E") " " attr(data-tip); }
@@ -1563,7 +1579,7 @@
   .help .row svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); flex: none; color: var(--muted); }
   .help .row > span:first-of-type { flex: 1; }
   .help .row { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); border-radius: calc(10px * var(--cs, 1)); font-size: calc(12px * var(--ts, 1)); font-weight: 600; }
-  .help .row > span:last-child { flex: none; color: var(--muted); font-weight: 500; text-align: right; }
+  .help .row > span:last-child { flex: 0 1 auto; min-width: 0; color: var(--muted); font-weight: 500; text-align: right; }
   .help .row kbd { margin-left: calc(3px * var(--cs, 1)); }
   .help .foot { margin: calc(4px * var(--cs, 1)) 0 calc(2px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: center; }
 
@@ -1584,8 +1600,14 @@
   .capgroup[style*="--caph"] .captext { height: var(--caph); max-height: none; }
   .caphead { display: flex; align-items: center; gap: 2px; height: calc(32px * var(--cs, 1)); padding: 2px 10px 0 4px; flex: none; cursor: grab; touch-action: none; user-select: none; }
   .capav { width: calc(22px * var(--cs, 1)); height: calc(22px * var(--cs, 1)); margin-left: 4px; border-radius: 50%; flex: none; object-fit: cover; background: var(--soft); }
-  .capuser { flex: 0 1 auto; min-width: 0; margin-left: 6px; font-size: calc(13px * var(--ts, 1)); font-weight: 800; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
-  .capuser:hover { text-decoration-thickness: 2.5px; }
+  .capuser { flex: 0 1 auto; min-width: 0; margin-left: 6px; padding: calc(1px * var(--cs, 1)) calc(7px * var(--cs, 1)); border-radius: calc(6px * var(--cs, 1)); background: var(--soft); font-size: calc(12.5px * var(--ts, 1)); font-weight: 700; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; transition: background .15s; }
+  .capuser:hover { background: var(--press); }
+  .root[data-look="minimal"] .capuser { background: rgba(255, 255, 255, .18); }
+  /* resize grip in the lower right corner */
+  .capbox { position: relative; }
+  .capgrip { position: absolute; right: 2px; bottom: 2px; width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); color: var(--muted); opacity: .55; cursor: nwse-resize; transition: opacity .15s; }
+  .capgrip:hover { opacity: 1; }
+  .capgrip svg { width: 100%; height: 100%; pointer-events: none; }
   .capav[hidden] + .capuser { margin-left: 4px; }
     .caphead .ib[aria-pressed="true"] { color: var(--fg); }
   .caphead .ib[aria-pressed="true"] svg path { fill: currentColor; }
@@ -2034,10 +2056,14 @@
       style.textContent = CSS;
       wrap = el('div', { class: 'root', 'data-theme': 'dark' });
       root.append(style, wrap);
+      wrap.addEventListener('click', (e) => {
+        const b = e.detail && origin(e) instanceof Element && origin(e).closest('.rail button, .pill button');
+        if (b) setTimeout(() => { if (root.activeElement === b) b.blur(); }, 0);
+      });
       // "Like   L" tips become text + key, the key drawn after a keyboard mark
       const splitTip = (n) => {
         const m = n.dataset?.tip?.match(/^(.*?) {3}(\S.*)$/);
-        if (m) { n.dataset.key = m[2]; n.dataset.tip = m[1]; }
+        if (m) { n.dataset.key = m[2]; n.style.setProperty('--kw', [...m[2]].length); n.dataset.tip = m[1]; }
       };
       new MutationObserver((list) => {
         for (const r of list) {
@@ -2297,13 +2323,13 @@
             ]),
             part('Feeds', [
               [P.related, 'Algorithmic', 'X picks videos like this'],
-              [P.creator, 'Creator', 'Jumps to this account’s feed, then back to Algorithmic when it ends'],
+              [P.creator, 'Creator', 'This account’s feed, then back to Algorithmic'],
               [P.repeat, 'Skip repeats', 'Skips what you’ve seen'],
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],
               [P.text, 'Click the text', 'Expand or fold'],
-              [P.expand, 'Edges', 'Drag to resize, double-click resets'],
+              [P.expand, 'Edges · corner', 'Drag to resize, double-click resets'],
               [P.pin, 'Pin', 'Stays on screen'],
               [P.reel, '#tag · @user', 'Opens a new tab'],
             ]),
@@ -2333,7 +2359,8 @@
       const capHead = el('div', { class: 'caphead' }, capPin, capOff, capAv, capUser);
       capText = el('p', { class: 'captext' });
       capText.addEventListener('scroll', () => capText.classList.toggle('long', capText.scrollTop + capText.clientHeight < capText.scrollHeight - 2));
-      capBox = el('div', { class: 'capbox', role: 'note', 'aria-label': 'Post text', hidden: '' }, capHead, capText);
+      const capGrip = el('div', { class: 'capgrip', 'aria-hidden': 'true' }, svg('<path d="M19 11l-8 8M19 16l-3 3"/>'));
+      capBox = el('div', { class: 'capbox', role: 'note', 'aria-label': 'Post text', hidden: '' }, capHead, capText, capGrip);
       capGroup = el('div', { class: 'capgroup', hidden: '' }, capBox);
       if (settings.capW) capBox.style.width = `${settings.capW}px`;
       if (settings.capH) capGroup.style.setProperty('--caph', `${settings.capH}px`);
@@ -2351,13 +2378,14 @@
       let capSt = null;
       // which edge of the box is under the pointer: 'l', 'r', 't', 'tl', 'tr' or ''
       const capEdge = (e) => {
+        if (origin(e) instanceof Element && origin(e).closest('.capgrip')) return 'br';
         const b = capBox.getBoundingClientRect();
         if (capBox.hidden || e.clientY > b.bottom || e.clientY < b.top - 2 || e.clientX < b.left - 2 || e.clientX > b.right + 2) return '';
         const top = e.clientY - b.top < 6 ? 't' : '';
         const side = e.clientX - b.left < 8 ? 'l' : b.right - e.clientX < 8 ? 'r' : '';
         return top + side;
       };
-      const CURSOR = { l: 'ew-resize', r: 'ew-resize', t: 'ns-resize', tl: 'nwse-resize', tr: 'nesw-resize' };
+      const CURSOR = { l: 'ew-resize', r: 'ew-resize', t: 'ns-resize', tl: 'nwse-resize', tr: 'nesw-resize', br: 'nwse-resize' };
       let capRs = null;
       capGroup.addEventListener('pointermove', (e) => { if (!capRs && !capSt) capBox.style.cursor = origin(e) instanceof Element && origin(e).closest('button, a') ? '' : CURSOR[capEdge(e)] ?? ''; });
       capGroup.addEventListener('pointerdown', (e) => {
@@ -2388,6 +2416,10 @@
           capGroup.style.setProperty('--caph', `${h}px`);
           capGroup.style.top = `${r.bottom - (r.height - capRs.h) - h}px`;
         }
+        if (edge.includes('b')) {
+          capGroup.style.setProperty('--caph', `${clamp(capRs.h + dy, 40, innerHeight - r.bottom - 8 + capRs.h)}px`);
+          capGroup.style.top = `${r.top}px`;
+        }
       }, true);
       function capRsEnd() {
         if (!capRs) return;
@@ -2396,7 +2428,7 @@
         capGroup.classList.remove('dragging');
         capDragEnd = performance.now();
         if (/[lr]/.test(edge)) settings.capW = capBox.offsetWidth;
-        if (edge.includes('t')) settings.capH = parseFloat(capGroup.style.getPropertyValue('--caph')) || null;
+        if (/[tb]/.test(edge)) settings.capH = parseFloat(capGroup.style.getPropertyValue('--caph')) || null;
         const r = capGroup.getBoundingClientRect();
         settings.capSpot = { x: (r.left + r.width / 2) / innerWidth, y: r.bottom / innerHeight };
         saveSettings();
