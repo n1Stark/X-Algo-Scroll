@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      1.6
+// @version      1.7
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -71,43 +71,37 @@
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const FEEDS = ['related', 'creator'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capPos: null, off: false };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, timeOn: true, capAt: null, off: false };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'timeOn', 'off']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
     }
-    const cp = saved.capPos;
-    if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capPos = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
+    const cp = saved.capAt;
+    if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capAt = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
   } catch { /* storage unavailable */ }
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
   }
 
-  // Power: Shift+X (or the power button) turns the whole script off or on.
-  // Both reload the page, so "off" leaves X exactly as it ships.
-  function setPower(on) {
-    settings.off = !on;
-    saveSettings();
-    const post = !on && inViewer() && currentPost();
-    if (post) location.assign(`/${post.user}/status/${post.id}`);
-    else location.reload();
-  }
+  // Power off (Shift+X or the power button under the hide button) keeps the
+  // feed but hands it back to X: our controls, caption and progress bar go,
+  // and so does everything we change about scrolling, keys and playback.
+  const live = () => inViewer() && !settings.off;
   addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyX' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (e.code !== 'KeyX' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !inViewer()) return;
     const t = e.composedPath?.()[0] ?? e.target;
     if (t instanceof Element && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     setPower(settings.off);
   }, true);
-  if (settings.off) return;
 
   // The viewer redirects to the post on wide screens, so report a phone-sized
   // screen.width while it is open.
@@ -298,7 +292,7 @@
       const urls = new WeakMap();
       const cache = new WeakMap();
       const filtered = (xhr, value) => {
-        if (typeof value !== 'string' || !inViewer() || xhr.readyState !== 4) return value;
+        if (typeof value !== 'string' || !live() || xhr.readyState !== 4) return value;
         const url = urls.get(xhr);
         if (!url || !/\.m3u8(?:[?#]|$)/i.test(url)) return value;
         const hit = cache.get(xhr);
@@ -530,8 +524,12 @@
   // trailing media link.
   function postText(id) {
     const t = getState()?.entities?.tweets?.entities?.[id];
-    const note = t?.note_tweet?.note_tweet_results?.result ?? t?.legacy?.note_tweet?.note_tweet_results?.result;
-    const text = note?.text ?? t?.full_text ?? t?.legacy?.full_text ?? t?.text ?? '';
+    const note = t?.note_tweet?.note_tweet_results?.result ?? t?.legacy?.note_tweet?.note_tweet_results?.result ?? (t?.note_tweet?.text ? t.note_tweet : null);
+    let text = note?.text ?? t?.full_text ?? t?.legacy?.full_text ?? t?.text ?? '';
+    // links in full, the media link dropped
+    const urls = note?.entity_set?.urls ?? t?.entities?.urls ?? t?.legacy?.entities?.urls ?? [];
+    for (const u of urls) if (u?.url && u.expanded_url) text = text.split(u.url).join(u.expanded_url.replace(/^https?:\/\/(www\.)?/, ''));
+    for (const m of X.mediaOf(t)) if (m?.url) text = text.split(m.url).join('');
     return text.replace(/\s*https:\/\/t\.co\/\w+\s*$/, '')
       .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
   }
@@ -698,7 +696,7 @@
   let wheelReady = true;
   let wheelQuiet;
   addEventListener('wheel', (e) => {
-    if (!inViewer() || e.ctrlKey || scrollBroken) return;
+    if (!live() || e.ctrlKey || scrollBroken) return;
     const t = origin(e);
     const feed = feedEl();
     if (ui.owns(t) || !feed || !(t instanceof Node) || !onFeed(t, e)) return;
@@ -717,7 +715,7 @@
   let swallowClick = false;
   addEventListener('pointerdown', (e) => {
     swipe = null;
-    if (!inViewer() || e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (!live() || e.pointerType !== 'mouse' || e.button !== 0) return;
     const t = origin(e);
     const feed = feedEl();
     if (ui.owns(t) || !feed || !(t instanceof Element) || !onFeed(t, e)) return;
@@ -748,7 +746,7 @@
   }, true);
   // block native drag of the video
   addEventListener('dragstart', (e) => {
-    if (inViewer() && e.target instanceof Node && feedEl()?.contains(e.target)) e.preventDefault();
+    if (live() && e.target instanceof Node && feedEl()?.contains(e.target)) e.preventDefault();
   }, true);
 
   // The video at the vertical centre.
@@ -775,7 +773,7 @@
 
   // Apply volume, speed and quality to a feed video.
   function applyPlayback(v) {
-    if (!(v instanceof HTMLVideoElement) || !v.closest(X.feed)) return;
+    if (settings.off || !(v instanceof HTMLVideoElement) || !v.closest(X.feed)) return;
     // Never set `muted` or volume 0: X treats both as its own mute and resets
     // to full volume. 0.001 is inaudible.
     const vol = Math.max(settings.volume, 0.001);
@@ -1017,7 +1015,7 @@
 
   // A real click on the video shows X's overlay (X toggles it itself).
   addEventListener('click', (e) => {
-    if (!inViewer() || !e.isTrusted || ui.owns(origin(e))) return;
+    if (!live() || !e.isTrusted || ui.owns(origin(e))) return;
     if (feedEl()?.contains(e.target)) xUiGuard(false);
   }, true);
 
@@ -1035,6 +1033,17 @@
     settings.tucked = typeof force === 'boolean' ? force : !settings.tucked;
     saveSettings();
     ui.syncCollapsed();
+  }
+  function setPower(on) {
+    settings.off = !on;
+    saveSettings();
+    if (!on) {
+      ui.closeAll(false);
+      xUiGuard(false);
+      if (inViewer() && urlMode() === 'creator') switchFeed('related');
+    } else wake();
+    ui.syncPower();
+    toast(on ? 'Controls on' : 'Controls off · ⇧X or ⏻ turns them back on', '', 'power');
   }
   function toggleSeekbar() {
     settings.seekbar = !settings.seekbar;
@@ -1059,7 +1068,7 @@
     ['E', 'Hide or show the controls'],
     ['H', 'This help'],
     ['V', 'Open or close scroll mode'],
-    ['⇧ X', 'Turn X-Algo-Scroll off or on'],
+    ['⇧ X', 'Controls off or on (X’s own viewer)'],
   ];
   addEventListener(
     'keydown',
@@ -1072,6 +1081,7 @@
         if ((e.key === 'v' || e.key === 'V') && !e.shiftKey && !e.repeat && videoOnScreen()) stop(e, () => open());
         return;
       }
+      if (settings.off) return;
       wake();
       if (ui.owns(t)) {
         if (t.closest('.pop')) return; // the menu handles its own keys
@@ -1104,7 +1114,7 @@
   }
 
   // Clicks show the controls and never pause.
-  addEventListener('pointerdown', () => inViewer() && wake(), true);
+  addEventListener('pointerdown', () => live() && wake(), true);
 
   // UI, in a shadow root to isolate styles from X.
 
@@ -1252,6 +1262,16 @@
   .dragging { transition: none !important; cursor: grabbing; }
   .rail.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; transform: scale(.96); }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; }
+  /* power off: only the power button stays, out of sight until the mouse comes near */
+  .off .rail { visibility: hidden; }
+  .off #tuck, .off .capgroup, .off .seek { display: none !important; }
+  .off .pill:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; }
+  .off .pill.near:not(:hover):not(:focus-within):not(.dragging) { opacity: .35; }
+  .off .pill:hover { animation: ring 1.4s var(--out) infinite; }
+  .off .pill:hover #power svg { animation: breathe 1.4s var(--out) infinite; }
+  .off .pill [data-tip]:hover::after { transition-delay: 0s; }
+  @keyframes ring { from { box-shadow: var(--shadow), 0 0 0 0 rgba(255, 255, 255, .3); } to { box-shadow: var(--shadow), 0 0 0 9px rgba(255, 255, 255, 0); } }
+  @keyframes breathe { 50% { transform: scale(1.18); } }
   .sep { width: 10px; height: 1px; margin: 2px 0; background: var(--line); flex: none; }
   .grip { width: 12px; height: 6px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 50% / 5.33px 4px repeat-x; opacity: .7; }
 
@@ -1408,28 +1428,34 @@
   .help .foot { margin: 10px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
   @media (max-width: 480px) { .help .cols { grid-template-columns: 1fr; } }
 
-  /* caption box: lighter glass than the rail, sized to its text; drag the top bar to move */
-  .capbox {
+  /* caption group: time pill over the caption box, lower centre; drag from anywhere */
+  .capgroup {
+    position: fixed; z-index: 2147483646; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
     cursor: grab; touch-action: none; user-select: none;
-    position: fixed; z-index: 2147483646; left: 16px; top: 0; width: max-content; min-width: 180px; max-width: min(340px, calc(100vw - 16px));
-    display: flex; flex-direction: column; border-radius: 16px;
-    background: var(--capcard); color: var(--fg); box-shadow: var(--shadow);
-    -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
     transition: opacity .35s var(--out), transform .35s var(--out); animation: rise .3s var(--out);
   }
-  .capbox.dim:not(.dragging) { opacity: .3; }
-  .capbox.faded:not(.dragging) { opacity: 0; transform: translateY(4px) scale(.98); }
+  .capgroup.dim:not(.dragging) { opacity: .3; }
+  .capgroup.faded:not(.dragging) { opacity: 0; transform: translateY(4px) scale(.98); }
+  .capgroup.dragging { cursor: grabbing; }
+  .capbox, .captime {
+    background: var(--capcard); color: var(--fg); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+  }
+  .capbox { display: flex; flex-direction: column; border-radius: 16px; width: max-content; min-width: 180px; max-width: min(560px, calc(100vw - 32px)); }
+  .captime { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
   .caphead { display: flex; align-items: center; gap: 2px; height: 24px; padding: 2px 10px 0 4px; flex: none; }
-  .capbox.dragging { cursor: grabbing; }
   .capuser { flex: 1; min-width: 0; margin-left: 4px; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .caphead .ib[aria-pressed="true"] { color: var(--fg); }
   .caphead .ib[aria-pressed="true"] svg path { fill: currentColor; }
   .captext {
-    max-height: min(180px, 40vh); overflow: auto; overscroll-behavior: contain; padding: 2px 12px 10px; margin: 0;
+    max-height: min(150px, 30vh); overflow: auto; overscroll-behavior: contain; padding: 2px 12px 10px; margin: 0;
+    transition: max-height .35s var(--out);
     font-size: 12.5px; font-weight: 500; line-height: 1.5; letter-spacing: .005em;
     white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none;
   }
-  .captext.long {
+  /* dimmed, long text folds down to three lines */
+  .capgroup.dim .captext { max-height: calc(3 * 1.5em + 12px); overflow: hidden; }
+  .captext.long, .capgroup.dim .captext.long {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
   }
@@ -1458,10 +1484,10 @@
   }`;
 
   const ui = (() => {
-    let host, root, wrap, startBtn, rail, pill, tuckBtn, help, toastEl, panel, volPop, capBox, capText, capPin, capUser;
+    let host, root, wrap, startBtn, rail, pill, tuckBtn, powerBtn, help, toastEl, panel, volPop, capGroup, capTime, capBox, capText, capPin, capUser;
     let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
-    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow, capRow, brightRow;
+    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow, capRow, brightRow, timeRow;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
     const shown = () => (settings.tucked ? pill : rail);
 
@@ -1683,6 +1709,7 @@
       barRow.setAttribute('aria-checked', String(settings.seekbar));
       capRow.setAttribute('aria-checked', String(settings.capOn));
       brightRow.setAttribute('aria-checked', String(settings.capBright));
+      timeRow.setAttribute('aria-checked', String(settings.timeOn));
       if (view === 'speed') {
         fillList(SPEEDS.map((v) => choiceRow(v === 1 ? 'Normal' : `${v}×`, v === settings.speed, () => setSpeed(v))));
         setNote('');
@@ -1844,8 +1871,16 @@
       pill = el('div', { class: 'pill', hidden: '' });
       tuckBtn = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
       tuckBtn.onclick = () => toggleTucked();
-      pill.append(tuckBtn);
+      powerBtn = iconButton('power', 'Turn the controls off', 'Controls off   ⇧X', P.power, { class: 'ib small' });
+      powerBtn.onclick = () => setPower(settings.off);
+      pill.append(tuckBtn, powerBtn);
       makeDraggable(pill);
+      // while off, the power button shows faintly once the mouse comes near
+      addEventListener('pointermove', (e) => {
+        if (!settings.off || !inViewer() || pill.hidden) return;
+        const b = pill.getBoundingClientRect();
+        pill.classList.toggle('near', Math.hypot(e.clientX - (b.left + b.width / 2), e.clientY - (b.top + b.height / 2)) < 120);
+      }, { passive: true });
 
       const volWheel = (e) => {
         e.preventDefault();
@@ -1907,13 +1942,16 @@
       capRow.onclick = () => toggleCaption();
       brightRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'A pinned description box stays fully lit instead of dimming while you watch' },
         svg(P.pin), el('span', { class: 'mt' }, 'Pinned box always awake'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
-      brightRow.onclick = () => { settings.capBright = !settings.capBright; saveSettings(); syncPanel(); if (capBox && !capBox.hidden) capShow(); };
+      brightRow.onclick = () => { settings.capBright = !settings.capBright; saveSettings(); syncPanel(); if (capGroup && !capGroup.hidden) capShow(); };
+      timeRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'Elapsed time and length in a small glass pill above the caption' },
+        svg(P.speed), el('span', { class: 'mt' }, 'Time pill'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      timeRow.onclick = () => { settings.timeOn = !settings.timeOn; saveSettings(); syncPanel(); syncCaption(); };
       const keysRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.keys), el('span', { class: 'mt' }, 'Help & shortcuts'), el('span', { class: 'mv' }, 'H'));
       keysRow.onclick = () => toggle('help');
       mainView = el('div', {},
         menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
         menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
-        skipRow, barRow, capRow, brightRow, keysRow);
+        skipRow, barRow, capRow, brightRow, timeRow, keysRow);
       subTitle = el('span');
       const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
       back.onclick = () => showView('main');
@@ -1987,7 +2025,8 @@
               note(P.minimize, 'Fold keeps like, bookmark, previous, play, time, next and volume. The small button below (or E) hides them into itself.'),
               note(P.cc, 'Captions start off. X’s CC button turns them back on.'),
               note(P.play, 'Scroll on the play button to change speed. Scroll on next to like the video and move on: down for next, up for previous.'),
-              note(P.pin, 'The post’s text shows for a few seconds. Hover to bring it back, pin it to leave it up (it dims while you watch), drag its top to move it. D turns it off. The power button (or Shift+X) turns everything off until you press Shift+X again.')))),
+              note(P.pin, 'The post’s text shows for a few seconds. Hover to bring it back, pin it to leave it up (it dims while you watch), drag it anywhere. Long text folds to three lines while dimmed. A small time pill sits above it (Settings turns it off). D turns the box off.'),
+              note(P.power, 'The power button under the hide button (or Shift+X) turns the controls off and leaves X’s own viewer on Related. Move the mouse near it and click to turn them back on.')))),
         el('p', { class: 'foot' }, 'Press H or click outside to close.'));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
@@ -2004,26 +2043,27 @@
       };
       const capOff = iconButton('capoff', 'Turn the caption box off', 'Turn off   D', P.hide, { class: 'ib small' });
       capOff.onclick = () => toggleCaption(false);
-      const power = iconButton('power', 'Turn X-Algo-Scroll off', 'Turn everything off   ⇧X', P.power, { class: 'ib small' });
-      power.onclick = () => setPower(false);
-      const capHead = el('div', { class: 'caphead' }, capPin, capOff, power, capUser);
+      const capHead = el('div', { class: 'caphead' }, capPin, capOff, capUser);
       capText = el('p', { class: 'captext' });
       capText.addEventListener('scroll', () => capText.classList.toggle('long', capText.scrollTop + capText.clientHeight < capText.scrollHeight - 2));
       capBox = el('div', { class: 'capbox', role: 'note', 'aria-label': 'Post text', hidden: '' }, capHead, capText);
+      capTime = el('div', { class: 'captime', 'aria-hidden': 'true' }, '0:00 / 0:00');
+      capGroup = el('div', { class: 'capgroup', hidden: '' }, capTime, capBox);
+      new ResizeObserver(() => placeCap()).observe(capGroup);
       // hovering wakes it dim, then bright after half a second
-      capBox.addEventListener('mouseenter', () => {
+      capGroup.addEventListener('mouseenter', () => {
         clearTimeout(capTimer);
-        if (!capBox.classList.contains('faded') && !capBox.classList.contains('dim')) return;
-        capBox.classList.remove('faded');
-        capBox.classList.add('dim');
-        capTimer = setTimeout(() => capBox.classList.remove('dim'), 500);
+        if (!capGroup.classList.contains('faded') && !capGroup.classList.contains('dim')) return;
+        capGroup.classList.remove('faded');
+        capGroup.classList.add('dim');
+        capTimer = setTimeout(() => capGroup.classList.remove('dim'), 500);
       });
-      capBox.addEventListener('mouseleave', () => capRestSoon(1500));
+      capGroup.addEventListener('mouseleave', () => capRestSoon(1500));
       // drag from anywhere on the box; a short press still clicks links
       let capSt = null;
-      capBox.addEventListener('pointerdown', (e) => {
+      capGroup.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || origin(e).closest('button')) return;
-        capSt = { id: e.pointerId, x: e.clientX, y: e.clientY, r: capBox.getBoundingClientRect(), moved: false };
+        capSt = { id: e.pointerId, x: e.clientX, y: e.clientY, r: capGroup.getBoundingClientRect(), moved: false };
       });
       // on the window: a quick flick can leave the box before the drag starts
       addEventListener('pointermove', (e) => {
@@ -2033,34 +2073,36 @@
         if (!capSt.moved) {
           if (Math.hypot(dx, dy) < 4) return;
           capSt.moved = true;
-          capBox.setPointerCapture(capSt.id);
-          capBox.classList.add('dragging');
+          capGroup.setPointerCapture(capSt.id);
+          capGroup.classList.add('dragging');
         }
         const { r } = capSt;
-        capBox.style.left = `${clamp(r.left + dx, 8, innerWidth - r.width - 8)}px`;
-        capBox.style.top = `${clamp(r.top + dy, 8, innerHeight - r.height - 8)}px`;
+        capGroup.style.left = `${clamp(r.left + dx, 8, innerWidth - r.width - 8)}px`;
+        capGroup.style.top = `${clamp(r.top + dy, 8, innerHeight - r.height - 8)}px`;
       });
       const capEnd = () => {
         const st = capSt;
         capSt = null;
         if (!st?.moved) return;
-        capBox.classList.remove('dragging');
+        capGroup.classList.remove('dragging');
         capDragged = true; // swallow the click that ends the drag
         setTimeout(() => (capDragged = false), 0);
-        const r = capBox.getBoundingClientRect();
-        settings.capPos = { x: r.left / innerWidth, y: r.top / innerHeight };
+        const r = capGroup.getBoundingClientRect();
+        settings.capAt = { x: (r.left + r.width / 2) / innerWidth, y: r.bottom / innerHeight };
         saveSettings();
         capRestSoon(1500);
       };
       let capDragged = false;
-      capBox.addEventListener('click', (e) => { if (capDragged) { e.preventDefault(); e.stopPropagation(); } }, true);
+      capGroup.addEventListener('click', (e) => { if (capDragged) { e.preventDefault(); e.stopPropagation(); } }, true);
       addEventListener('pointerup', capEnd);
       addEventListener('pointercancel', capEnd);
       addEventListener('resize', placeCap);
-      wrap.append(startBtn, seekBar, capBox, rail, pill, volPop, panel, help, toastEl);
+      wrap.append(startBtn, seekBar, capGroup, rail, pill, volPop, panel, help, toastEl);
       syncTheme();
       syncVolume();
       syncPanel();
+      wrap.classList.toggle('off', settings.off);
+      powerBtn.dataset.tip = settings.off ? 'Turn on?   ⇧X' : 'Controls off   ⇧X';
 
       // click outside closes menus
       addEventListener('pointerdown', (e) => {
@@ -2069,7 +2111,7 @@
       addEventListener('resize', place);
 
       const loop = () => {
-        if (inViewer() && !document.hidden) syncProgress();
+        if (live() && !document.hidden) { syncProgress(); syncCapTime(); }
         requestAnimationFrame(loop);
       };
       requestAnimationFrame(loop);
@@ -2082,7 +2124,7 @@
     }
 
     const TOAST_ICON = {
-      repeat: P.repeat, bars: P.bars, speed: P.speed, text: P.text,
+      repeat: P.repeat, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
       related: P.related, creator: P.creator, line: P.line,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
@@ -2122,13 +2164,13 @@
     function capRestSoon(ms) {
       clearTimeout(capTimer);
       capTimer = setTimeout(() => {
-        if (capBox.matches(':hover') || capBox.classList.contains('dragging')) return;
-        if (!settings.capPinned) capBox.classList.replace('dim', 'faded') || capBox.classList.add('faded');
-        else capBox.classList.toggle('dim', !settings.capBright);
+        if (capGroup.matches(':hover') || capGroup.classList.contains('dragging')) return;
+        if (!settings.capPinned) capGroup.classList.replace('dim', 'faded') || capGroup.classList.add('faded');
+        else capGroup.classList.toggle('dim', !settings.capBright);
       }, ms);
     }
     function capShow() {
-      capBox.classList.remove('faded', 'dim');
+      capGroup.classList.remove('faded', 'dim');
       capRestSoon(4000);
     }
     function toggleCaption(force) {
@@ -2139,14 +2181,22 @@
       syncCaption();
       toast(settings.capOn ? 'Caption box on' : 'Caption box off · D brings it back', '', 'text');
     }
-    // Saved place, else bottom-left above the progress bar.
+    // Saved place (centre x, bottom y), else lower centre, clear of the
+    // progress bar's hover time.
     function placeCap() {
-      if (!capBox || capBox.hidden) return;
-      const w = capBox.offsetWidth;
-      const h = capBox.offsetHeight;
-      const p = settings.capPos ?? { x: 16 / innerWidth, y: (innerHeight - h - 28) / innerHeight };
-      capBox.style.left = `${clamp(p.x * innerWidth, 8, Math.max(8, innerWidth - w - 8))}px`;
-      capBox.style.top = `${clamp(p.y * innerHeight, 8, Math.max(8, innerHeight - h - 8))}px`;
+      if (!capGroup || capGroup.hidden || capGroup.classList.contains('dragging')) return;
+      const w = capGroup.offsetWidth;
+      const h = capGroup.offsetHeight;
+      const p = settings.capAt ?? { x: 0.5, y: (innerHeight - 64) / innerHeight };
+      capGroup.style.left = `${clamp(p.x * innerWidth - w / 2, 8, Math.max(8, innerWidth - w - 8))}px`;
+      capGroup.style.top = `${clamp(p.y * innerHeight - h, 8, Math.max(8, innerHeight - h - 8))}px`;
+    }
+    function syncCapTime() {
+      if (!capGroup || capGroup.hidden || capTime.hidden) return;
+      const v = currentVideo();
+      const d = v?.duration;
+      const text = v && isFinite(d) && d > 0 ? `${fmt(v.currentTime)} / ${fmt(d)}` : '0:00 / 0:00';
+      if (capTime.textContent !== text) capTime.textContent = text;
     }
     // Text with #hashtags as links (opened in a new tab, so the feed stays).
     function fillCaption(text) {
@@ -2155,20 +2205,26 @@
         ? el('a', { href: `/hashtag/${encodeURIComponent(part.slice(1))}?src=hashtag_click`, target: '_blank', rel: 'noopener' }, part)
         : part)));
     }
+    // Shown once per video (again if its text arrives late), then rests.
     function syncCaption() {
-      if (!capBox) return;
-      if (!settings.capOn) { capBox.hidden = true; capFor = null; return; }
+      if (!capGroup) return;
       const id = currentTweetId();
-      if (id === capFor) return;
-      const text = id ? postText(id) : '';
+      const text = settings.capOn && id ? postText(id) : '';
+      const key = `${id}|${settings.capOn}|${settings.timeOn}|${!!text}`;
+      if (key === capFor) return;
+      capFor = key;
       capBox.hidden = !text;
-      if (!text) return; // try again next tick; X may not have the post yet
-      capFor = id;
-      const user = currentPost()?.user;
-      capUser.textContent = user ? `@${user}` : '';
-      fillCaption(text);
-      capText.scrollTop = 0;
-      capText.classList.toggle('long', capText.scrollHeight > capText.clientHeight + 2);
+      capTime.hidden = !settings.timeOn;
+      capGroup.hidden = !id || (!text && !settings.timeOn);
+      if (capGroup.hidden) return;
+      if (text) {
+        const user = currentPost()?.user;
+        capUser.textContent = user ? `@${user}` : '';
+        fillCaption(text);
+        capText.scrollTop = 0;
+        capText.classList.toggle('long', capText.scrollHeight > capText.clientHeight + 2);
+      }
+      syncCapTime();
       placeCap();
       capShow();
     }
@@ -2211,6 +2267,14 @@
       showToast,
       syncCaption,
       toggleCaption,
+      syncPower() {
+        if (!wrap) return;
+        wrap.classList.toggle('off', settings.off);
+        pill.classList.remove('near');
+        powerBtn.setAttribute('aria-label', settings.off ? 'Turn the controls on' : 'Turn the controls off');
+        powerBtn.dataset.tip = settings.off ? 'Turn on?   ⇧X' : 'Controls off   ⇧X';
+        place();
+      },
       syncPlay,
       syncVolume,
       syncPanel,
@@ -2235,7 +2299,7 @@
         const was = !startBtn.hidden;
         startBtn.hidden = viewer;
         if (was === viewer) {
-          if (!viewer) { closeAll(false); capBox.hidden = true; capFor = null; }
+          if (!viewer) { closeAll(false); capGroup.hidden = true; capFor = null; }
           else hideStart();
           lastActions = '';
           syncCollapsed();
@@ -2243,7 +2307,7 @@
       },
       // fade when idle, unless paused or a menu is open
       setIdle(idle) {
-        const on = idle && !ui.anyOpen() && !wrap?.classList.contains('paused');
+        const on = idle && !settings.off && !ui.anyOpen() && !wrap?.classList.contains('paused');
         rail?.classList.toggle('idle', on);
         pill?.classList.toggle('idle', on);
       },
@@ -2263,7 +2327,7 @@
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => ui.setIdle(true), 2200);
   }
-  addEventListener('pointermove', () => inViewer() && wake(), { passive: true });
+  addEventListener('pointermove', () => live() && wake(), { passive: true });
 
   // Main loop: show / hide the UI and restore X on exit.
   let wasInViewer = inViewer();
@@ -2274,7 +2338,7 @@
     const now = inViewer();
     ui.setMode(now);
     if (ticks++ % 8 === 0) ui.syncTheme();
-    if (now) {
+    if (now && !settings.off) {
       if (repeats.check()) {
         applyQuality(currentVideo());
         keepXUiHidden();
