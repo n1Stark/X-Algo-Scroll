@@ -8,15 +8,11 @@ Formerly X-Algo-Scroll. Fork of [x-scroll-mode](https://github.com/maiki74/x-scr
 
 Requires a logged-in x.com session.
 
-### Userscript (recommended)
+### Userscript (recommended, auto-updates)
 
-Auto-updates through the script manager.
+[![Install](https://img.shields.io/badge/Install-userscript-1d9bf0?style=for-the-badge)](https://raw.githubusercontent.com/n1Stark/x-vibe-scroll/main/x-vibe-scroll.user.js)
 
-1. Install [Tampermonkey](https://www.tampermonkey.net/) (or another manager that supports `@run-at document-start` and page injection).
-2. Open [x-vibe-scroll.user.js](https://raw.githubusercontent.com/n1Stark/x-vibe-scroll/main/x-vibe-scroll.user.js) and install.
-3. Firefox only: Tampermonkey → Settings → Config mode *Advanced* → Security → *Content Script API: Content Script*. Restart Firefox.
-
-If the extension is also installed, disable one of the two.
+Needs [Tampermonkey](https://www.tampermonkey.net/). Firefox: Tampermonkey Settings → Advanced → *Content Script API: Content Script*. Disable the extension if both are installed.
 
 ### Extension (manual, no auto-update)
 
