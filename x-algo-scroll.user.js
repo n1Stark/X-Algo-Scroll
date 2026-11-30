@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      2.3
+// @version      2.4
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '2.3'; // keep in step with @version
+  const VERSION = '2.4'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -71,10 +71,10 @@
   // Settings, stored in x.com localStorage.
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-  const LOOKS = [['glass', 'Glass', 'See-through'], ['frosted', 'Frosted', 'Soft, calm blur'], ['solid', 'Solid', 'Most readable'], ['minimal', 'Minimal', 'Bare icons']];
+  const LOOKS = [['glass', 'Glass', 'See-through panels'], ['minimal', 'Minimal', 'No panels, white on video']];
   const TEXT_SCALES = [0.75, 0.85, 1, 1.15, 1.3, 1.5];
   const FEEDS = ['related', 'creator'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, off: false, theme: 'dark', textScale: 1, tips: true, look: 'glass', guide: true };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', textScale: 1, tips: true, look: 'glass', guide: true };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
@@ -91,6 +91,8 @@
     if (typeof saved.textScale === 'number') settings.textScale = TEXT_SCALES.find((v) => v >= saved.textScale) ?? 1.5; // 75% at least
     const cp = saved.capSpot;
     if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capSpot = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
+    if (Number.isFinite(saved.capW) && saved.capW >= 180) settings.capW = saved.capW;
+    if (Number.isFinite(saved.capH) && saved.capH >= 40) settings.capH = saved.capH;
   } catch { /* storage unavailable */ }
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
@@ -523,22 +525,40 @@
     }
     if (!user && id === location.pathname.match(statusPath)?.[2]) user = location.pathname.match(statusPath)[1];
     if (!user && id === currentTweetId()) user = params().get('currentTweetUser');
-    return user ? { id, user } : null;
+    return user && /^\w{1,15}$/.test(user) ? { id, user } : null; // a real handle only, never a crafted path from the URL
   }
 
   // A post's text from X's state (the long text for long posts), without the
   // trailing media link.
-  function postText(id) {
+  // The post's text as runs of { text, b, i }: long posts carry bold and
+  // italic ranges (richtext tags, counted in code points).
+  function postRuns(id) {
     const t = getState()?.entities?.tweets?.entities?.[id];
     const note = t?.note_tweet?.note_tweet_results?.result ?? t?.legacy?.note_tweet?.note_tweet_results?.result ?? (t?.note_tweet?.text ? t.note_tweet : null);
-    let text = note?.text ?? t?.full_text ?? t?.legacy?.full_text ?? t?.text ?? '';
+    const cps = Array.from(note?.text ?? t?.full_text ?? t?.legacy?.full_text ?? t?.text ?? '');
+    const marks = new Array(cps.length).fill(0);
+    for (const tag of note?.richtext?.richtext_tags ?? note?.richtext_tags ?? []) {
+      const types = tag?.richtext_types ?? [];
+      const m = (types.includes('Bold') ? 1 : 0) | (types.includes('Italic') ? 2 : 0);
+      for (let k = Math.max(0, tag.from_index | 0); k < Math.min(cps.length, tag.to_index | 0); k++) marks[k] |= m;
+    }
+    const runs = [];
+    cps.forEach((c, k) => (runs.at(-1)?.m === marks[k] ? (runs.at(-1).text += c) : runs.push({ text: c, m: marks[k] })));
     // links in full, the media link dropped
     const urls = note?.entity_set?.urls ?? t?.entities?.urls ?? t?.legacy?.entities?.urls ?? [];
-    for (const u of urls) if (u?.url && u.expanded_url) text = text.split(u.url).join(u.expanded_url.replace(/^https?:\/\/(www\.)?/, ''));
-    for (const m of X.mediaOf(t)) if (m?.url) text = text.split(m.url).join('');
-    return text.replace(/\s*https:\/\/t\.co\/\w+\s*$/, '')
-      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+    const media = X.mediaOf(t);
+    for (const r of runs) {
+      for (const u of urls) if (u?.url && u.expanded_url) r.text = r.text.split(u.url).join(u.expanded_url.replace(/^https?:\/\/(www\.)?/, ''));
+      for (const m of media) if (m?.url) r.text = r.text.split(m.url).join('');
+      r.text = r.text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    }
+    if (runs.length) {
+      runs.at(-1).text = runs.at(-1).text.replace(/\s*https:\/\/t\.co\/\w+\s*$/, '').trimEnd();
+      runs[0].text = runs[0].text.trimStart();
+    }
+    return runs.filter((r) => r.text).map((r) => ({ text: r.text, b: !!(r.m & 1), i: !!(r.m & 2) }));
   }
+  const postText = (id) => postRuns(id).map((r) => r.text).join('');
 
   // A post's author handle and avatar from X's state.
   function postAuthor(id) {
@@ -714,11 +734,29 @@
   // One wheel gesture moves one video; 180 ms of quiet ends a gesture.
   let wheelReady = true;
   let wheelQuiet;
+  // While X's own overlay is showing (after a click on the video), a press
+  // on one of its controls, or a wheel over one of its scrolling panels, is
+  // X's alone: no swipe, no step, nothing behind it reacts.
+  const X_UI = '[data-testid^="immersive-tweet-ui-content-container-"]';
+  const X_CONTROL = 'a[href], button, [role="button"], [role="link"], [role="slider"], [role="menuitem"], [role="tab"], [role="checkbox"], input, textarea, select, label';
+  const xUiShowing = () => !guardEl.isConnected && !stealthEl?.isConnected;
+  const onXControl = (t) => xUiShowing() && t instanceof Element && !!t.closest(X_UI) && !!t.closest(X_CONTROL);
+  function inXScroller(t, dy) {
+    if (!xUiShowing() || !(t instanceof Element)) return false;
+    const top = t.closest(X_UI);
+    for (let n = t; top && n && n !== top.parentElement; n = n.parentElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight + 1) {
+        if (dy < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1) return true;
+      }
+    }
+    return false;
+  }
   addEventListener('wheel', (e) => {
     if (!live() || e.ctrlKey || scrollBroken) return;
     const t = origin(e);
     const feed = feedEl();
-    if (ui.owns(t) || !feed || !(t instanceof Node) || !onFeed(t, e)) return;
+    if (ui.owns(t) || !feed || !(t instanceof Node) || !onFeed(t, e) || inXScroller(t, e.deltaY)) return;
     if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -737,7 +775,7 @@
     if (!live() || e.pointerType !== 'mouse' || e.button !== 0) return;
     const t = origin(e);
     const feed = feedEl();
-    if (ui.owns(t) || !feed || !(t instanceof Element) || !onFeed(t, e)) return;
+    if (ui.owns(t) || !feed || !(t instanceof Element) || !onFeed(t, e) || onXControl(t)) return;
     // leave real controls alone
     if (t.closest(`a[href], button, [role="slider"], input, textarea, ${X.like}, ${X.bookmark}`)) return;
     swipe = { x: e.clientX, y: e.clientY, moved: false };
@@ -1034,7 +1072,7 @@
 
   // A real click on the video shows X's overlay (X toggles it itself).
   addEventListener('click', (e) => {
-    if (!live() || !e.isTrusted || ui.owns(origin(e))) return;
+    if (!live() || !e.isTrusted || ui.owns(origin(e)) || onXControl(origin(e))) return;
     if (feedEl()?.contains(e.target)) xUiGuard(false);
   }, true);
 
@@ -1087,7 +1125,7 @@
     ['E', 'Hide or show the controls'],
     ['H', 'This help'],
     ['V', 'Open or close scroll mode'],
-    ['⇧ X', 'Power controls on or off'],
+    ['⇧ Shift  X', 'Power controls on or off'],
   ];
   addEventListener(
     'keydown',
@@ -1216,7 +1254,7 @@
     --mark: #1d9bf0;
     --spring: cubic-bezier(.34, 1.56, .64, 1);
     --out: cubic-bezier(.2, .8, .2, 1);
-    font: 500 calc(13px * var(--ts, 1))/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 500 calc(13px * var(--ts, 1))/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
     color: var(--fg);
     -webkit-font-smoothing: antialiased;
   }
@@ -1236,14 +1274,19 @@
     --hero-fg: #ffffff;
     --shadow: 0 6px 22px rgba(15, 20, 25, .12);
   }
-  /* looks: Glass lets the video through, Frosted calms it behind heavy blur,
-     Solid is opaque for the most contrast, Minimal is bare icons over the video. */
-  .root[data-look="frosted"] { --card: rgba(16, 18, 22, .82); --capcard: rgba(16, 18, 22, .78); --glass: blur(40px) saturate(1.2); }
-  .root[data-theme="light"][data-look="frosted"] { --card: rgba(246, 247, 249, .9); --capcard: rgba(246, 247, 249, .88); --glass: blur(40px) saturate(1.2); }
-  .root[data-look="solid"] { --card: var(--solid); --capcard: var(--solid); --glass: none; --muted: #d6dce1; --shadow: 0 4px 16px rgba(0, 0, 0, .45); }
-  .root[data-theme="light"][data-look="solid"] { --muted: #1f252b; --shadow: 0 4px 16px rgba(0, 0, 0, .25); }
-  /* minimal: like a video player, the bare controls are always white with a
-     dark halo so they read on any frame; menus still follow light or dark */
+  /* looks: Glass puts everything on see-through panels. Minimal drops the
+     panels: like a video player, everything is white with a dark halo so it
+     reads on any frame, and menus sit on a light shade without blur.
+     Minimal is always white, so light mode only changes Glass. */
+  .root[data-look="minimal"] {
+    --card: rgba(0, 0, 0, .4); --capcard: transparent; --glass: none; --shadow: none;
+    --fg: #ffffff; --muted: rgba(255, 255, 255, .86); --line: rgba(255, 255, 255, .3); --soft: rgba(0, 0, 0, .32);
+    --hover: rgba(255, 255, 255, .14); --press: rgba(255, 255, 255, .22); --thumb: #ffffff; --hero: #ffffff; --hero-fg: #000000;
+    text-shadow: 0 0 1px rgba(0, 0, 0, .9), 0 1px 3px rgba(0, 0, 0, .65);
+  }
+  .root[data-look="minimal"] :is(.pop, .help, .capbox, .toast) svg { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+  .root[data-look="minimal"] [data-tip]::after { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .root[data-look="minimal"] .ib.hero { text-shadow: none; }
   .root[data-look="minimal"] :is(.rail, .pill) {
     --fg: #ffffff; --muted: rgba(255, 255, 255, .88); --line: rgba(255, 255, 255, .35); --hover: rgba(0, 0, 0, .28); --press: rgba(0, 0, 0, .4);
     --hero: #ffffff; --hero-fg: #000000; --soft: rgba(0, 0, 0, .32); --thumb: #ffffff;
@@ -1290,7 +1333,7 @@
     transition: opacity .35s var(--out), transform .35s var(--out);
     touch-action: none; cursor: grab; user-select: none; animation: rise .3s var(--out);
   }
-  .rail, .pill { width: calc(22px * var(--cs, 1)); padding: calc(1px * var(--cs, 1)) 0; }
+  .rail, .pill { min-width: calc(30px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(3px * var(--cs, 1)); } /* wide enough for the time */
   .rail { gap: calc(1px * var(--cs, 1)); }
   .rail.folded :is(.seg, .seg + .sep, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
   .rail.tucked { visibility: hidden; }
@@ -1309,23 +1352,25 @@
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: .35; transition: opacity .6s var(--out) 1.2s; }
   .pill.idle > .time:hover { opacity: 1 !important; transition-delay: 0s !important; }
-  #pilltime { border: 0; background: transparent; color: var(--fg); cursor: pointer; width: calc(22px * var(--cs, 1)); }
-  /* power off: only the power button stays, blinking softly like a standby light;
-     faster once the mouse comes near, lit with "Turn on?" under it */
+  /* hidden controls: the time stays out of sight until the mouse comes near */
+  .root:not(.off) .pill.tucked:not(.near):not(:hover):not(:focus-within):not(.dragging) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .root:not(.off) .pill.tucked:not(.near):not(:hover):not(:focus-within):not(.dragging) > #pilltime { opacity: 0 !important; }
+  .root:not(.off) .pill.tucked.near > #pilltime { opacity: 1 !important; }
+  #pilltime { border: 0; background: transparent; color: var(--fg); cursor: pointer; padding: calc(2px * var(--cs, 1)) 0; }
+  /* power off: only the power button stays, parked top right. It blinks four
+     times, then goes dark; faint once the mouse comes near, lit with "Turn on?" under it */
   .off #pilltime { display: none !important; }
   .off .pill > #power { pointer-events: auto !important; }
   .off .rail { visibility: hidden; }
   .off #tuck, .off .capgroup, .off .seek { display: none !important; }
   .off .pill { left: auto !important; right: calc(12px * var(--cs, 1)); top: calc(12px * var(--cs, 1)) !important; }
   .off .pill:not(:hover):not(:focus-within):not(.dragging) { opacity: 1; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .off .pill:not(:hover) #power { animation: standby 2.4s ease-in-out infinite; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); color: #ffffff; }
-  .off .pill.near:not(:hover) #power { animation-duration: 1.2s; }
-  @keyframes standby { 0%, 100% { opacity: .12; } 50% { opacity: .7; } }
-  .off .pill:hover { animation: ring 1.4s var(--out) infinite; }
-  .off .pill:hover #power svg { animation: breathe 1.4s var(--out) infinite; }
+  .off .pill:not(:hover) #power { opacity: 0; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); color: #ffffff; }
+  .off .pill.near:not(:hover) #power { opacity: .35; }
+  .off .pill.blink:not(:hover) #power { animation: standby .9s ease-in-out 4; }
+  @keyframes standby { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+  .off .pill:hover { box-shadow: var(--shadow), 0 0 0 calc(2px * var(--cs, 1)) rgba(255, 255, 255, .35); }
   .off .pill [data-tip]:hover::after { transition-delay: 0s; }
-  @keyframes ring { from { box-shadow: var(--shadow), 0 0 0 0 rgba(255, 255, 255, .3); } to { box-shadow: var(--shadow), 0 0 0 9px rgba(255, 255, 255, 0); } }
-  @keyframes breathe { 50% { transform: scale(1.18); } }
   .sep { width: calc(10px * var(--cs, 1)); height: calc(1px * var(--cs, 1)); margin: calc(2px * var(--cs, 1)) 0; background: var(--line); flex: none; }
   .grip { width: calc(12px * var(--cs, 1)); height: calc(6px * var(--cs, 1)); flex: none; background: radial-gradient(circle, var(--muted) calc(1px * var(--cs, 1)), transparent calc(1.5px * var(--cs, 1))) 0 50% / calc(5.33px * var(--cs, 1)) calc(4px * var(--cs, 1)) repeat-x; opacity: .7; }
 
@@ -1380,6 +1425,7 @@
   .root[data-theme="light"] .seg button[aria-checked="true"] { color: #ffffff; }
 
   /* time */
+  .time.hrs { font-size: calc(8.4px * var(--ts, 1)); letter-spacing: -.07em; }
   .time { position: relative; display: grid; justify-items: center; gap: 0; padding: calc(1px * var(--cs, 1)) 0; font-size: calc(10.8px * var(--ts, 1)); font-weight: 700; letter-spacing: -.05em; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: inherit; }
   .time span:last-child { color: var(--muted); font-weight: 500; }
 
@@ -1413,6 +1459,13 @@
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
   }
+  /* a tip with a shortcut: the text, a keyboard mark and the key */
+  [data-key][data-tip]::after { display: flex; align-items: center; gap: 4px; }
+  [data-key][data-tip]::after { content: attr(data-tip) "   " url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='13' height='13' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='6.5' width='18' height='11' rx='2'/%3E%3Cpath d='M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8'/%3E%3C/svg%3E") " " attr(data-key); }
+  .root[data-theme="light"]:not([data-look="minimal"]) [data-key][data-tip]::after { content: attr(data-tip) "   " url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='13' height='13' fill='none' stroke='%23000000' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='6.5' width='18' height='11' rx='2'/%3E%3Cpath d='M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8'/%3E%3C/svg%3E") " " attr(data-key); }
+  /* the time's tip is a scroll indicator: a turning wheel and what it does */
+  .wtip[data-tip]::after { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'%3E%3Crect x='7' y='3.5' width='10' height='17' rx='5'/%3E%3Cpath d='M12 7.5v2.5'/%3E%3C/svg%3E") " " attr(data-tip); display: flex; align-items: center; gap: 4px; }
+  .root[data-theme="light"]:not([data-look="minimal"]) .wtip[data-tip]::after { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='%23000000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='7' y='3.5' width='10' height='17' rx='5'/%3E%3Cpath d='M12 7.5v2.5'/%3E%3C/svg%3E") " " attr(data-tip); }
   /* in the caption box, above the button so it never leaves the screen */
   .capgroup [data-tip]::after { left: 50% !important; right: auto !important; top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 3px) !important; }
   .capgroup [data-tip]:hover::after { transform: translate(-50%, 0) !important; }
@@ -1485,20 +1538,21 @@
   /* wheel guide over the real controls while help is open */
   .guide { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
   /* the same on every look and theme: white ring and a dark label, readable on any frame */
-  .guide { transition: opacity .45s var(--out); }
+  .guide { transition: opacity .35s var(--out); }
   .guide.ending { opacity: 0; }
   .gring { position: fixed; border-radius: 50%; border: calc(1.5px * var(--cs, 1)) solid #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .35);
-    animation: gring .4s var(--spring) both, gpulse 2.2s ease-in-out infinite; animation-delay: var(--d), calc(var(--d) + .4s); }
-  @keyframes gring { from { opacity: 0; transform: scale(1.6); } }
-  @keyframes gpulse { 50% { transform: scale(1.12); } }
-  .gcall { position: fixed; display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(7px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); white-space: nowrap;
-    background: rgba(10, 12, 14, .86); color: #ffffff; box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
-    font-size: calc(11.5px * var(--ts, 1)); font-weight: 600; animation: gin .35s var(--out) both; animation-delay: calc(var(--d) + .15s); }
+    animation: gring .35s var(--spring) both; animation-delay: var(--d); }
+  @keyframes gring { from { opacity: 0; transform: scale(1.5); } }
+  .gcall { position: fixed; display: flex; align-items: center; gap: calc(7px * var(--cs, 1)); padding: calc(5px * var(--cs, 1)) calc(11px * var(--cs, 1)) calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); white-space: nowrap;
+    background: rgba(10, 12, 14, .86); color: #ffffff; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); text-shadow: none;
+    font-size: calc(11.5px * var(--ts, 1)); font-weight: 600; animation: gin .3s var(--out) both; animation-delay: calc(var(--d) + .1s); }
+  /* tour: one control at a time, its ring and label in and out together */
+  .guide.tour :is(.gring, .gcall) { animation: gstep var(--step) var(--out) both; animation-delay: var(--d); }
+  @keyframes gstep { 0% { opacity: 0; transform: scale(.92); } 12% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
   .gcall b { font-weight: 750; }
-  .gcall span { color: rgba(255, 255, 255, .78); }
-  .gcall svg { width: calc(15px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); flex: none; }
-  .gcall .wh { animation: gwheel 1.2s ease-in-out infinite; }
-  @keyframes gwheel { 0% { transform: translateY(-1px); opacity: 0; } 30% { opacity: 1; } 80%, 100% { transform: translateY(4px); opacity: 0; } }
+  .gcall svg { width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); flex: none; }
+
+  .gcall .up, .gcall .dn { color: rgba(255, 255, 255, .8); }
   @keyframes gin { from { opacity: 0; transform: translateX(var(--gx, 6px)); } }
   @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
   .help header { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(30px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); }
@@ -1526,21 +1580,26 @@
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
   }
   .capbox { display: flex; flex-direction: column; border-radius: 16px; width: max-content; min-width: 180px; max-width: min(560px, calc(100vw - 32px)); }
-  .caphead { display: flex; align-items: center; gap: 2px; height: 24px; padding: 2px 10px 0 4px; flex: none; cursor: grab; touch-action: none; user-select: none; }
-  .capav { width: 16px; height: 16px; margin-left: 4px; border-radius: 50%; flex: none; object-fit: cover; background: var(--soft); }
-  .capuser { flex: 0 1 auto; min-width: 0; margin-left: 4px; font-size: calc(11px * var(--ts, 1)); font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
-  .capuser:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
+  .capbox[style*="width"] { max-width: calc(100vw - 16px); } /* resized by hand */
+  .capgroup[style*="--caph"] .captext { height: var(--caph); max-height: none; }
+  .caphead { display: flex; align-items: center; gap: 2px; height: calc(32px * var(--cs, 1)); padding: 2px 10px 0 4px; flex: none; cursor: grab; touch-action: none; user-select: none; }
+  .capav { width: calc(22px * var(--cs, 1)); height: calc(22px * var(--cs, 1)); margin-left: 4px; border-radius: 50%; flex: none; object-fit: cover; background: var(--soft); }
+  .capuser { flex: 0 1 auto; min-width: 0; margin-left: 6px; font-size: calc(13px * var(--ts, 1)); font-weight: 800; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+  .capuser:hover { text-decoration-thickness: 2.5px; }
   .capav[hidden] + .capuser { margin-left: 4px; }
     .caphead .ib[aria-pressed="true"] { color: var(--fg); }
   .caphead .ib[aria-pressed="true"] svg path { fill: currentColor; }
   .captext {
-    max-height: min(150px, 30vh); overflow: auto; overscroll-behavior: contain; padding: 2px 12px 10px; margin: 0;
+    max-height: var(--caph, min(150px, 30vh)); overflow: auto; overscroll-behavior: contain; padding: 2px 12px 10px; margin: 0;
     transition: max-height .35s var(--out);
     font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; line-height: 1.5; letter-spacing: .005em;
     white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; user-select: text; cursor: text;
   }
   /* after its first rest, long text stays folded to three lines until clicked */
-  .capgroup.short .captext { max-height: calc(3 * 1.5em + 12px); overflow: hidden; cursor: pointer; }
+  .capgroup.short .captext { max-height: calc(3 * 1.5em + 12px); cursor: pointer; } /* still scrolls */
+  .captext b { font-weight: 800; }
+  .captext i { font-style: italic; }
+  .captext .emo { display: inline-block; width: 1.2em; height: 1.2em; margin: 0 .05em; vertical-align: -.25em; }
   .captext.long {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
@@ -1575,7 +1634,7 @@
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
-    const shown = () => (settings.tucked ? pill : rail);
+    const shown = () => (settings.tucked || settings.off ? pill : rail); // powered off: the parked power button
 
     function el(tag, attrs = {}, ...children) {
       const n = document.createElement(tag);
@@ -1608,7 +1667,7 @@
     }
     function place() {
       if (!rail || rail.hidden) return;
-      const pos = settings.pos ?? { h: 'right', x: MARGIN / innerWidth, y: 0.5 };
+      const pos = settings.pos ?? { h: 'left', x: MARGIN / innerWidth, y: 0.5 };
       const w = rail.offsetWidth; // layout size, ignores transforms
       const h = rail.offsetHeight;
       const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - w - 8));
@@ -1747,6 +1806,7 @@
       rail.classList.toggle('folded', settings.collapsed);
       rail.classList.toggle('tucked', settings.tucked);
       pill.hidden = !viewer;
+      pill.classList.toggle('tucked', settings.tucked);
       // hidden controls leave only the time (click: the folded strip) and power
       tuckBtn.hidden = settings.tucked;
       pillTime.hidden = !settings.tucked;
@@ -1811,6 +1871,7 @@
       tipsRow.setAttribute('aria-checked', String(settings.tips));
       guideRow.setAttribute('aria-checked', String(settings.guide));
       themeRow.setAttribute('aria-checked', String(settings.theme === 'light'));
+      themeRow.hidden = settings.look === 'minimal';
       const i = TEXT_SCALES.indexOf(settings.textScale);
       sizeMinus.disabled = i <= 0;
       sizePlus.disabled = i >= TEXT_SCALES.length - 1;
@@ -1859,6 +1920,7 @@
       for (const [a, b] of [[curEl, durEl], [pillCur, pillDur]]) {
         if (a.textContent !== cur) a.textContent = cur;
         if (b.textContent !== dur) b.textContent = dur;
+        a.parentElement.classList.toggle('hrs', dur.length > 5); // 1:06:53 sets a smaller size
       }
       if (seekBar.hidden) return;
       const p = ok ? t / d : 0;
@@ -1903,40 +1965,53 @@
     // While help is open, mark each control the wheel works on, with a
     // moving wheel and what it does, placed on the open side of the controls.
     // Also shown for a few seconds each time scroll mode opens ("Wheel guide on start").
+    // On start it is a tour: one control at a time, the controls kept awake
+    // until it ends, then both fade together.
+    const STEP = 1700;
     let guideKey = '';
     let introUntil = 0;
+    let introTimer;
+    const touring = () => performance.now() < introUntil;
     function introGuide() {
-      if (settings.guide) introUntil = performance.now() + 6000;
+      if (!settings.guide || !live()) return;
+      const n = settings.tucked ? 1 : 4;
+      introUntil = performance.now() + n * STEP;
+      guideKey = '';
+      clearTimeout(introTimer);
+      introTimer = setTimeout(() => ui.setIdle(true), n * STEP);
     }
     function syncGuide() {
       if (!guide) return;
-      const intro = performance.now() < introUntil;
-      const on = (!help.hidden || intro) && live();
+      const now = performance.now();
+      const tour = help.hidden && now < introUntil + 350;
+      const on = (!help.hidden || tour) && live();
       if (!on) { if (!guide.hidden) { guide.hidden = true; guideKey = ''; } return; }
-      guide.classList.toggle('ending', help.hidden && introUntil - performance.now() < 500);
+      guide.classList.toggle('tour', tour);
+      guide.classList.toggle('ending', tour && now >= introUntil);
       const targets = settings.tucked
-        ? [[pillTime, '↑ +1 s · ↓ −1 s', 'Seek']]
-        : [[playBtn, '↑ faster · ↓ slower', 'Speed'], [rail.querySelector('#next'), 'like + next', 'Like'], [rail.querySelector('.time'), '↑ +1 s · ↓ −1 s', 'Seek'], [volBtn, '↑ louder · ↓ quieter', 'Volume']];
+        ? [[pillTime, 'Seek', '↑ +1 s', '↓ −1 s']]
+        : [[playBtn, 'Speed', '↑ faster', '↓ slower'], [rail.querySelector('#next'), 'Like', '↑ like + previous', '↓ like + next'], [rail.querySelector('.time'), 'Seek', '↑ +1 s', '↓ −1 s'], [volBtn, 'Volume', '↑ louder', '↓ quieter']];
       const shown = targets.filter(([t]) => t && t.offsetWidth);
       const rects = shown.map(([t]) => t.getBoundingClientRect());
-      const key = rects.map((b) => `${Math.round(b.left)},${Math.round(b.top)}`).join('|');
+      const key = tour + rects.map((b) => `${Math.round(b.left)},${Math.round(b.top)}`).join('|');
       guide.hidden = false;
       if (key === guideKey) return;
       guideKey = key;
-      // labels keep at least one label height apart, so close controls never overlap
-      const gap = 28 * Math.max(0.6, settings.textScale);
+      const start = introUntil - shown.length * STEP; // keeps the tour's clock if the rail moves
+      // all at once (help): labels keep one label height apart, so close controls never overlap
+      const gap = tour ? 0 : 30 * Math.max(0.6, settings.textScale);
       let lastY = -Infinity;
       const ys = rects.map((b) => (lastY = Math.max(b.top + b.height / 2, lastY + gap)));
-      guide.replaceChildren(...shown.flatMap(([, what, name], i) => {
+      guide.replaceChildren(...shown.flatMap(([, name, up, dn], i) => {
         const b = rects[i];
         const size = Math.max(b.width, b.height) + 6;
         const ring = el('div', { class: 'gring' });
         Object.assign(ring.style, { left: `${b.left + b.width / 2 - size / 2}px`, top: `${b.top + b.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
         const right = b.left + b.width / 2 < innerWidth / 2; // controls on the left: labels go right
-        const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(P.wheel), el('b', {}, name), el('span', {}, what));
+        const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(P.wheel), el('b', {}, name), el('span', { class: 'up' }, up), el('span', { class: 'dn' }, dn));
         call.style.setProperty('--gx', right ? '-10px' : '10px');
-        call.style.setProperty('--d', `${i * 220}ms`);
-        ring.style.setProperty('--d', `${i * 220}ms`);
+        const d = tour ? `${start + i * STEP - performance.now()}ms` : `${i * 150}ms`;
+        for (const x of [ring, call]) { x.style.setProperty('--d', d); x.style.setProperty('--step', `${STEP}ms`); }
         call.style.top = `${ys[i]}px`;
         call.style.translate = '0 -50%';
         if (right) call.style.left = `${b.left + b.width / 2 + size / 2 + 12}px`;
@@ -1959,6 +2034,17 @@
       style.textContent = CSS;
       wrap = el('div', { class: 'root', 'data-theme': 'dark' });
       root.append(style, wrap);
+      // "Like   L" tips become text + key, the key drawn after a keyboard mark
+      const splitTip = (n) => {
+        const m = n.dataset?.tip?.match(/^(.*?) {3}(\S.*)$/);
+        if (m) { n.dataset.key = m[2]; n.dataset.tip = m[1]; }
+      };
+      new MutationObserver((list) => {
+        for (const r of list) {
+          if (r.type === 'attributes') splitTip(r.target);
+          else for (const n of r.addedNodes) if (n.nodeType === 1) [n, ...n.querySelectorAll('[data-tip]')].forEach(splitTip);
+        }
+      }).observe(wrap, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-tip'] });
 
       startBtn = el('button', { type: 'button', class: 'start', id: 'start', 'aria-label': 'Open scroll mode (V)' },
         svg(P.reel), el('span', { class: 'label' }, 'Scroll mode', el('kbd', {}, 'V')));
@@ -2003,7 +2089,7 @@
 
       curEl = el('span', {}, '0:00');
       durEl = el('span', {}, '0:00');
-      const time = el('div', { class: 'time', 'aria-hidden': 'true', 'data-tip': 'Scroll: ±1 s' }, curEl, durEl);
+      const time = el('div', { class: 'time wtip', 'aria-hidden': 'true', 'data-tip': '±1 s' }, curEl, durEl);
       time.addEventListener('wheel', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2031,7 +2117,7 @@
       powerBtn.onclick = () => setPower(settings.off);
       pillCur = el('span', {}, '0:00');
       pillDur = el('span', {}, '0:00');
-      pillTime = el('button', { type: 'button', class: 'time', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': 'Show   E' }, pillCur, pillDur);
+      pillTime = el('button', { type: 'button', class: 'time wtip', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': '±1 s' }, pillCur, pillDur);
       pillTime.onclick = () => toggleCollapsed(true);
       pillTime.addEventListener('wheel', (e) => {
         e.preventDefault();
@@ -2040,9 +2126,10 @@
       }, { passive: false });
       pill.append(tuckBtn, pillTime, powerBtn);
       makeDraggable(pill);
-      // while off, the power button shows faintly once the mouse comes near
+      // hidden controls show their time, and the parked power button its
+      // faint mark, only once the mouse comes near
       addEventListener('pointermove', (e) => {
-        if (!settings.off || !inViewer() || pill.hidden) return;
+        if (!(settings.off || settings.tucked) || !inViewer() || pill.hidden) return;
         const b = pill.getBoundingClientRect();
         pill.classList.toggle('near', Math.hypot(e.clientX - (b.left + b.width / 2), e.clientY - (b.top + b.height / 2)) < 120);
       }, { passive: true });
@@ -2195,11 +2282,11 @@
       const keys = (k) => k.split('  ').map((x) => el('kbd', {}, x));
       const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
-      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, '⇧ X': P.power };
+      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, '⇧ Shift  X': P.power };
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X-Algo-Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
-          el('div', {}, part('Keys', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
+          el('div', {}, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
           el('div', {},
             part('Scroll wheel', [
               [P.down, 'On the video', 'One video per flick'],
@@ -2210,12 +2297,13 @@
             ]),
             part('Feeds', [
               [P.related, 'Algorithmic', 'X picks videos like this'],
-              [P.creator, 'Creator', 'Author’s, then Algorithmic at the end'],
+              [P.creator, 'Creator', 'Jumps to this account’s feed, then back to Algorithmic when it ends'],
               [P.repeat, 'Skip repeats', 'Skips what you’ve seen'],
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],
               [P.text, 'Click the text', 'Expand or fold'],
+              [P.expand, 'Edges', 'Drag to resize, double-click resets'],
               [P.pin, 'Pin', 'Stays on screen'],
               [P.reel, '#tag · @user', 'Opens a new tab'],
             ]),
@@ -2247,6 +2335,8 @@
       capText.addEventListener('scroll', () => capText.classList.toggle('long', capText.scrollTop + capText.clientHeight < capText.scrollHeight - 2));
       capBox = el('div', { class: 'capbox', role: 'note', 'aria-label': 'Post text', hidden: '' }, capHead, capText);
       capGroup = el('div', { class: 'capgroup', hidden: '' }, capBox);
+      if (settings.capW) capBox.style.width = `${settings.capW}px`;
+      if (settings.capH) capGroup.style.setProperty('--caph', `${settings.capH}px`);
       new ResizeObserver(() => placeCap()).observe(capGroup);
       // hovering wakes it dim, then bright after half a second
       capGroup.addEventListener('mouseenter', () => {
@@ -2259,9 +2349,75 @@
       capGroup.addEventListener('mouseleave', () => capRestSoon(1500));
       // drag from anywhere on the box; a short press still clicks links
       let capSt = null;
+      // which edge of the box is under the pointer: 'l', 'r', 't', 'tl', 'tr' or ''
+      const capEdge = (e) => {
+        const b = capBox.getBoundingClientRect();
+        if (capBox.hidden || e.clientY > b.bottom || e.clientY < b.top - 2 || e.clientX < b.left - 2 || e.clientX > b.right + 2) return '';
+        const top = e.clientY - b.top < 6 ? 't' : '';
+        const side = e.clientX - b.left < 8 ? 'l' : b.right - e.clientX < 8 ? 'r' : '';
+        return top + side;
+      };
+      const CURSOR = { l: 'ew-resize', r: 'ew-resize', t: 'ns-resize', tl: 'nwse-resize', tr: 'nesw-resize' };
+      let capRs = null;
+      capGroup.addEventListener('pointermove', (e) => { if (!capRs && !capSt) capBox.style.cursor = origin(e) instanceof Element && origin(e).closest('button, a') ? '' : CURSOR[capEdge(e)] ?? ''; });
       capGroup.addEventListener('pointerdown', (e) => {
         const t = origin(e);
-        if (e.button !== 0 || !(t instanceof Element) || !t.closest('.caphead') || t.closest('button, a')) return;
+        const edge = e.button === 0 && !(t instanceof Element && t.closest('button, a')) ? capEdge(e) : '';
+        if (!edge) return;
+        e.preventDefault();
+        e.stopPropagation();
+        capGroup.classList.remove('short');
+        capOpened = true;
+        capRs = { edge, x: e.clientX, y: e.clientY, r: capGroup.getBoundingClientRect(), w: capBox.offsetWidth, h: capText.offsetHeight };
+        capGroup.classList.add('dragging');
+      }, true);
+      addEventListener('pointermove', (e) => {
+        if (!capRs) return;
+        if (!e.buttons) return capRsEnd();
+        const { edge, r } = capRs;
+        const dx = e.clientX - capRs.x;
+        const dy = e.clientY - capRs.y;
+        if (edge.includes('r')) capBox.style.width = `${clamp(capRs.w + dx, 180, innerWidth - r.left - 8)}px`;
+        if (edge.includes('l')) {
+          const w = clamp(capRs.w - dx, 180, r.right - 8);
+          capBox.style.width = `${w}px`;
+          capGroup.style.left = `${r.right - w}px`;
+        }
+        if (edge.includes('t')) {
+          const h = clamp(capRs.h - dy, 40, r.bottom - 8 - (r.height - capRs.h));
+          capGroup.style.setProperty('--caph', `${h}px`);
+          capGroup.style.top = `${r.bottom - (r.height - capRs.h) - h}px`;
+        }
+      }, true);
+      function capRsEnd() {
+        if (!capRs) return;
+        const { edge } = capRs;
+        capRs = null;
+        capGroup.classList.remove('dragging');
+        capDragEnd = performance.now();
+        if (/[lr]/.test(edge)) settings.capW = capBox.offsetWidth;
+        if (edge.includes('t')) settings.capH = parseFloat(capGroup.style.getPropertyValue('--caph')) || null;
+        const r = capGroup.getBoundingClientRect();
+        settings.capSpot = { x: (r.left + r.width / 2) / innerWidth, y: r.bottom / innerHeight };
+        saveSettings();
+        placeCap();
+        capRestSoon(1500);
+      }
+      addEventListener('pointerup', capRsEnd, true);
+      addEventListener('pointercancel', capRsEnd, true);
+      addEventListener('blur', capRsEnd);
+      // double-click an edge: back to automatic size
+      capGroup.addEventListener('dblclick', (e) => {
+        if (!capEdge(e)) return;
+        settings.capW = settings.capH = null;
+        saveSettings();
+        capBox.style.width = '';
+        capGroup.style.removeProperty('--caph');
+        placeCap();
+      });
+      capGroup.addEventListener('pointerdown', (e) => {
+        const t = origin(e);
+        if (capRs || e.button !== 0 || !(t instanceof Element) || !t.closest('.caphead') || t.closest('button, a')) return;
         capSt = { id: e.pointerId, x: e.clientX, y: e.clientY, r: capGroup.getBoundingClientRect(), moved: false };
       });
       // on the window: a quick flick can leave the box before the drag starts
@@ -2285,8 +2441,7 @@
         capSt = null;
         if (!st?.moved) return;
         capGroup.classList.remove('dragging');
-        capDragged = true; // swallow the click that ends the drag
-        setTimeout(() => (capDragged = false), 0);
+        capDragEnd = performance.now(); // swallow the click that ends the drag
         const r = capGroup.getBoundingClientRect();
         settings.capSpot = { x: (r.left + r.width / 2) / innerWidth, y: r.bottom / innerHeight };
         saveSettings();
@@ -2295,22 +2450,24 @@
       }
       capGroup.addEventListener('click', (e) => {
         const a = origin(e) instanceof Element && origin(e).closest('a[href]');
-        if (!a || capDragged) return;
+        if (!a || capDragged(e)) return;
         e.preventDefault();
         e.stopPropagation();
         window.open(a.href, '_blank', 'noopener');
       });
       // a click on the text folds or unfolds it (not after a drag or a text selection)
       capText.addEventListener('click', (e) => {
-        if (capDragged || (origin(e) instanceof Element && origin(e).closest('a[href]'))) return;
+        if (capDragged(e) || (origin(e) instanceof Element && origin(e).closest('a[href]'))) return;
         const sel = (root.getSelection ? root.getSelection() : getSelection())?.toString();
         if (sel) return;
         capOpened = capGroup.classList.toggle('short') === false;
         capText.scrollTop = 0;
+        fitCap();
       });
-      let capDragged = false;
+      let capDragEnd = -1e9;
+      const capDragged = (e) => e.isTrusted && performance.now() - capDragEnd < 300; // the click that ends a drag or resize
       capGroup.addEventListener('dragstart', (e) => e.preventDefault()); // links and the avatar never start a native drag
-      capGroup.addEventListener('click', (e) => { if (capDragged) { e.preventDefault(); e.stopPropagation(); } }, true);
+      capGroup.addEventListener('click', (e) => { if (capDragged(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
       addEventListener('pointerup', capEnd, true);
       addEventListener('pointercancel', capEnd, true);
       addEventListener('blur', capEnd);
@@ -2340,7 +2497,8 @@
     }
 
     function syncTheme() {
-      if (wrap && wrap.dataset.theme !== settings.theme) wrap.dataset.theme = settings.theme;
+      const theme = settings.look === 'minimal' ? 'dark' : settings.theme;
+      if (wrap && wrap.dataset.theme !== theme) wrap.dataset.theme = theme;
     }
 
     const TOAST_ICON = {
@@ -2386,7 +2544,7 @@
       clearTimeout(capTimer);
       capTimer = setTimeout(() => {
         if (capGroup.matches(':hover') || capGroup.classList.contains('dragging')) return;
-        if (!capOpened) capGroup.classList.add('short'); // folds once, then only a click opens it
+        if (!capOpened && !capGroup.classList.contains('short')) { capGroup.classList.add('short'); fitCap(); } // folds once, then only a click opens it
         if (!settings.capPinned) capGroup.classList.replace('dim', 'faded') || capGroup.classList.add('faded');
         else capGroup.classList.toggle('dim', !settings.capBright);
       }, ms);
@@ -2403,18 +2561,18 @@
       syncCaption();
       toast(settings.capOn ? 'Caption box on' : 'Caption box off · D brings it back', '', 'text');
     }
-    // Saved place (centre x, bottom y), else lower right, clear of the
+    // Saved place (centre x, bottom y), else lower centre, clear of the
     // progress bar's hover time. Never on top of the controls.
     function placeCap() {
       if (!capGroup || capGroup.hidden || capGroup.classList.contains('dragging')) return;
       const w = capGroup.offsetWidth;
       const h = capGroup.offsetHeight;
       const maxLeft = Math.max(8, innerWidth - w - 8);
-      const p = settings.capSpot ?? { x: (innerWidth - 16 - w / 2) / innerWidth, y: (innerHeight - 56) / innerHeight };
+      const p = settings.capSpot ?? { x: 0.5, y: (innerHeight - 56) / innerHeight }; // lower centre, above the progress bar
       let left = clamp(p.x * innerWidth - w / 2, 8, maxLeft);
       const top = clamp(p.y * innerHeight - h, 8, Math.max(8, innerHeight - h - 8));
       for (const c of [rail, pill]) {
-        if (!c || c.hidden || c.classList.contains('tucked') || !c.offsetWidth) continue;
+        if (!c || c.hidden || (c === rail && c.classList.contains('tucked')) || !c.offsetWidth) continue;
         const r = c.getBoundingClientRect();
         if (left < r.right + 12 && left + w > r.left - 12 && top < r.bottom + 12 && top + h > r.top - 12) {
           left = clamp(r.left + r.width / 2 > left + w / 2 ? r.left - 12 - w : r.right + 12, 8, maxLeft);
@@ -2423,18 +2581,51 @@
       capGroup.style.left = `${left}px`;
       capGroup.style.top = `${top}px`;
     }
-    // Text with #hashtags as links (opened in a new tab, so the feed stays).
-    function fillCaption(text) {
-      const parts = text.split(/(#[\p{L}\p{N}_]+)/u);
-      capText.replaceChildren(...parts.map((part, i) => (i % 2
-        ? el('a', { href: `/hashtag/${encodeURIComponent(part.slice(1))}?src=hashtag_click`, target: '_blank', rel: 'noopener' }, part)
-        : part)));
+    // Emoji drawn with X's own emoji images (Windows has no flag emoji), the
+    // character kept as alt text so copying still gives the emoji.
+    const EMOJI = (() => {
+      try { return new RegExp('(\\p{RGI_Emoji})', 'v'); } catch { return /(\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/u; }
+    })();
+    function emojiNode(e) {
+      let cps = Array.from(e, (c) => c.codePointAt(0).toString(16));
+      if (!e.includes('\u200D')) cps = cps.filter((c) => c !== 'fe0f');
+      const img = el('img', { class: 'emo', alt: e, draggable: 'false', src: `https://abs-0.twimg.com/emoji/v2/svg/${cps.join('-')}.svg` });
+      img.onerror = () => img.replaceWith(e);
+      return img;
+    }
+    // The box hugs its text: folded, as wide as the lines that show, so a
+    // long hidden paragraph never leaves blank space beside short ones.
+    function fitCap() {
+      if (!capBox || settings.capW) return;
+      capBox.style.width = '';
+      if (!capGroup.classList.contains('short')) return placeCap();
+      const t = capText.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(capText);
+      let right = 0;
+      for (const r of range.getClientRects()) if (r.width && r.top < t.bottom - 4) right = Math.max(right, r.right);
+      if (right) capBox.style.width = `${Math.ceil(right - capBox.getBoundingClientRect().left + 13)}px`;
+      placeCap();
+    }
+    // Text with bold and italic, #hashtags and @users as links (opened in a new tab, so the feed stays).
+    function fillCaption(runs) {
+      capText.replaceChildren(...runs.map(({ text, b, i }) => {
+        const nodes = text.split(/([#@][\p{L}\p{N}_]+)/u).flatMap((part, k) => {
+          if (k % 2) {
+            const href = part[0] === '#' ? `/hashtag/${encodeURIComponent(part.slice(1))}?src=hashtag_click` : `/${part.slice(1)}`;
+            return [el('a', { href, target: '_blank', rel: 'noopener' }, part)];
+          }
+          return part.split(EMOJI).map((bit, j) => (j % 2 ? emojiNode(bit) : bit)).filter((x) => x !== '');
+        });
+        return b || i ? el(b ? 'b' : 'i', {}, ...(b && i ? [el('i', {}, ...nodes)] : nodes)) : el('span', {}, ...nodes);
+      }));
     }
     // Shown once per video (again if its text arrives late), then rests.
     function syncCaption() {
       if (!capGroup) return;
       const id = currentTweetId();
-      const text = settings.capOn && id ? postText(id) : '';
+      const runs = settings.capOn && id ? postRuns(id) : [];
+      const text = runs.map((r) => r.text).join('');
       const key = `${id}|${settings.capOn}|${!!text}`;
       if (key === capFor) return;
       capFor = key;
@@ -2444,11 +2635,12 @@
       {
         const { user, avatar } = postAuthor(id);
         capUser.textContent = user ? `@${user}` : '';
-        if (user) capUser.href = `/${user}`; else capUser.removeAttribute('href');
+        if (user && /^\w{1,15}$/.test(user)) capUser.href = `/${user}`; else capUser.removeAttribute('href');
         capAv.hidden = !avatar;
         if (avatar && capAv.src !== avatar) capAv.src = avatar;
-        fillCaption(text);
+        fillCaption(runs);
         capGroup.classList.remove('short');
+        fitCap();
         capOpened = false;
         capText.scrollTop = 0;
         capText.classList.toggle('long', capText.scrollHeight > capText.clientHeight + 2);
@@ -2500,6 +2692,10 @@
         if (!wrap) return;
         wrap.classList.toggle('off', settings.off);
         pill.classList.remove('near');
+        // turning off: the power button blinks four times where it parks, then goes dark
+        clearTimeout(pill.blinkTimer);
+        pill.classList.toggle('blink', settings.off);
+        if (settings.off) pill.blinkTimer = setTimeout(() => pill.classList.remove('blink'), 3600);
         powerBtn.setAttribute('aria-label', settings.off ? 'Turn the controls on' : 'Turn the controls off');
         powerBtn.dataset.tip = settings.off ? 'Turn on?   ⇧X' : 'Controls off   ⇧X';
         place();
@@ -2536,7 +2732,7 @@
       },
       // fade when idle, unless paused or a menu is open
       setIdle(idle) {
-        const on = idle && !settings.off && !ui.anyOpen() && !wrap?.classList.contains('paused');
+        const on = idle && !settings.off && !ui.anyOpen() && !wrap?.classList.contains('paused') && !touring();
         rail?.classList.toggle('idle', on);
         pill?.classList.toggle('idle', on);
       },
