@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.4 (2026-11-30)
+
+- Safari (macOS, iPadOS): detects an isolated script world without `wrappedJSObject` (inline-script probe) and re-runs itself in the page
+- Trackpads: wheel on time / speaker ticks once per 50 px instead of once per event; notched wheels unchanged
+- README: Safari install and iPad notes
+
 ## 1.0.3 (2026-11-30)
 
 - Runs with any script manager's default settings: in a sandbox (Firefox) it re-runs itself in the page

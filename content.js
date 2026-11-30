@@ -3,14 +3,31 @@
 (function xvs() {
   'use strict';
 
-  // In a script-manager sandbox (Firefox), re-run this function in the page.
-  if (window.wrappedJSObject && window.wrappedJSObject !== window) {
+  // In a script-manager sandbox (Firefox, or an isolated world in Safari or
+  // Chromium), re-run this function in the page.
+  if (sandboxed()) {
     const s = document.createElement('script');
     s.textContent = `(${xvs})();`;
     (document.head || document.documentElement || document).appendChild(s);
     s.remove();
-    if (!window.wrappedJSObject?.__xvsRan) console.warn('[X Scroll Mode] Blocked by the page.');
+    if (window.wrappedJSObject && !window.wrappedJSObject.__xvsRan) console.warn('[X Scroll Mode] Blocked by the page.');
     return;
+  }
+  // Firefox: wrappedJSObject. Elsewhere a page script reports whether it sees
+  // this world's globals; if the page blocks it, stay in this world.
+  function sandboxed() {
+    if (window.wrappedJSObject) return window.wrappedJSObject !== window;
+    const root = document.documentElement;
+    if (!root) return false;
+    window.__xvsProbe = true;
+    const s = document.createElement('script');
+    s.textContent = 'document.documentElement.dataset.xvsProbe = typeof window.__xvsProbe;';
+    root.appendChild(s);
+    s.remove();
+    const seen = root.dataset.xvsProbe;
+    delete root.dataset.xvsProbe;
+    delete window.__xvsProbe;
+    return seen === 'undefined';
   }
   if (window.__xvsRan) return;
   window.__xvsRan = true;
@@ -42,7 +59,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.3'; // keep in step with @version
+  const VERSION = '1.0.4'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1034,6 +1051,26 @@
     } finally {
       pressing = false;
     }
+  }
+
+  // Fine wheel (seek, volume): fn(+1 down / -1 up) once per notch. A trackpad
+  // sends many small deltas, so after the first tick it ticks once per 50 px.
+  // deltaMode is read first: Firefox then reports lines and ticks per event.
+  function fineWheel(fn) {
+    let acc = 0;
+    let quiet = null;
+    return (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const lines = e.deltaMode !== 0;
+      const fresh = quiet === null;
+      clearTimeout(quiet);
+      quiet = setTimeout(() => { quiet = null; acc = 0; }, 180);
+      acc += e.deltaY;
+      if (!lines && !fresh && Math.abs(acc) < 50) return;
+      acc = 0;
+      fn(e.deltaY > 0 ? 1 : -1);
+    };
   }
 
   // One wheel gesture (ended by 180 ms of quiet) calls fn once with +1 (down) or -1 (up).
@@ -2140,11 +2177,7 @@
       curEl = el('span', {}, '0:00');
       durEl = el('span', {}, '0:00');
       const time = el('div', { class: 'time wtip', 'aria-hidden': 'true', 'data-tip': '±1 s' }, curEl, durEl);
-      time.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 1 : -1);
-      }, { passive: false });
+      time.addEventListener('wheel', fineWheel((d) => seekBy(-d)), { passive: false });
 
       volBtn = iconButton('vol', 'Volume', 'Volume', P.speaker, { 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'volpop' });
       volBtn.onclick = () => toggle('vol');
@@ -2169,11 +2202,7 @@
       pillDur = el('span', {}, '0:00');
       pillTime = el('button', { type: 'button', class: 'time wtip', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': '±1 s' }, pillCur, pillDur);
       pillTime.onclick = () => toggleCollapsed(true);
-      pillTime.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 1 : -1);
-      }, { passive: false });
+      pillTime.addEventListener('wheel', fineWheel((d) => seekBy(-d)), { passive: false });
       pill.append(tuckBtn, pillTime, powerBtn);
       makeDraggable(pill);
       // hidden controls show their time, and the parked power button its
@@ -2184,11 +2213,7 @@
         if (!rail.hidden) rail.classList.toggle('near', !settings.tucked && nearBox(rail, e.clientX, e.clientY));
       }, { passive: true });
 
-      const volWheel = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setVolume(settings.volume + (e.deltaY < 0 ? 0.01 : -0.01));
-      };
+      const volWheel = fineWheel((d) => setVolume(settings.volume - d * 0.01));
       volBtn.addEventListener('wheel', volWheel, { passive: false });
 
       // volume

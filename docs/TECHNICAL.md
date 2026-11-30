@@ -38,7 +38,13 @@ One IIFE, in order:
 
 ## Mechanisms
 
-**Sandbox escape (Firefox userscripts)**: the IIFE is named `xvs`. If `window.wrappedJSObject` exists (Xray sandbox, e.g. Tampermonkey's UserScripts API mode), it appends `<script>(${xvs})();</script>` and returns, so the code runs in the page world. Only its own source is injected. `window.__xvsRan` prevents a second run.
+**Sandbox escape (userscripts)**: the IIFE is named `xvs`. `sandboxed()` decides whether it runs outside the page world:
+- Firefox: `window.wrappedJSObject` exists and differs from `window` (Xray sandbox, e.g. Tampermonkey's UserScripts API mode).
+- Elsewhere (Safari, Chromium isolated worlds): sets `window.__xvsProbe`, appends a constant inline script that writes `typeof window.__xvsProbe` to `<html data-xvs-probe>`, reads and removes both. `"undefined"` = isolated world. No value (page CSP blocked it) = stay in the current world.
+
+If sandboxed, it appends `<script>(${xvs})();</script>` and returns, so the code runs in the page world. Only its own source is injected. `window.__xvsRan` prevents a second run. Chromium MV3 isolated worlds block inline scripts, so there it stays where it is (as before 1.0.4).
+
+**Fine wheel** (`fineWheel`: time ±1 s, speaker ±1%): one tick per event for notched wheels (Firefox line mode; pixel deltas ≥ 50). Small pixel deltas (trackpads, smooth mice) tick on the first event of a gesture, then once per 50 px; 180 ms of quiet resets.
 
 **Wake**: `ui.nearControls` (90 px), `wake`, `setIdle`
 - States: `.idle`, `.near` (opacity .45), lit (hover).

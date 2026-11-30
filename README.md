@@ -12,6 +12,10 @@ A userscript is a bunch of code running on a browser add-on like [Tampermonkey](
 Already have a userscript add-on? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
 Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
 
+**Safari (macOS, iPadOS):** [Userscripts](https://apps.apple.com/app/userscripts/id1463298887) (free) or [Tampermonkey](https://www.tampermonkey.net/). Allow the add-on on x.com.
+- iPad: needs the desktop site (*Request Desktop Website*, default on most iPads), a hardware keyboard and a trackpad or mouse.
+- iPad: the volume slider has no effect (iPadOS fixes web video volume at 100%; mute works).
+
 ### 2. Extension (manual updates)
 
 | Browser | Download | Load |
