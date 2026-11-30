@@ -1,0 +1,2054 @@
+// ==UserScript==
+// @name         X-Algo-Scroll
+// @namespace    https://github.com/n1Stark/x-algo-scroll
+// @version      1.1
+// @description  Watch X videos full screen, one after another, on desktop.
+// @author       n1Stark (based on x-scroll-mode by maiki74)
+// @license      MIT
+// @homepageURL  https://github.com/n1Stark/x-algo-scroll
+// @updateURL    https://raw.githubusercontent.com/n1Stark/x-algo-scroll/main/x-algo-scroll.user.js
+// @downloadURL  https://raw.githubusercontent.com/n1Stark/x-algo-scroll/main/x-algo-scroll.user.js
+// @match        https://x.com/*
+// @grant        none
+// @run-at       document-start
+// @sandbox      raw
+// @inject-into  page
+// ==/UserScript==
+
+// X-Algo-Scroll content script.
+// Runs in the page's JS world (MAIN) to reach X's internal state, and at
+// document_start to set feature switches before X boots.
+(() => {
+  'use strict';
+
+  // Names taken from X's code. Check here first when X changes.
+  const X = {
+    // enables the vertical video viewer on desktop
+    flag: 'explore_relaunch_enable_immersive_web',
+    // enables the creator feed (?mode=profile)
+    profileFlag: 'immersive_viewer_enable_profile_viewer',
+    // inline players on the timeline and post pages
+    player: 'article [data-testid="videoPlayer"], article video',
+    playerBox: 'article [data-testid="videoPlayer"]',
+    // the vertical feed
+    feed: '[data-testid="vss-scroll-view"]',
+    // cached feed lists for a post in state.urt (related, creator)
+    timelineKeys: (id) => [`immersiveMedia-${id}`, `immersiveProfile-${id}`],
+    // media id in a playlist URL
+    mediaIdInUrl: /\/(?:ext_tw_video|amplify_video|tweet_video)\/(\d+)\//,
+    // a post's media in X's state (several shapes)
+    mediaOf: (t) => t?.extended_entities?.media ?? t?.legacy?.extended_entities?.media ?? t?.entities?.media ?? [],
+    // like / bookmark buttons; the test id flips when active
+    like: '[data-testid="like"], [data-testid="unlike"]',
+    liked: 'unlike',
+    bookmark: '[data-testid="bookmark"], [data-testid="removeBookmark"]',
+    bookmarked: 'removeBookmark',
+    phoneWidth: 400,
+    // React fiber key prefix on DOM nodes
+    fiberKey: '__reactFiber$',
+  };
+
+  const TAG = '[X Scroll Mode]';
+  const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
+  const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
+  const inViewer = () => viewerPath.test(location.pathname);
+  const params = () => new URLSearchParams(location.search);
+  const currentTweetId = () => params().get('currentTweet');
+  const urlMode = () => (params().get('mode') === 'profile' ? 'creator' : 'related');
+  const warn = (...args) => console.warn(TAG, ...args);
+  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const fiberOf = (node) => {
+    const key = Object.keys(node).find((k) => k.startsWith(X.fiberKey));
+    return key ? node[key] : null;
+  };
+
+  // Set while switching feeds, which passes through the post page briefly.
+  let hopUntil = 0;
+  const hopping = () => Date.now() < hopUntil;
+
+  // Settings, stored in x.com localStorage.
+  const SETTINGS_KEY = 'x-scroll-mode:settings';
+  const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  const FEEDS = ['related', 'creator'];
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
+    if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
+    if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
+    if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    const p = saved.pos;
+    if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
+    }
+  } catch { /* storage unavailable */ }
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
+  }
+
+  // The viewer redirects to the post on wide screens, so report a phone-sized
+  // screen.width while it is open.
+  const width = {
+    original: null,
+    on() {
+      if (this.original) return;
+      const desc = Object.getOwnPropertyDescriptor(Screen.prototype, 'width');
+      if (!desc?.get || !desc.configurable) throw new Error('screen.width cannot be patched in this browser');
+      const real = desc.get;
+      // keeps the native getter name "get width"
+      const { get } = Object.getOwnPropertyDescriptor(
+        { get width() { return inViewer() || hopping() ? X.phoneWidth : real.call(this); } }, 'width');
+      Object.defineProperty(Screen.prototype, 'width', { ...desc, get });
+      this.original = desc;
+    },
+    off() {
+      if (!this.original) return;
+      Object.defineProperty(Screen.prototype, 'width', this.original);
+      this.original = null;
+    },
+  };
+
+  // React Native Web's Dimensions caches screen.width and re-reads it only on
+  // a resize event from visualViewport (or window when that is missing).
+  function refreshDimensions() {
+    const target = window.visualViewport ?? window;
+    target.dispatchEvent(new Event('resize'));
+    if (target !== window) dispatchEvent(new Event('resize'));
+  }
+
+
+  // Feature switches live in featureSwitch.defaultConfig and .user.config.
+  // Original entries are saved so they can be restored on exit.
+  const flags = {
+    saved: new Map(), // "table|name" -> { had, entry }
+    tables: (fs) => ({ defaultConfig: fs?.defaultConfig, user: fs?.user?.config }),
+    on(fs, names) {
+      const tables = flags.tables(fs);
+      if (!tables.defaultConfig || !tables.user) throw new Error('featureSwitch tables not found in X state');
+      for (const name of names) {
+        for (const [tn, t] of Object.entries(tables)) {
+          const key = `${tn}|${name}`;
+          if (!flags.saved.has(key)) flags.saved.set(key, { had: Object.hasOwn(t, name), entry: t[name] });
+          if (t[name]?.value !== true) t[name] = { ...t[name], value: true };
+        }
+      }
+    },
+    restore(fs) {
+      const tables = flags.tables(fs);
+      for (const [key, s] of flags.saved) {
+        const [tn, name] = key.split('|');
+        const t = tables[tn];
+        if (!t) continue;
+        if (s.had) t[name] = s.entry;
+        else delete t[name];
+      }
+      flags.saved.clear();
+    },
+  };
+  // The creator feed needs a second switch.
+  const flagsFor = (mode) => (mode === 'creator' ? [X.flag, X.profileFlag] : [X.flag]);
+
+  // X's Redux store, found from the React root.
+  let store = null;
+  function findStore() {
+    if (typeof store?.getState === 'function') return store;
+    const root = document.getElementById('react-root');
+    const key = root && Object.keys(root).find((k) => k.startsWith('__reactContainer'));
+    const stack = [key && root[key]];
+    for (let n = 0; stack.length && n < 20000; n++) {
+      const f = stack.pop();
+      if (!f) continue;
+      if (typeof f.memoizedProps?.store?.getState === 'function') return (store = f.memoizedProps.store);
+      stack.push(f.sibling, f.child);
+    }
+    return null;
+  }
+  const getState = () => {
+    try { return findStore()?.getState() ?? null; } catch { return null; }
+  };
+
+  // true once the feed has been opened in this tab
+  let active = false;
+
+  // Reload inside the feed: intercept window.__INITIAL_STATE__ and set the
+  // switches before X reads it.
+  if (inViewer()) {
+    try {
+      width.on();
+      active = true;
+      if (Object.hasOwn(window, '__INITIAL_STATE__')) {
+        warn('Loaded after X started, so F5 in the feed cannot be fixed this time. Go back and press Scroll mode.');
+      } else {
+        let value;
+        Object.defineProperty(window, '__INITIAL_STATE__', {
+          configurable: true,
+          enumerable: true,
+          get: () => value,
+          set(next) {
+            try { flags.on(next?.featureSwitch, flagsFor(urlMode())); } catch (e) { warn('Could not switch the feed on at load:', e.message); }
+            value = next;
+            // restore a plain data property
+            Object.defineProperty(window, '__INITIAL_STATE__', { value: next, writable: true, configurable: true, enumerable: true });
+          },
+        });
+      }
+    } catch (e) {
+      warn('Could not prepare the feed for this reload:', e.message);
+    }
+  }
+
+  // Video quality, fallback path: hls.js loads master playlists (.m3u8) over
+  // XHR. Inside the feed, record each video's qualities and strip all but the
+  // chosen variant. Auto leaves the playlist unchanged.
+  function parseVariants(text) {
+    const lines = text.split(/\r?\n/);
+    const variants = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
+      let uri = i + 1;
+      while (uri < lines.length && (!lines[uri].trim() || lines[uri].startsWith('#'))) uri++;
+      const res = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
+      variants.push({
+        tag: i,
+        uri,
+        height: res ? Math.min(+res[1], +res[2]) : 0, // short side: 720x1280 is 720p
+        bandwidth: +(/BANDWIDTH=(\d+)/.exec(lines[i])?.[1] ?? 0),
+      });
+    }
+    variants.sort((a, b) => (b.height - a.height) || (b.bandwidth - a.bandwidth));
+    return { lines, variants };
+  }
+  // The chosen height, or the closest lower one.
+  function choose(variants, quality) {
+    const cap = quality === 'best' ? Infinity : Number(quality);
+    return variants.find((v) => v.height <= cap) ?? variants[variants.length - 1];
+  }
+  function pickVariant(text, quality) {
+    if (quality === 'auto' || !text.includes('#EXT-X-STREAM-INF')) return text;
+    const { lines, variants } = parseVariants(text);
+    if (variants.length < 2) return text;
+    const keep = choose(variants, quality);
+    const drop = new Set(variants.filter((v) => v !== keep).flatMap((v) => [v.tag, v.uri]));
+    return lines.filter((_, i) => !drop.has(i)).join('\n');
+  }
+
+  // Known qualities by media id, oldest first (capped at 200).
+  const qualitiesByMedia = new Map();
+  function rememberQualities(url, text) {
+    if (!text.includes('#EXT-X-STREAM-INF')) return;
+    const heights = [...new Set(parseVariants(text).variants.map((v) => v.height).filter(Boolean))];
+    if (!heights.length) return;
+    const id = X.mediaIdInUrl.exec(url)?.[1] ?? url;
+    qualitiesByMedia.delete(id);
+    qualitiesByMedia.set(id, heights);
+    if (qualitiesByMedia.size > 200) qualitiesByMedia.delete(qualitiesByMedia.keys().next().value);
+    ui.syncQuality();
+  }
+
+  // Qualities of the current video, best first: from its playlist, else from
+  // the mp4 variants in X's state.
+  function currentQualities() {
+    const tweet = getState()?.entities?.tweets?.entities?.[currentTweetId()];
+    for (const m of X.mediaOf(tweet)) {
+      const known = qualitiesByMedia.get(m?.id_str ?? String(m?.id ?? ''));
+      if (known) return known;
+    }
+    for (const m of X.mediaOf(tweet)) {
+      const heights = (m?.video_info?.variants ?? [])
+        .map((v) => /\/(\d+)x(\d+)\//.exec(v?.url ?? ''))
+        .filter(Boolean)
+        .map((r) => Math.min(+r[1], +r[2]));
+      if (heights.length) return [...new Set(heights)].sort((a, b) => b - a);
+    }
+    return null;
+  }
+
+  const xhrPatch = {
+    done: false,
+    install() {
+      if (this.done) return;
+      const proto = XMLHttpRequest.prototype;
+      const textDesc = Object.getOwnPropertyDescriptor(proto, 'responseText');
+      const respDesc = Object.getOwnPropertyDescriptor(proto, 'response');
+      const nativeOpen = proto.open;
+      if (!textDesc?.get || !respDesc?.get || typeof nativeOpen !== 'function') return warn('Quality setting unavailable: XMLHttpRequest cannot be patched');
+      const urls = new WeakMap();
+      const cache = new WeakMap();
+      const filtered = (xhr, value) => {
+        if (typeof value !== 'string' || !inViewer() || xhr.readyState !== 4) return value;
+        const url = urls.get(xhr);
+        if (!url || !/\.m3u8(?:[?#]|$)/i.test(url)) return value;
+        const hit = cache.get(xhr);
+        if (hit?.source === value && hit.quality === settings.quality) return hit.out;
+        let out = value;
+        try {
+          if (!hit) rememberQualities(url, value);
+          // not needed once the hls.js player is reachable
+          if (!hlsReachable) out = pickVariant(value, settings.quality);
+        } catch (e) { warn('Could not apply the quality setting:', e.message); }
+        cache.set(xhr, { source: value, quality: settings.quality, out });
+        return out;
+      };
+      const wrappers = {
+        open(method, url, ...rest) {
+          try { urls.set(this, String(url)); } catch { /* non-string URL */ }
+          return nativeOpen.call(this, method, url, ...rest);
+        },
+        get responseText() { return filtered(this, textDesc.get.call(this)); },
+        get response() { return filtered(this, respDesc.get.call(this)); },
+      };
+      Object.defineProperty(proto, 'open', { ...Object.getOwnPropertyDescriptor(proto, 'open'), value: wrappers.open });
+      Object.defineProperty(proto, 'responseText', { ...textDesc, get: Object.getOwnPropertyDescriptor(wrappers, 'responseText').get });
+      Object.defineProperty(proto, 'response', { ...respDesc, get: Object.getOwnPropertyDescriptor(wrappers, 'response').get });
+      this.done = true;
+    },
+  };
+  xhrPatch.install();
+
+  // Video quality, main path: set the level on the video's hls.js instance,
+  // found through its React fiber. Applies immediately.
+  let hlsReachable = false;
+  const hlsFound = new WeakMap();
+  const hlsTried = new WeakMap();
+  const isHls = (o) => !!o && typeof o === 'object' && Array.isArray(o.levels) && 'currentLevel' in o && typeof o.loadSource === 'function';
+  function scan(o, depth, seenObjs) {
+    if (!o || typeof o !== 'object' || seenObjs.has(o) || o instanceof Node || o === window) return null;
+    seenObjs.add(o);
+    if (isHls(o)) return o;
+    if (!depth) return null;
+    let n = 0;
+    for (const k of Object.keys(o)) {
+      if (++n > 60 || k === 'return' || k === 'child' || k === 'sibling' || k === '_owner') continue;
+      let v;
+      try { v = o[k]; } catch { continue; }
+      const hit = scan(v, depth - 1, seenObjs);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  function findHls(video) {
+    if (!(video instanceof HTMLVideoElement)) return null;
+    const known = hlsFound.get(video);
+    if (known && (!('media' in known) || known.media === video)) return known;
+    if (Date.now() - (hlsTried.get(video) ?? 0) < 2000) return null;
+    hlsTried.set(video, Date.now());
+    try {
+      const seenObjs = new Set();
+      const own = scan(video, 1, seenObjs);
+      if (own) return remember(video, own);
+      let f = fiberOf(video);
+      for (let i = 0; f && i < 40; i++, f = f.return) {
+        const candidates = [f.memoizedProps, f.stateNode instanceof Node ? null : f.stateNode];
+        for (let h = f.memoizedState, j = 0; h && typeof h === 'object' && j < 30; h = h.next, j++) candidates.push(h.memoizedState);
+        for (const c of candidates) {
+          const hls = scan(c, 3, seenObjs);
+          if (hls && (!hls.media || hls.media === video)) return remember(video, hls);
+        }
+      }
+    } catch (e) { warn('Looking for the video player failed:', e.message); }
+    return null;
+  }
+  function remember(video, hls) {
+    hlsFound.set(video, hls);
+    if (!hlsReachable) { hlsReachable = true; warn('Found X\'s video player; quality changes apply right away.'); }
+    return hls;
+  }
+  const levelsOf = (hls) => hls.levels.map((l, i) => ({
+    i, height: (l.width && l.height ? Math.min(l.width, l.height) : l.height) || 0, bandwidth: l.bitrate || 0,
+  }));
+  // Returns false when the player is not reachable.
+  function applyQuality(v) {
+    const hls = findHls(v);
+    if (!hls) return false;
+    const levels = levelsOf(hls);
+    if (levels.length < 2) return true;
+    let want = -1;
+    if (settings.quality !== 'auto') {
+      want = choose([...levels].sort((a, b) => (b.height - a.height) || (b.bandwidth - a.bandwidth)), settings.quality).i;
+    }
+    const now = typeof hls.manualLevel === 'number' ? hls.manualLevel : (hls.autoLevelEnabled ? -1 : hls.currentLevel);
+    if (now !== want) hls.currentLevel = want;
+    return true;
+  }
+  // Available heights and the one playing, for the menu.
+  function qualityInfo() {
+    const v = currentVideo();
+    const hls = findHls(v);
+    let heights;
+    let playing = v && v.videoWidth ? Math.min(v.videoWidth, v.videoHeight) : 0;
+    if (hls?.levels?.length) {
+      const levels = levelsOf(hls);
+      heights = [...new Set(levels.map((l) => l.height).filter(Boolean))].sort((a, b) => b - a);
+      const cur = levels[hls.currentLevel];
+      if (cur?.height) playing = cur.height;
+    } else {
+      heights = currentQualities();
+    }
+    return { heights, playing, live: !!hls };
+  }
+
+  // Opening the feed
+
+  // The post owning a video, from its timestamp link (quoted post if inside one).
+  function postFor(video) {
+    const article = video.closest('article');
+    if (!article) return null;
+    const quote = video.closest('[data-testid="quoteTweet"], div[role="link"]');
+    const scope = quote && article.contains(quote) ? quote : article;
+    const links = [...scope.querySelectorAll('a[href*="/status/"]')];
+    const own = links.find((a) => a.querySelector('time')) ?? links[0];
+    const m = own?.getAttribute('href')?.match(statusPath);
+    return m ? { user: m[1], id: m[2] } : null;
+  }
+
+  // Visible video closest to the vertical centre.
+  function videoOnScreen() {
+    const mid = innerHeight / 2;
+    const dist = (r) => Math.abs((r.top + r.bottom) / 2 - mid);
+    return [...document.querySelectorAll(X.player)]
+      .map((v) => ({ v, r: v.getBoundingClientRect() }))
+      .filter(({ r }) => r.width && r.height && r.bottom > 0 && r.top < innerHeight)
+      .sort((a, b) => dist(a.r) - dist(b.r))[0]?.v;
+  }
+
+  // Posts removed by forget(), restored on exit.
+  let forgotten = [];
+  // X fetches the feed list only when it has to load the first post itself,
+  // so remove that post and its cached lists from state.
+  function forget(state, id) {
+    const tweets = state.entities?.tweets?.entities;
+    if (tweets?.[id]) {
+      forgotten.push({ id, entity: tweets[id] });
+      delete tweets[id];
+    }
+    if (state.urt) for (const key of X.timelineKeys(id)) if (key in state.urt) delete state.urt[key];
+  }
+
+  const viewerUrl = (user, id, mode) =>
+    `/${user}/status/${id}/mediaViewer?currentTweet=${id}&currentTweetUser=${user}${mode === 'creator' ? '&mode=profile' : ''}`;
+
+  // pushState + popstate makes X's router navigate without a reload.
+  function navigate(url, replace) {
+    history[replace ? 'replaceState' : 'pushState']({}, '', url);
+    refreshDimensions();
+    dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+  }
+
+  // Enables the width patch and switches. Returns the state, or null on failure.
+  function prepare(mode) {
+    const state = getState();
+    if (!state) {
+      toast('X has changed: app state not found', 'React root / Redux store not found');
+      return null;
+    }
+    try {
+      width.on();
+      flags.on(state.featureSwitch, flagsFor(mode));
+    } catch (e) {
+      if (!inViewer()) width.off();
+      toast('X has changed: feed switch not found', e.message);
+      return null;
+    }
+    active = true;
+    return state;
+  }
+
+  // Reports if the feed did not open.
+  function verify(post) {
+    setTimeout(() => {
+      if (location.pathname === `/${post.user}/status/${post.id}`) toast('X sent you back to the post', 'the screen width check may have changed');
+      else if (inViewer() && !document.querySelector(X.feed)) toast('The feed’s layout changed; controls may not work', `no ${X.feed} on the page`);
+    }, 5000);
+  }
+
+  function open(mode = settings.feed, video = videoOnScreen()) {
+    if (!video) {
+      ui.nudgeStart();
+      return toast('Scroll a video into view first');
+    }
+    const post = postFor(video);
+    if (!post) return toast('Couldn’t find this video’s post', 'no status link in the post');
+    const state = prepare(mode);
+    if (!state) return;
+    forget(state, post.id);
+    repeats.newFeed();
+    navigate(viewerUrl(post.user, post.id, mode));
+    openedHere = true;
+    verify(post);
+  }
+
+  // Leave the feed: back to where it was opened, or to the current post after
+  // a reload inside the feed.
+  let openedHere = false;
+  function close() {
+    if (openedHere) return history.back();
+    const post = currentPost();
+    if (post) navigate(`/${post.user}/status/${post.id}`);
+  }
+
+  // Current post and author: from X's state, a link in the slide, or the URL.
+  function currentPost() {
+    const id = currentTweetId() || location.pathname.match(statusPath)?.[2];
+    if (!id) return null;
+    const state = getState();
+    const t = state?.entities?.tweets?.entities?.[id];
+    const uid = t?.user ?? t?.user_id_str ?? t?.core?.user_results?.result?.rest_id;
+    let user = state?.entities?.users?.entities?.[uid]?.screen_name ?? t?.core?.user_results?.result?.legacy?.screen_name;
+    if (!user) {
+      const link = slideOf(currentVideo())?.querySelector(`a[href*="/status/${id}"]`);
+      user = link?.getAttribute('href')?.match(statusPath)?.[1];
+    }
+    if (!user && id === location.pathname.match(statusPath)?.[2]) user = location.pathname.match(statusPath)[1];
+    if (!user && id === currentTweetId()) user = params().get('currentTweetUser');
+    return user ? { id, user } : null;
+  }
+
+  // Switch between related and creator feeds, starting from the current video.
+  function switchFeed(mode) {
+    if (!FEEDS.includes(mode)) return;
+    settings.feed = mode;
+    saveSettings();
+    ui.syncFeed();
+    if (!inViewer() || urlMode() === mode) return;
+    const post = currentPost();
+    if (!post) return toast('Couldn’t tell which video is on screen', 'no currentTweet / author');
+    const state = prepare(mode);
+    if (!state) return;
+    hopUntil = Date.now() + 1500;
+    // X builds the feed once per visit: go to the post and back.
+    navigate(`/${post.user}/status/${post.id}`, true);
+    setTimeout(() => {
+      forget(state, post.id);
+      repeats.newFeed();
+      navigate(viewerUrl(post.user, post.id, mode), true);
+      hopUntil = 0;
+      toast(mode === 'creator' ? `@${post.user}’s videos` : 'Related videos', '', mode);
+      verify(post);
+    }, 80);
+  }
+
+  // On leaving the feed, refresh the width before X renders the new page.
+  // The popstate listener below is added before X's router, so Back/Forward
+  // into the feed can re-enable it in time.
+  let viewerBefore = inViewer();
+  function addressChanged() {
+    const now = inViewer();
+    if (viewerBefore && !now && active && !hopping()) refreshDimensions();
+    viewerBefore = now;
+  }
+  for (const name of ['pushState', 'replaceState']) {
+    const original = history[name];
+    history[name] = function (...args) {
+      const result = original.apply(this, args);
+      try { addressChanged(); } catch { /* keep X's navigation working */ }
+      return result;
+    };
+  }
+
+  addEventListener('popstate', () => {
+    addressChanged();
+    if (active && inViewer()) {
+      try {
+        width.on();
+        refreshDimensions();
+        const fs = getState()?.featureSwitch;
+        if (fs) flags.on(fs, flagsFor(urlMode()));
+      } catch (e) { warn('Could not reopen the feed:', e.message); }
+    }
+    queueMicrotask(tick);
+  });
+
+  // Inside the feed
+
+  // The visible feed (an old one can linger briefly after a switch).
+  function feedEl() {
+    const all = document.querySelectorAll(X.feed);
+    if (all.length < 2) return all[0] ?? null;
+    let best = null;
+    let area = -1;
+    for (const f of all) {
+      const r = f.getBoundingClientRect();
+      const a = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) * Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+      if (a > area) { area = a; best = f; }
+    }
+    return best;
+  }
+  const feedVideos = () => [...(feedEl()?.querySelectorAll('video') ?? [])];
+
+  // X's feed component; adjustFocusBy(±1) is what X's keyboard handler calls.
+  let pager = null;
+  function xPager(feed) {
+    if (pager && pager.el === feed && pager.el.isConnected) return pager.node;
+    pager = null;
+    let f = fiberOf(feed);
+    for (let n = 0; f && n < 40; f = f.return, n++) {
+      const node = f.stateNode;
+      if (node && !(node instanceof Node) && typeof node.adjustFocusBy === 'function') {
+        pager = { el: feed, node };
+        return node;
+      }
+    }
+    return null;
+  }
+
+  // On the last loaded video.
+  function atEnd(feed = feedEl()) {
+    if (!feed) return false;
+    const h = feed.clientHeight || innerHeight;
+    return Math.round(feed.scrollTop / h) >= Math.round(feed.scrollHeight / h) - 1;
+  }
+  let creatorDoneAt = 0;
+  function creatorDone() {
+    if (Date.now() - creatorDoneAt < 3000) return;
+    creatorDoneAt = Date.now();
+    switchFeed('related');
+  }
+  // Creator feed: last video ended or looped.
+  const ending = { video: null, t: 0 };
+  function checkCreatorEnd() {
+    const v = currentVideo();
+    if (!v || urlMode() !== 'creator') { ending.video = null; return; }
+    const d = v.duration;
+    const t = v.currentTime;
+    const looped = ending.video === v && isFinite(d) && d > 2 && ending.t > d - 1 && t < 1;
+    ending.video = v;
+    ending.t = t;
+    if ((v.ended || looped) && atEnd()) creatorDone();
+  }
+
+  // Next (1) / previous (-1) video. The scroll fallback steps by slot index.
+  let lastStep = { at: 0, top: 0 };
+  let scrollBroken = false; // stop handling the wheel if scrolling had no effect
+  function step(dir) {
+    const feed = feedEl();
+    if (!feed) return toast('The video feed wasn’t found', `no ${X.feed}`);
+    // end of creator feed: continue with related
+    if (dir > 0 && urlMode() === 'creator' && atEnd(feed)) return creatorDone();
+    const p = xPager(feed);
+    if (p) {
+      try {
+        p.adjustFocusBy(dir);
+        return;
+      } catch (e) { warn('X’s own next / previous failed, scrolling instead:', e.message); }
+    }
+    const h = feed.clientHeight || innerHeight;
+    // during a smooth scroll, step from its target
+    const from = Date.now() - lastStep.at < 600 ? lastStep.top : feed.scrollTop;
+    const top = clamp((Math.round(from / h) + dir) * h, 0, Math.max(0, feed.scrollHeight - h));
+    const before = feed.scrollTop;
+    lastStep = { at: Date.now(), top };
+    feed.scrollTo({ top, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    if (top !== before) setTimeout(() => {
+      if (feed.isConnected && Math.abs(feed.scrollTop - before) < 2) {
+        scrollBroken = true;
+        toast('Couldn’t move the feed; the wheel is X’s again', 'scrollTo had no effect on the feed');
+      }
+    }, 700);
+  }
+
+  // Pointer is over the feed or an overlay on it, excluding scrollable overlays.
+  function onFeed(t, e) {
+    const feed = feedEl();
+    if (!feed) return false;
+    if (feed.contains(t)) return true;
+    const r = feed.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return false;
+    for (let n = t instanceof Element ? t : t.parentElement; n && n !== document.body; n = n.parentElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight + 4) return false;
+    }
+    return true;
+  }
+
+  // One wheel gesture moves one video; 180 ms of quiet ends a gesture.
+  let wheelReady = true;
+  let wheelQuiet;
+  addEventListener('wheel', (e) => {
+    if (!inViewer() || e.ctrlKey || scrollBroken) return;
+    const t = origin(e);
+    const feed = feedEl();
+    if (ui.owns(t) || !feed || !(t instanceof Node) || !onFeed(t, e)) return;
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    clearTimeout(wheelQuiet);
+    wheelQuiet = setTimeout(() => (wheelReady = true), 180);
+    if (!wheelReady) return;
+    wheelReady = false;
+    step(e.deltaY > 0 ? 1 : -1);
+  }, { capture: true, passive: false });
+
+  // Mouse drag: up for next, down for previous.
+  let swipe = null;
+  let swallowClick = false;
+  addEventListener('pointerdown', (e) => {
+    swipe = null;
+    if (!inViewer() || e.pointerType !== 'mouse' || e.button !== 0) return;
+    const t = origin(e);
+    const feed = feedEl();
+    if (ui.owns(t) || !feed || !(t instanceof Element) || !onFeed(t, e)) return;
+    // leave real controls alone
+    if (t.closest(`a[href], button, [role="slider"], input, textarea, ${X.like}, ${X.bookmark}`)) return;
+    swipe = { x: e.clientX, y: e.clientY, moved: false };
+  }, true);
+  addEventListener('pointermove', (e) => {
+    if (!swipe || swipe.moved || Math.abs(e.clientY - swipe.y) < 10) return;
+    swipe.moved = true;
+    getSelection()?.removeAllRanges();
+  }, true);
+  addEventListener('pointerup', (e) => {
+    const s = swipe;
+    swipe = null;
+    if (!s) return;
+    const dy = e.clientY - s.y;
+    if (Math.abs(dy) < 40 || Math.abs(dy) < Math.abs(e.clientX - s.x)) return;
+    step(dy < 0 ? 1 : -1);
+    swallowClick = true; // suppress the click that ends the drag
+    setTimeout(() => (swallowClick = false), 50);
+  }, true);
+  addEventListener('click', (e) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+  // block native drag of the video
+  addEventListener('dragstart', (e) => {
+    if (inViewer() && e.target instanceof Node && feedEl()?.contains(e.target)) e.preventDefault();
+  }, true);
+
+  // The video at the vertical centre.
+  function currentVideo() {
+    const mid = innerHeight / 2;
+    return feedVideos().find((v) => {
+      const r = v.getBoundingClientRect();
+      return r.top <= mid && r.bottom >= mid;
+    });
+  }
+  function togglePlay() {
+    const v = currentVideo();
+    if (!v) return;
+    if (v.paused) v.play().catch(() => {});
+    else v.pause();
+  }
+  function seekTo(seconds) {
+    const v = currentVideo();
+    if (!v || !isFinite(v.duration)) return;
+    v.currentTime = clamp(seconds, 0, Math.max(0, v.duration - 0.05));
+    ui.syncProgress();
+  }
+  const seekBy = (s) => { const v = currentVideo(); if (v) seekTo(v.currentTime + s); };
+
+  // Apply volume, speed and quality to a feed video.
+  function applyPlayback(v) {
+    if (!(v instanceof HTMLVideoElement) || !v.closest(X.feed)) return;
+    // Never set `muted` or volume 0: X treats both as its own mute and resets
+    // to full volume. 0.001 is inaudible.
+    const vol = Math.max(settings.volume, 0.001);
+    if (v.volume !== vol) v.volume = vol;
+    if (v.playbackRate !== settings.speed) v.playbackRate = settings.speed;
+    applyQuality(v);
+  }
+  // media events don't bubble: use capture
+  addEventListener('play', (e) => { applyPlayback(e.target); ui.syncPlay(); }, true);
+  addEventListener('pause', () => ui.syncPlay(), true);
+  addEventListener('loadeddata', (e) => applyPlayback(e.target), true);
+
+  function setVolume(v) {
+    settings.volume = Math.round(clamp(v, 0, 1) * 100) / 100;
+    feedVideos().forEach(applyPlayback);
+    ui.syncVolume();
+    saveSettings();
+  }
+  function setSpeed(s) {
+    settings.speed = s;
+    feedVideos().forEach(applyPlayback);
+    ui.syncPanel();
+    saveSettings();
+  }
+
+  // Skip repeats. A repeat is a post or media id already seen at a different
+  // position in the feed. Only forward moves skip; the first video never does.
+  const MAX_SKIPS = 6;
+  const repeats = {
+    places: new Map(), // key -> first position
+    last: null,
+    lastTop: 0,
+    skips: 0,
+    newFeed() {
+      this.places.clear();
+      this.last = null;
+      this.lastTop = 0;
+      this.skips = 0;
+    },
+    // keys: the post id and each media id
+    keysOf(id) {
+      const t = getState()?.entities?.tweets?.entities?.[id];
+      const media = X.mediaOf(t).map((m) => m?.id_str ?? m?.media_key).filter(Boolean);
+      return [`t:${id}`, ...media.map((m) => `m:${m}`)];
+    },
+    // Called every tick. Returns true when the current video changed.
+    check() {
+      const id = currentTweetId();
+      const feed = feedEl();
+      const top = feed?.scrollTop ?? 0;
+      if (!id || id === this.last) return false;
+      const place = Math.round(top / (feed?.clientHeight || innerHeight));
+      const forward = top > this.lastTop;
+      const first = this.last === null;
+      this.last = id;
+      this.lastTop = top;
+      const keys = this.keysOf(id);
+      const repeat = settings.skipRepeats && forward && !first && keys.some((k) => this.places.has(k) && this.places.get(k) !== place);
+      if (repeat && this.skips < MAX_SKIPS) {
+        this.skips++;
+        toast(this.skips > 1 ? `Skipped ${this.skips} repeats` : 'Skipped a repeat', '', 'repeat');
+        step(1);
+        return true;
+      }
+      if (repeat) toast('Only repeats ahead', '', 'repeat');
+      this.skips = 0;
+      for (const k of keys) if (!this.places.has(k)) this.places.set(k, place);
+      return true;
+    },
+  };
+
+  // Like / bookmark: press X's own buttons for the current post.
+
+  // The video's slide: the widest ancestor holding no other feed video
+  // (each slide also has a blurred copy of its video).
+  function slideOf(v) {
+    const feed = feedEl();
+    if (!v || !feed) return null;
+    const r = v.getBoundingClientRect();
+    const mid = (r.top + r.bottom) / 2;
+    const h = feed.clientHeight || innerHeight;
+    const holdsOther = (n) => [...n.querySelectorAll('video')].some((o) => {
+      const q = o.getBoundingClientRect();
+      return Math.abs((q.top + q.bottom) / 2 - mid) > h / 2;
+    });
+    for (let n = v.parentElement; n && n !== feed && feed.contains(n); n = n.parentElement) {
+      if (holdsOther(n)) break;
+      if (n.querySelector(X.like) || n.querySelector(X.bookmark)) return n;
+    }
+    return null;
+  }
+  // X's button for the current video: in its slide, else level with it
+  // outside the feed, else the only one outside the feed.
+  function xButton(sel) {
+    const v = currentVideo();
+    const feed = feedEl();
+    if (!v || !feed) return null;
+    const own = slideOf(v)?.querySelector(sel);
+    if (own) return own;
+    const r = v.getBoundingClientRect();
+    // smallest ancestor of the feed that holds a matching button
+    let scope = feed.parentElement;
+    for (let n = 0; scope && n < 12 && ![...scope.querySelectorAll(sel)].some((b) => !feed.contains(b)); n++) scope = scope.parentElement;
+    const all = [...(scope ?? feed).querySelectorAll(sel)].filter((b) => !feed.contains(b));
+    const level = all.find((b) => {
+      const q = b.getBoundingClientRect();
+      return q.height && q.top >= r.top - 60 && q.bottom <= r.bottom + 60;
+    });
+    if (level) return level;
+    return all.length === 1 ? all[0] : null;
+  }
+  // The viewer's React context. While its UI is hidden X unmounts the buttons;
+  // setTweetContentHidden shows them again.
+  function xViewerContext() {
+    for (const start of [currentVideo(), feedEl()]) {
+      if (!start) continue;
+      let f = fiberOf(start);
+      for (let n = 0; f && n < 120; f = f.return, n++) {
+        const v = f.memoizedProps?.value;
+        if (v && typeof v === 'object' && typeof v.setTweetContentHidden === 'function') return v;
+      }
+    }
+    return null;
+  }
+  const xUiSwitch = () => xViewerContext()?.setTweetContentHidden ?? null;
+  // Turn captions off once per feed through the same context.
+  let captionsDoneFor = null;
+  function captionsOff() {
+    const ctx = xViewerContext();
+    const set = ctx?.setHasClosedCaptioning;
+    if (typeof set !== 'function' || captionsDoneFor === set) return;
+    captionsDoneFor = set;
+    set(false);
+  }
+  // Keeps X's UI invisible while it is shown for a press.
+  const STEALTH = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; transition: none !important; }';
+  let stealthEl = null;
+  let stealthTimer = 0;
+  function stealth(on) {
+    clearTimeout(stealthTimer);
+    if (on) {
+      if (!stealthEl) { stealthEl = document.createElement('style'); stealthEl.textContent = STEALTH; }
+      if (!stealthEl.isConnected) document.documentElement.append(stealthEl);
+    } else stealthTimer = setTimeout(() => stealthEl?.remove(), 900); // after X's fade-out
+  }
+  const later = (ms) => new Promise((res) => setTimeout(res, ms));
+  async function poll(sel, tries, ms) {
+    let b = xButton(sel);
+    for (let i = 0; !b && i < tries; i++) {
+      await later(ms);
+      b = xButton(sel);
+    }
+    return b;
+  }
+  // Press X's button. Returns the prior state (true = active), or null if not found.
+  async function pressX(sel, onSel) {
+    const press = (b) => { const was = b.dataset.testid === onSel; b.click(); return was; };
+    let b = xButton(sel);
+    if (b) return press(b);
+    const show = xUiSwitch();
+    if (show) {
+      stealth(true);
+      show(false);
+      b = await poll(sel, 15, 40);
+      const was = b ? press(b) : null;
+      // hide X's UI again after the press
+      setTimeout(() => { show(true); stealth(false); }, 120);
+      if (b) return was;
+    }
+    b = await poll(sel, 6, 80);
+    return b ? press(b) : null;
+  }
+  function actionState() {
+    const like = xButton(X.like);
+    const mark = xButton(X.bookmark);
+    const t = getState()?.entities?.tweets?.entities?.[currentTweetId()];
+    return {
+      canLike: !!like || !!t,
+      liked: like ? like.dataset.testid === X.liked : !!(t?.favorited ?? t?.legacy?.favorited),
+      canMark: !!mark || !!t,
+      marked: mark ? mark.dataset.testid === X.bookmarked : !!(t?.bookmarked ?? t?.legacy?.bookmarked),
+    };
+  }
+  let pressing = false;
+  async function toggleAction(kind) {
+    if (pressing) return;
+    pressing = true;
+    const like = kind === 'like';
+    try {
+      const was = await pressX(like ? X.like : X.bookmark, like ? X.liked : X.bookmarked);
+      if (was === null) return toast(like ? 'Couldn’t reach X’s like button' : 'Couldn’t reach X’s bookmark button', 'no X action button for the video on screen', 'warn');
+      ui.pulse(kind, !was);
+      setTimeout(ui.syncActions, 350);
+    } finally {
+      pressing = false;
+    }
+  }
+
+  // Event target, including inside the shadow root.
+  const origin = (e) => e.composedPath?.()[0] ?? e.target;
+  const typing = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]');
+
+  function toggleCollapsed(force) {
+    settings.collapsed = typeof force === 'boolean' ? force : !settings.collapsed;
+    settings.tucked = false;
+    saveSettings();
+    ui.syncCollapsed();
+  }
+  function toggleTucked(force) {
+    settings.tucked = typeof force === 'boolean' ? force : !settings.tucked;
+    saveSettings();
+    ui.syncCollapsed();
+  }
+  function toggleSeekbar() {
+    settings.seekbar = !settings.seekbar;
+    saveSettings();
+    ui.syncPanel();
+    ui.syncCollapsed();
+    ui.syncProgress();
+    toast(settings.seekbar ? 'Progress bar on' : 'Progress bar off', '', 'line');
+  }
+
+  // Keyboard, in capture phase to run before X's shortcuts (X focuses its
+  // Close button, so Space would otherwise close the viewer).
+  const KEYS = [
+    ['Space', 'Play or pause'],
+    ['↑  ↓', 'Previous or next video'],
+    ['←  →', 'Back or forward 5 seconds'],
+    ['L', 'Like'],
+    ['B', 'Bookmark'],
+    ['C', 'Switch Related ⇄ Creator'],
+    ['P', 'Progress bar on or off'],
+    ['E', 'Hide or show the controls'],
+    ['H', 'This help'],
+    ['V', 'Open or close scroll mode'],
+  ];
+  addEventListener(
+    'keydown',
+    (e) => {
+      const t = origin(e);
+      // Esc closes open menus before reaching X
+      if (e.key === 'Escape' && inViewer() && ui.anyOpen()) return stop(e, () => ui.closeAll(true));
+      if (e.ctrlKey || e.metaKey || e.altKey || typing(t)) return;
+      if (!inViewer()) {
+        if ((e.key === 'v' || e.key === 'V') && !e.shiftKey && !e.repeat && videoOnScreen()) stop(e, () => open());
+        return;
+      }
+      wake();
+      if (ui.owns(t)) {
+        if (t.closest('.pop')) return; // the menu handles its own keys
+        if (e.code === 'Space' || e.key === 'Enter') return; // Space / Enter activate our buttons
+      }
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const actions = {
+        ArrowDown: () => step(1),
+        ArrowUp: () => step(-1),
+        ArrowLeft: () => seekBy(-5), ArrowRight: () => seekBy(5),
+        l: () => toggleAction('like'),
+        b: () => toggleAction('bookmark'),
+        c: () => switchFeed(urlMode() === 'creator' ? 'related' : 'creator'),
+        p: toggleSeekbar,
+        e: () => toggleTucked(),
+        h: () => ui.toggle('help'),
+        v: close,
+      };
+      if (e.shiftKey) return;
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbcpehv'.includes(k) ? null : actions[k];
+      if (act) stop(e, act);
+    },
+    true
+  );
+  function stop(e, fn) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    fn();
+  }
+
+  // Clicks show the controls and never pause.
+  addEventListener('pointerdown', () => inViewer() && wake(), true);
+
+  // UI, in a shadow root to isolate styles from X.
+
+  // SVG icon bodies, parsed with DOMParser (no innerHTML).
+  const P = {
+    up: '<path d="M6 14.5l6-6 6 6"/>',
+    down: '<path d="M6 9.5l6 6 6-6"/>',
+    play: '<path d="M8 5.8v12.4a.8.8 0 001.2.7l9.6-6.2a.8.8 0 000-1.4L9.2 5.1A.8.8 0 008 5.8z" fill="currentColor" stroke="none"/>',
+    pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
+    speaker: '<path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" fill="currentColor" stroke-linejoin="round"/><path class="w1" d="M15 9.5a3.5 3.5 0 010 5"/><path class="w2" d="M17.5 7a7 7 0 010 10"/>',
+    heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0112 7.3 4.3 4.3 0 0119.5 10c0 5.6-7.5 10-7.5 10z"/>',
+    mark: '<path d="M7 4.5h10a.5.5 0 01.5.5v14.6l-6-4.1-5.5 4.1V5a.5.5 0 01.5-.5z" transform="translate(.5 0)"/>',
+    minimize: '<path d="M14 4v6h6M10 20v-6H4"/>',
+    expand: '<path d="M14 4h6v6M10 20H4v-6"/>',
+    related: '<path d="M10 3.5l1.6 4.9 4.9 1.6-4.9 1.6L10 16.5l-1.6-4.9L3.5 10l4.9-1.6z" fill="currentColor" stroke="none"/><path d="M17.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" stroke="none"/>',
+    creator: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 20a7.2 7.2 0 0114.4 0"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    chev: '<path d="M9.5 6l6 6-6 6"/>',
+    back: '<path d="M14.5 6l-6 6 6 6"/>',
+    speed: '<circle cx="12" cy="12" r="8.5"/><path d="M10.2 9v6l4.8-3z" fill="currentColor" stroke="none"/>',
+    line: '<path d="M4 12h8"/><path d="M12 12h8" opacity=".35"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>',
+    bars: '<path d="M6 19v-4M10 19V9M14 19v-7M18 19V5"/>',
+    repeat: '<path d="M4 11V9.5A3.5 3.5 0 017.5 6H19"/><path d="M16 3l3 3-3 3"/><path d="M20 13v1.5a3.5 3.5 0 01-3.5 3.5H5"/><path d="M8 21l-3-3 3-3"/>',
+    hide: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 4.5l15 15"/>',
+    cc: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M10.5 10.3a2.2 2.2 0 100 3.4M17 10.3a2.2 2.2 0 100 3.4"/>',
+    keys: '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>',
+    reel: '<rect x="6.5" y="3" width="11" height="18" rx="3"/><path d="M10.5 9.3v5.4l4.3-2.7z" fill="currentColor" stroke="none"/>',
+    cog: (() => {
+      const pts = [];
+      for (let i = 0; i < 16; i++) {
+        const a0 = (i / 16) * Math.PI * 2 - Math.PI / 16;
+        const a1 = a0 + Math.PI / 8;
+        const r = i % 2 ? 7 : 9.25;
+        for (const a of [a0 + 0.06, a1 - 0.06]) pts.push(`${(12 + r * Math.cos(a)).toFixed(2)} ${(12 + r * Math.sin(a)).toFixed(2)}`);
+      }
+      return `<path d="M${pts.join('L')}Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.75"/>`;
+    })(),
+  };
+  function svg(body, cls = '') {
+    const markup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${cls ? ` class="${cls}"` : ''}>${body}</svg>`;
+    return document.importNode(new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement, true);
+  }
+  const fmt = (s) => {
+    if (!isFinite(s) || s < 0) return '0:00';
+    s = Math.floor(s);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+  };
+
+  // 'light' or 'dark', from X's page background.
+  function xTheme() {
+    const c = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g)?.map(Number);
+    if (!c || (c.length > 3 && c[3] < 0.5)) return 'dark';
+    return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > 150 ? 'light' : 'dark';
+  }
+
+  const CSS = `
+  :host { all: initial; }
+  * { box-sizing: border-box; }
+  .root {
+    --card: rgba(22, 24, 28, .62);
+    --solid: #16181c;
+    --line: rgba(255, 255, 255, .08);
+    --fg: #f5f7f8;
+    --muted: #8b949e;
+    --soft: rgba(255, 255, 255, .08);
+    --hover: rgba(255, 255, 255, .1);
+    --press: rgba(255, 255, 255, .16);
+    --thumb: rgba(255, 255, 255, .18);
+    --hero: #f5f7f8;
+    --hero-fg: #0f1419;
+    --shadow: 0 6px 22px rgba(0, 0, 0, .3), 0 0 0 1px rgba(255, 255, 255, .07);
+    --heart: #f91880;
+    --mark: #1d9bf0;
+    --spring: cubic-bezier(.34, 1.56, .64, 1);
+    --out: cubic-bezier(.2, .8, .2, 1);
+    font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--fg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .root[data-theme="light"] {
+    --card: rgba(255, 255, 255, .78);
+    --solid: #ffffff;
+    --line: rgba(15, 20, 25, .08);
+    --fg: #0f1419;
+    --muted: #6b7682;
+    --soft: #f1f3f4;
+    --hover: rgba(15, 20, 25, .06);
+    --press: rgba(15, 20, 25, .12);
+    --thumb: #ffffff;
+    --hero: #0f1419;
+    --hero-fg: #ffffff;
+    --shadow: 0 6px 22px rgba(15, 20, 25, .12), 0 0 0 1px rgba(15, 20, 25, .06);
+  }
+  [hidden] { display: none !important; }
+  button { font: inherit; color: inherit; margin: 0; }
+  svg { width: 16px; height: 16px; display: block; }
+  button:focus-visible, input:focus-visible, .seek:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  kbd {
+    display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 6px; background: var(--soft); font: 600 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    text-align: center; color: var(--fg); white-space: pre;
+  }
+
+  /* start button */
+  .start {
+    position: fixed; right: 0; top: 0; z-index: 2147483646;
+    display: flex; align-items: center; height: 32px; padding: 0 8px; gap: 0;
+    border: 0; border-radius: 999px; cursor: pointer;
+    background: rgba(15, 20, 25, .62); color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .25), 0 0 0 1px rgba(255, 255, 255, .1);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    opacity: 0; pointer-events: none; transform: scale(.92);
+    transition: opacity .18s, gap .25s var(--out), transform .2s var(--spring);
+  }
+  .start.on { opacity: .9; pointer-events: auto; transform: none; }
+  .start .label { max-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; transition: max-width .3s var(--out); }
+  .start kbd { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #fff; min-width: 18px; padding: 0 5px; }
+  .start.on:hover, .start.on:focus-visible { opacity: 1; gap: 7px; }
+  .start:hover .label, .start:focus-visible .label { max-width: 160px; }
+  .start:active { transform: scale(.94); }
+  .start.nudge { animation: nudge .5s var(--spring); }
+  @keyframes nudge { 30% { transform: translateX(-4px); } 60% { transform: translateX(3px); } }
+
+  /* rail (also the folded bar), and the hide button just below it */
+  .rail, .pill {
+    position: fixed; z-index: 2147483647; left: 0; top: 0;
+    display: flex; flex-direction: column; align-items: center;
+    background: var(--card); box-shadow: var(--shadow); color: var(--fg); border-radius: 999px;
+    -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+    transition: opacity .35s var(--out), transform .35s var(--out);
+    touch-action: none; cursor: grab; user-select: none; animation: rise .3s var(--out);
+  }
+  .rail, .pill { width: 22px; padding: 1px 0; }
+  .rail { gap: 1px; }
+  .rail.folded :is(.grip, .seg, .seg + .sep, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
+  .rail.tucked { visibility: hidden; }
+  @keyframes rise { from { opacity: 0; transform: scale(.96); } }
+  .dragging { transition: none !important; cursor: grabbing; }
+  .rail.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; transform: scale(.96); }
+  .rail.folded.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .45; transform: none; }
+  .pill.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .3; }
+  .sep { width: 10px; height: 1px; margin: 2px 0; background: var(--line); flex: none; }
+  .grip { width: 12px; height: 6px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 50% / 5.33px 4px repeat-x; opacity: .7; }
+
+  /* icon buttons */
+  .ib {
+    position: relative; display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0;
+    border: 0; border-radius: 50%; background: transparent; cursor: pointer; color: var(--fg);
+    transition: background .15s, transform .25s var(--spring), color .15s, opacity .15s;
+  }
+  .ib:hover { background: var(--hover); }
+  .ib:active { transform: scale(.88); background: var(--press); transition-duration: .08s; }
+  .ib[aria-expanded="true"] { background: var(--press); }
+  .ib[aria-disabled="true"] { opacity: .35; }
+  .ib svg { width: 12px; height: 12px; }
+  .ib.small, .folded :is(#prev, #next, #vol) { color: var(--muted); }
+  .ib.small:hover, .folded :is(#prev, #next, #vol):hover { color: var(--fg); }
+  .ib.small svg, .folded :is(#prev, #next, #vol) svg { width: 11px; height: 11px; }
+  .ib.hero { background: var(--hero); color: var(--hero-fg); margin: 1px 0; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+  .ib.hero svg { width: 10px; height: 10px; }
+  .ib.hero:hover { background: var(--hero); transform: scale(1.06); }
+  .ib svg { transition: transform .3s var(--spring); }
+  #prev:hover svg { transform: translateY(-2px); }
+  #next:hover svg { transform: translateY(2px); }
+  #cog[aria-expanded="true"] svg, #cog:hover svg { transform: rotate(60deg); }
+  #fold:hover svg { transform: scale(.85); }
+  #unfold:hover svg, #tuck:hover svg { transform: scale(1.12); }
+  .ib[data-level="low"] .w2, .ib[data-level="min"] .w2, .ib[data-level="min"] .w1 { opacity: .2; }
+  .ib .w1, .ib .w2 { transition: opacity .2s; }
+  /* like / bookmark */
+  .act svg { width: 13px; height: 13px; }
+  .act[aria-pressed="true"] svg path { fill: currentColor; }
+  .act.like[aria-pressed="true"] { color: var(--heart); }
+  .act.mark[aria-pressed="true"] { color: var(--mark); }
+  .act.pop-in svg { animation: beat .45s var(--spring); }
+  @keyframes beat { 30% { transform: scale(1.35); } }
+
+  /* feed switch */
+  .seg { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 1px; border-radius: 999px; background: var(--soft); cursor: default; flex: none; }
+  .seg .thumb {
+    position: absolute; left: 1px; right: 1px; top: 1px; height: 0; border-radius: 999px; background: var(--thumb);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .16); transition: top .3s var(--spring);
+  }
+  .seg button {
+    position: relative; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 999px;
+    background: transparent; color: var(--muted); cursor: pointer; transition: color .2s;
+  }
+  .seg button svg { width: 10px; height: 10px; }
+  .seg button[aria-checked="true"], .seg button:hover { color: var(--fg); }
+
+  /* time */
+  .time { display: grid; justify-items: center; gap: 0; padding: 1px 0; font-size: 8px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; cursor: inherit; }
+  .time span:last-child { color: var(--muted); font-weight: 500; }
+
+  /* progress bar */
+  .seek {
+    position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; height: 16px;
+    display: flex; align-items: flex-end; cursor: pointer; touch-action: none;
+  }
+  .track { position: relative; width: 100%; height: 3px; background: rgba(255, 255, 255, .16); transition: height .18s var(--out); }
+  .seek:hover .track, .seek.dragging .track, .seek:focus-visible .track { height: 6px; }
+  .buffered, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+  .buffered { background: rgba(255, 255, 255, .22); }
+  .fill { background: #f5f7f8; }
+  .knob {
+    position: absolute; top: 50%; left: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); transform: scale(0); transition: transform .18s var(--spring);
+  }
+  .seek:hover .knob, .seek.dragging .knob, .seek:focus-visible .knob { transform: scale(1); }
+  .hovertime {
+    position: absolute; bottom: 14px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
+    background: var(--hero); color: var(--hero-fg); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    opacity: 0; pointer-events: none; transition: opacity .12s; white-space: nowrap;
+  }
+  .seek:hover .hovertime, .seek.dragging .hovertime { opacity: 1; }
+
+  /* tooltips */
+  [data-tip]::after {
+    content: attr(data-tip); position: absolute; right: calc(100% + 12px); top: 50%;
+    transform: translate(4px, -50%); white-space: pre; pointer-events: none;
+    padding: 4px 8px; border-radius: 8px; background: var(--hero); color: var(--hero-fg);
+    font-size: 11.5px; font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
+  }
+  .left [data-tip]::after { right: auto; left: calc(100% + 12px); transform: translate(-4px, -50%); }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translate(0, -50%); transition-delay: .45s; }
+  [aria-expanded="true"]::after, .dragging [data-tip]::after { display: none; }
+
+  /* menus */
+  .pop {
+    position: fixed; z-index: 2147483647; left: 0; top: 0;
+    border-radius: 18px; background: var(--card); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+    animation: pop .22s var(--spring);
+  }
+  @keyframes pop { from { opacity: 0; transform: scale(.95); } }
+  .vol { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 0 12px; width: 32px; border-radius: 999px; }
+  .vtrack { position: relative; width: 16px; height: 96px; cursor: pointer; touch-action: none; border-radius: 999px; }
+  .vtrack::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 4px; border-radius: 999px; background: var(--press); }
+  .vfill { position: absolute; left: 6px; bottom: 0; width: 4px; height: var(--v, 20%); border-radius: 999px; background: var(--fg); }
+  .vknob { position: absolute; left: 2px; bottom: calc(var(--v, 20%) - 6px); width: 12px; height: 12px; border-radius: 50%; background: var(--fg); transition: transform .15s var(--spring); }
+  .vtrack:hover .vknob, .dragging .vknob { transform: scale(1.15); }
+  .vtrack:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  .vol output { font-size: 11px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .panel { width: max-content; min-width: 190px; max-width: 300px; padding: 5px; max-height: calc(100vh - 24px); overflow: auto; }
+  .menurow, .choice, .back {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 10px;
+    border: 0; border-radius: 12px; background: transparent; cursor: pointer; text-align: left; font-size: 13.5px; font-weight: 700; color: var(--fg);
+    white-space: nowrap; transition: background .12s;
+  }
+  .menurow:hover, .choice:hover, .back:hover, .menurow:focus-visible, .choice:focus-visible, .back:focus-visible { background: var(--hover); outline: none; }
+  .menurow svg, .back svg { width: 17px; height: 17px; flex: none; }
+  .menurow .mt { flex: none; }
+  .menurow .mv { flex: 1; min-width: 0; color: var(--muted); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+  .menurow .mv::before { content: "· "; }
+  .menurow .chev { width: 13px; height: 13px; color: var(--muted); margin-left: auto; transition: transform .2s var(--spring); }
+  .menurow:hover .chev { transform: translateX(2px); }
+  .menurow .switch { margin-left: auto; }
+  .back { gap: 6px; min-height: 34px; margin-bottom: 2px; }
+  .choice { justify-content: space-between; gap: 18px; font-weight: 500; min-height: 34px; padding: 0 10px 0 37px; }
+  .choice svg { width: 15px; height: 15px; flex: none; color: var(--fg); visibility: hidden; }
+  .choice[aria-checked="true"] { font-weight: 700; }
+  .choice[aria-checked="true"] svg { visibility: visible; }
+  .note { max-width: 220px; padding: 4px 10px 6px 37px; color: var(--muted); font-size: 11.5px; white-space: normal; }
+  .switch { flex: none; width: 30px; height: 18px; border-radius: 999px; background: var(--press); position: relative; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: transform .25s var(--spring); }
+  [aria-checked="true"] > .switch { background: var(--fg); }
+  .root[data-theme="dark"] [aria-checked="true"] > .switch::after { background: #0f1419; }
+  [aria-checked="true"] > .switch::after { transform: translateX(12px); }
+
+  /* help */
+  .help {
+    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 440px; max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px); overflow: auto;
+    transform: translate(-50%, -50%); padding: 14px 16px 12px; border-radius: 18px;
+    background: var(--card); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    animation: fade .2s var(--out);
+  }
+  @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
+  .help h2 { margin: 0; font-size: 14px; font-weight: 700; }
+  .help h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .help section > h3 ~ h3 { margin-top: 14px; }
+  .help .lead { margin: 3px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .help .cols { display: grid; grid-template-columns: auto 1fr; gap: 16px; }
+  .help dl { display: grid; grid-template-columns: auto auto; gap: 4px 8px; margin: 0; align-items: center; }
+  .help dt { text-align: right; white-space: nowrap; }
+  .help dd { margin: 0; font-size: 12px; }
+  .help ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .help li { display: flex; gap: 8px; align-items: flex-start; font-size: 11.5px; line-height: 1.4; }
+  .help li svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--muted); }
+  .help li b { display: block; font-weight: 700; }
+  .help li span { color: var(--muted); }
+  .help li b + span { display: block; }
+  .help .foot { margin: 10px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
+  @media (max-width: 480px) { .help .cols { grid-template-columns: 1fr; } }
+
+  /* toast */
+  .toast {
+    position: fixed; z-index: 2147483647; left: 0; top: 0; display: flex; align-items: center; gap: 7px;
+    max-width: min(300px, calc(100vw - 32px)); padding: 6px 11px 6px 8px; border-radius: 999px;
+    background: var(--card); color: var(--fg); box-shadow: var(--shadow); font-size: 12px; font-weight: 600; white-space: nowrap;
+    -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
+    animation: chip .28s var(--spring); pointer-events: none;
+  }
+  .toast.out { opacity: 0; transform: scale(.96); transition: opacity .25s, transform .25s; }
+  .toast svg { width: 14px; height: 14px; flex: none; }
+  .toast .warn { color: #ffad1f; }
+  .toast span { overflow: hidden; text-overflow: ellipsis; }
+  @keyframes chip { from { opacity: 0; transform: translateX(6px) scale(.96); } }
+  .left .toast { animation-name: chipl; }
+  @keyframes chipl { from { opacity: 0; transform: translateX(-6px) scale(.96); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::after, svg * { transition: none !important; animation: none !important; }
+  }`;
+
+  const ui = (() => {
+    let host, root, wrap, startBtn, rail, pill, tuckBtn, help, toastEl, panel, volPop;
+    let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
+    let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
+    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow;
+    const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
+    const shown = () => (settings.tucked ? pill : rail);
+
+    function el(tag, attrs = {}, ...children) {
+      const n = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      n.append(...children);
+      return n;
+    }
+    const iconButton = (id, label, tip, icon, extra = {}) =>
+      el('button', { type: 'button', class: 'ib', id, 'aria-label': label, ...(tip ? { 'data-tip': tip } : {}), ...extra }, svg(icon));
+
+    // Rail position: nearest side, distance from it and vertical centre, as
+    // fractions of the window. The hide button sits just below the rail.
+    const MARGIN = 16;
+    const PILL_GAP = 6;
+    // Put the rail at (left, top) and the hide button just below it.
+    function putRail(left, top) {
+      rail.style.left = `${left}px`;
+      rail.style.top = `${top}px`;
+      pill.style.left = `${left + (rail.offsetWidth - pill.offsetWidth) / 2}px`;
+      pill.style.top = `${top + rail.offsetHeight + PILL_GAP}px`;
+    }
+    // Lowest and highest rail top that keeps what shows on screen. While the
+    // controls are hidden only the hide button has to fit.
+    function railTops() {
+      const h = rail.offsetHeight;
+      const below = PILL_GAP + pill.offsetHeight;
+      const hi = Math.max(8, innerHeight - h - below - 8);
+      return settings.tucked ? [8 - h - PILL_GAP, hi] : [8, hi];
+    }
+    function place() {
+      if (!rail || rail.hidden) return;
+      const pos = settings.pos ?? { h: 'right', x: MARGIN / innerWidth, y: 0.5 };
+      const w = rail.offsetWidth; // layout size, ignores transforms
+      const h = rail.offsetHeight;
+      const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - w - 8));
+      putRail(pos.h === 'right' ? innerWidth - x - w : x, clamp(pos.y * innerHeight - h / 2, ...railTops()));
+      wrap.classList.toggle('left', pos.h === 'left');
+      placeMenus();
+    }
+    function anchorOf(r) {
+      const h = r.left + r.width / 2 > innerWidth / 2 ? 'right' : 'left';
+      return {
+        h,
+        x: (h === 'right' ? innerWidth - r.right : r.left) / innerWidth,
+        y: (r.top + r.height / 2) / innerHeight,
+      };
+    }
+    // Drag the rail by any non-button area, or the hide button itself; the
+    // two move together.
+    const interactive = (t) => t instanceof Element && !!t.closest('button, input');
+    function makeDraggable(box) {
+      let start = null;
+      let swallow = false; // the click that ends a drag
+      box.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || (box === rail && interactive(origin(e)))) return;
+        start = { x: e.clientX, y: e.clientY, left: rail.offsetLeft, top: rail.offsetTop, id: e.pointerId, moved: false };
+        e.preventDefault();
+      });
+      // on the window: the pointer leaves a small box before a drag starts
+      addEventListener('pointermove', (e) => {
+        if (!start) return;
+        const dx = e.clientX - start.x;
+        const dy = e.clientY - start.y;
+        if (!start.moved && Math.hypot(dx, dy) < 4) return;
+        if (!start.moved) {
+          start.moved = true;
+          box.setPointerCapture(start.id);
+          box.classList.add('dragging');
+          closeAll(false);
+        }
+        const left = clamp(start.left + dx, 8, innerWidth - rail.offsetWidth - 8);
+        putRail(left, clamp(start.top + dy, ...railTops()));
+        wrap.classList.toggle('left', left + rail.offsetWidth / 2 < innerWidth / 2);
+      });
+      const end = () => {
+        if (!start) return;
+        const moved = start.moved;
+        start = null;
+        box.classList.remove('dragging');
+        if (!moved) return;
+        swallow = true;
+        setTimeout(() => (swallow = false), 0);
+        const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = rail;
+        settings.pos = anchorOf({ left, top, width, height, right: left + width });
+        saveSettings();
+        place();
+      };
+      addEventListener('pointerup', end);
+      addEventListener('pointercancel', end);
+      box.addEventListener('click', (e) => {
+        if (!swallow) return;
+        swallow = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }, true);
+      // double-click on the rail resets the position
+      if (box === rail) box.addEventListener('dblclick', (e) => {
+        if (interactive(origin(e))) return;
+        settings.pos = null;
+        saveSettings();
+        place();
+      });
+    }
+
+    function syncPlay() {
+      if (!playBtn) return;
+      const v = currentVideo();
+      const paused = !v || v.paused;
+      wrap.classList.toggle('paused', paused);
+      if (playBtn.dataset.state === String(paused)) return;
+      playBtn.dataset.state = String(paused);
+      playBtn.replaceChildren(svg(paused ? P.play : P.pause));
+      playBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+      playBtn.dataset.tip = paused ? 'Play   Space' : 'Pause   Space';
+    }
+    function syncVolume() {
+      if (!volBtn) return;
+      const v = settings.volume;
+      volInput.style.setProperty('--v', `${v * 100}%`);
+      volInput.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+      volInput.setAttribute('aria-valuetext', `${Math.round(v * 100)}%`);
+      volOut.value = `${Math.round(v * 100)}`;
+      volBtn.dataset.level = v > 0.5 ? 'high' : v > 0.15 ? 'low' : 'min';
+      volBtn.setAttribute('aria-label', `Volume ${Math.round(v * 100)}%`);
+      volBtn.dataset.tip = `Volume ${Math.round(v * 100)}%`;
+    }
+    function syncFeed() {
+      if (!seg) return;
+      const mode = inViewer() ? urlMode() : settings.feed;
+      for (const b of seg.querySelectorAll('button')) {
+        const yes = b.dataset.mode === mode;
+        b.setAttribute('aria-checked', String(yes));
+        if (yes && b.offsetHeight) {
+          segThumb.style.top = `${b.offsetTop}px`;
+          segThumb.style.height = `${b.offsetHeight}px`;
+        }
+      }
+    }
+    let lastActions = '';
+    function syncActions() {
+      if (!likeBtn || !inViewer()) return;
+      const a = actionState();
+      const key = JSON.stringify(a);
+      if (key === lastActions) return;
+      lastActions = key;
+      likeBtn.setAttribute('aria-pressed', String(a.liked));
+      likeBtn.setAttribute('aria-disabled', String(!a.canLike));
+      likeBtn.setAttribute('aria-label', a.liked ? 'Unlike' : 'Like');
+      markBtn.setAttribute('aria-pressed', String(a.marked));
+      markBtn.setAttribute('aria-disabled', String(!a.canMark));
+      markBtn.setAttribute('aria-label', a.marked ? 'Remove bookmark' : 'Bookmark');
+    }
+    function pulse(kind, on) {
+      lastActions = '';
+      const b = kind === 'like' ? likeBtn : markBtn;
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.remove('pop-in');
+      void b.offsetWidth;
+      if (on) b.classList.add('pop-in');
+    }
+    let lastBox = null;
+    function syncCollapsed() {
+      if (!rail) return;
+      const viewer = inViewer();
+      rail.hidden = !viewer;
+      rail.classList.toggle('folded', settings.collapsed);
+      rail.classList.toggle('tucked', settings.tucked);
+      pill.hidden = !viewer;
+      tuckBtn.replaceChildren(svg(settings.tucked ? P.expand : P.hide));
+      tuckBtn.setAttribute('aria-label', settings.tucked ? 'Show the controls' : 'Hide the controls');
+      tuckBtn.dataset.tip = settings.tucked ? 'Show   E' : 'Hide   E';
+      seekBar.hidden = !viewer || !settings.seekbar;
+      const box = settings.tucked ? 'pill' : settings.collapsed ? 'folded' : 'rail';
+      if (box !== lastBox) { lastBox = box; closeAll(false); }
+      place();
+      requestAnimationFrame(syncFeed);
+    }
+
+    // Settings menu.
+    const qualityLabel = (q, playing) =>
+      q === 'auto' ? `Auto${playing ? ` (${playing}p)` : ''}` : q === 'best' ? `Best${playing ? ` (${playing}p)` : ''}` : `${q}p`;
+    let lastQualityKey = '';
+    function syncQuality() {
+      if (!panel || panel.hidden) return;
+      const { heights, playing, live } = qualityInfo();
+      const key = `${settings.quality}|${heights?.join(',') ?? ''}|${playing}|${view}`;
+      if (key === lastQualityKey) return;
+      lastQualityKey = key;
+      qualityValue.textContent = qualityLabel(settings.quality, playing);
+      if (view !== 'quality') return;
+      const items = [['auto', qualityLabel('auto', settings.quality === 'auto' ? playing : 0)], ['best', heights ? `Best (${heights[0]}p)` : 'Best']];
+      for (const h of heights ?? []) items.push([String(h), `${h}p`]);
+      // keep a saved size listed even if this video lacks it
+      if (/^\d+$/.test(settings.quality) && !heights?.includes(Number(settings.quality))) items.push([settings.quality, `${settings.quality}p`]);
+      fillList(items.map(([value, label]) => choiceRow(label, value === settings.quality, () => pickQuality(value))));
+      let note = live ? '' : 'From the next video.';
+      if (/^\d+$/.test(settings.quality) && heights && !heights.includes(Number(settings.quality))) note = `No ${settings.quality}p here; the next size down plays. ${note}`;
+      setNote(note);
+      placeMenus();
+    }
+    function pickQuality(value) {
+      settings.quality = value;
+      saveSettings();
+      const live = applyQuality(currentVideo());
+      lastQualityKey = '';
+      syncQuality();
+      if (!live) toast(`${value === 'auto' ? 'Auto' : value === 'best' ? 'Best' : value + 'p'} from the next video`, '', 'bars');
+    }
+    function setNote(text) {
+      subNote.textContent = text.trim();
+      subNote.hidden = !subNote.textContent;
+    }
+    function syncPanel() {
+      if (!panel) return;
+      speedValue.textContent = settings.speed === 1 ? 'Normal' : `${settings.speed}×`;
+      skipRow.setAttribute('aria-checked', String(settings.skipRepeats));
+      barRow.setAttribute('aria-checked', String(settings.seekbar));
+      if (view === 'speed') {
+        fillList(SPEEDS.map((v) => choiceRow(v === 1 ? 'Normal' : `${v}×`, v === settings.speed, () => setSpeed(v))));
+        setNote('');
+      }
+      lastQualityKey = '';
+      syncQuality();
+    }
+    // Replace rows, keeping focus on the checked one.
+    function fillList(rows) {
+      const hadFocus = subList.contains(root.activeElement);
+      subList.replaceChildren(...rows);
+      if (hadFocus) subList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+    }
+    function choiceRow(label, checked, onPick) {
+      const b = el('button', { type: 'button', class: 'choice', role: 'menuitemradio', 'aria-checked': String(checked) }, el('span', {}, label), svg(P.check));
+      b.onclick = onPick;
+      return b;
+    }
+    // 'main', 'speed' or 'quality'
+    let view = 'main';
+    function showView(next) {
+      view = next;
+      mainView.hidden = next !== 'main';
+      subView.hidden = next === 'main';
+      subTitle.textContent = next === 'speed' ? 'Playback speed' : 'Video quality';
+      syncPanel();
+      (panel.querySelector(next === 'main' ? '.menurow' : '.choice[aria-checked="true"]') ?? panel.querySelector('button'))?.focus({ preventScroll: true });
+      placeMenus();
+    }
+    function syncProgress() {
+      if (!seekBar || seekBar.hidden) return;
+      const v = currentVideo();
+      const d = v?.duration;
+      const ok = v && isFinite(d) && d > 0;
+      const t = ok ? v.currentTime : 0;
+      const p = ok ? t / d : 0;
+      fillEl.style.width = `${p * 100}%`;
+      knobEl.style.left = `${p * 100}%`;
+      let buf = 0;
+      if (ok) for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= t) buf = Math.max(buf, v.buffered.end(i));
+      bufEl.style.width = `${ok ? (buf / d) * 100 : 0}%`;
+      const cur = ok ? fmt(t) : '0:00';
+      const dur = ok ? fmt(d) : '0:00';
+      if (curEl.textContent !== cur) curEl.textContent = cur;
+      if (durEl.textContent !== dur) durEl.textContent = dur;
+      seekBar.setAttribute('aria-valuenow', String(Math.round(t)));
+      seekBar.setAttribute('aria-valuemax', String(ok ? Math.round(d) : 0));
+      seekBar.setAttribute('aria-valuetext', ok ? `${cur} of ${dur}` : 'No video');
+    }
+
+    // Menus open beside the controls, level with their button.
+    function placeMenus() {
+      for (const [pop, button] of menus()) {
+        if (!pop || pop.hidden || !button) continue;
+        const rr = shown().getBoundingClientRect();
+        const b = button.getBoundingClientRect();
+        const right = rr.left + rr.width / 2 > innerWidth / 2;
+        const left = right ? rr.left - pop.offsetWidth - 10 : rr.right + 10;
+        pop.style.left = `${clamp(left, 8, innerWidth - pop.offsetWidth - 8)}px`;
+        pop.style.top = `${clamp(b.top + b.height / 2 - pop.offsetHeight / 2, 8, innerHeight - pop.offsetHeight - 8)}px`;
+      }
+    }
+    function openMenu(pop, button) {
+      closeAll(false);
+      pop.hidden = false;
+      if (pop === panel) { view = 'main'; mainView.hidden = false; subView.hidden = true; syncPanel(); }
+      button?.setAttribute('aria-expanded', 'true');
+      placeMenus();
+      (pop.querySelector('.menurow, [role="slider"]') ?? pop)?.focus({ preventScroll: true });
+    }
+    function closeAll(refocus) {
+      for (const [pop, button] of menus()) {
+        if (!pop || pop.hidden) continue;
+        pop.hidden = true;
+        button?.setAttribute('aria-expanded', 'false');
+        if (refocus) button?.focus({ preventScroll: true });
+      }
+    }
+    function toggle(name) {
+      if (name !== 'help' && settings.tucked) toggleTucked(false);
+      if (name === 'panel' && settings.collapsed) toggleCollapsed(false);
+      const [pop, button] = { panel: [panel, cogBtn], vol: [volPop, volBtn], help: [help, null] }[name];
+      if (pop.hidden) openMenu(pop, button);
+      else closeAll(true);
+    }
+
+    function build() {
+      host = el('div', { id: 'x-scroll-mode' });
+      root = host.attachShadow({ mode: 'open' });
+      const style = el('style');
+      style.textContent = CSS;
+      wrap = el('div', { class: 'root', 'data-theme': 'dark' });
+      root.append(style, wrap);
+
+      startBtn = el('button', { type: 'button', class: 'start', id: 'start', 'aria-label': 'Open scroll mode (V)', title: 'Shift-click: this creator’s videos' },
+        svg(P.reel), el('span', { class: 'label' }, 'Scroll mode', el('kbd', {}, 'V')));
+      startBtn.onclick = (e) => open(e.shiftKey ? 'creator' : settings.feed, startFor?.isConnected ? startFor.querySelector('video') ?? startFor : undefined);
+      // start button follows the hovered player
+      addEventListener('pointerover', (e) => {
+        if (inViewer() || startBtn.hidden) return;
+        const t = e.target instanceof Element ? e.target : null;
+        if (t === host) return keepStart();
+        const player = t?.closest(X.playerBox);
+        if (player) showStartOn(player);
+        else if (startFor) hideStartSoon();
+      }, { passive: true, capture: true });
+      addEventListener('scroll', () => { if (startFor) placeStart(); }, { passive: true, capture: true });
+
+      // rail
+      rail = el('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Scroll mode controls', 'aria-orientation': 'vertical', hidden: '' });
+      const grip = el('span', { class: 'grip', title: 'Drag to move · double-click to reset', 'aria-hidden': 'true' });
+
+      seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Feed' });
+      segThumb = el('span', { class: 'thumb', 'aria-hidden': 'true' });
+      seg.append(segThumb);
+      for (const [mode, label, tip, icon] of [['related', 'Related videos', 'Related videos   C', P.related], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
+        const b = el('button', { type: 'button', role: 'radio', 'data-mode': mode, 'data-tip': tip, 'aria-label': label, 'aria-checked': 'false' }, svg(icon));
+        b.onclick = () => switchFeed(mode);
+        seg.append(b);
+      }
+
+      likeBtn = iconButton('like', 'Like', null, P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
+      likeBtn.onclick = () => toggleAction('like');
+      markBtn = iconButton('mark', 'Bookmark', null, P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
+      markBtn.onclick = () => toggleAction('bookmark');
+
+      const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
+      prev.onclick = () => step(-1);
+      playBtn = iconButton('play', 'Pause', 'Pause   Space', P.pause, { class: 'ib hero' });
+      playBtn.onclick = togglePlay;
+      const next = iconButton('next', 'Next video', 'Next   ↓', P.down);
+      next.onclick = () => step(1);
+
+      curEl = el('span', {}, '0:00');
+      durEl = el('span', {}, '0:00');
+      const time = el('div', { class: 'time', 'aria-hidden': 'true', title: 'Seek with the line at the bottom, or ← →' }, curEl, durEl);
+
+      volBtn = iconButton('vol', 'Volume', 'Volume', P.speaker, { 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'volpop' });
+      volBtn.onclick = () => toggle('vol');
+      cogBtn = iconButton('cog', 'Settings', 'Settings', P.cog, { 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'panel' });
+      cogBtn.onclick = () => toggle('panel');
+      const fold = iconButton('fold', 'Fold the controls', 'Fold', P.minimize, { class: 'ib small' });
+      fold.onclick = () => toggleCollapsed(true);
+      const unfold = iconButton('unfold', 'Show all the controls', 'Unfold', P.expand, { class: 'ib small' });
+      unfold.onclick = () => toggleCollapsed(false);
+
+      const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
+      rail.append(grip, seg, sep(), likeBtn, markBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      makeDraggable(rail);
+
+      // hide button (E), just below the rail; the controls hide into it
+      pill = el('div', { class: 'pill', hidden: '' });
+      tuckBtn = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
+      tuckBtn.onclick = () => toggleTucked();
+      pill.append(tuckBtn);
+      makeDraggable(pill);
+
+      const volWheel = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setVolume(settings.volume + (e.deltaY < 0 ? 0.01 : -0.01));
+      };
+      volBtn.addEventListener('wheel', volWheel, { passive: false });
+
+      // volume
+      volPop = el('div', { class: 'pop vol', id: 'volpop', hidden: '' });
+      volInput = el('div', { class: 'vtrack', role: 'slider', tabindex: '0', 'aria-label': 'Volume', 'aria-orientation': 'vertical', 'aria-valuemin': '0', 'aria-valuemax': '100' },
+        el('div', { class: 'vfill' }), el('div', { class: 'vknob' }));
+      const volAt = (y) => {
+        const r = volInput.getBoundingClientRect();
+        setVolume((r.bottom - y) / r.height);
+      };
+      let volDrag = false;
+      volInput.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        volDrag = true;
+        volPop.classList.add('dragging');
+        volInput.setPointerCapture(e.pointerId);
+        volInput.focus({ preventScroll: true });
+        volAt(e.clientY);
+      });
+      volInput.addEventListener('pointermove', (e) => { if (volDrag) volAt(e.clientY); });
+      const volEnd = () => { volDrag = false; volPop.classList.remove('dragging'); };
+      volInput.addEventListener('pointerup', volEnd);
+      volInput.addEventListener('pointercancel', volEnd);
+      volInput.addEventListener('keydown', (e) => {
+        const d = { ArrowUp: 0.01, ArrowRight: 0.01, ArrowDown: -0.01, ArrowLeft: -0.01, PageUp: 0.1, PageDown: -0.1 }[e.key];
+        if (d === undefined && e.key !== 'Home' && e.key !== 'End') return;
+        e.preventDefault();
+        e.stopPropagation();
+        setVolume(e.key === 'Home' ? 0 : e.key === 'End' ? 1 : settings.volume + d);
+      });
+      volOut = el('output', { 'aria-hidden': 'true' });
+      volPop.append(volOut, volInput);
+      volPop.addEventListener('wheel', volWheel, { passive: false });
+
+      // settings menu
+      panel = el('div', { class: 'pop panel', id: 'panel', role: 'menu', 'aria-label': 'Settings', hidden: '', tabindex: '-1' });
+      const menuRow = (icon, title, valueEl, onClick) => {
+        const b = el('button', { type: 'button', class: 'menurow', role: 'menuitem', 'aria-haspopup': 'true' }, svg(icon), el('span', { class: 'mt' }, title), valueEl, svg(P.chev, 'chev'));
+        b.onclick = onClick;
+        return b;
+      };
+      speedValue = el('span', { class: 'mv' });
+      qualityValue = el('span', { class: 'mv' });
+      skipRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'Skip a video already shown in this feed, or the same video posted again' },
+        svg(P.repeat), el('span', { class: 'mt' }, 'Skip repeats'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      skipRow.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); };
+      barRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'The thin progress line along the bottom. Off for a clean screen.' },
+        svg(P.line), el('span', { class: 'mt' }, 'Progress bar'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      barRow.onclick = () => { settings.seekbar = !settings.seekbar; saveSettings(); syncPanel(); syncCollapsed(); syncProgress(); };
+      const keysRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.keys), el('span', { class: 'mt' }, 'Help & shortcuts'), el('span', { class: 'mv' }, 'H'));
+      keysRow.onclick = () => toggle('help');
+      mainView = el('div', {},
+        menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
+        menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
+        skipRow, barRow, keysRow);
+      subTitle = el('span');
+      const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
+      back.onclick = () => showView('main');
+      subList = el('div', { role: 'group' });
+      subNote = el('div', { class: 'note', hidden: '' });
+      subView = el('div', { hidden: '' }, back, subList, subNote);
+      panel.append(mainView, subView);
+      // ↑ ↓ move, → opens, ← goes back
+      panel.addEventListener('keydown', (e) => {
+        const items = [...panel.querySelectorAll(view === 'main' ? '.menurow' : '.back, .choice')];
+        const i = items.indexOf(origin(e));
+        if (e.key === 'ArrowLeft' && view !== 'main') { e.preventDefault(); e.stopPropagation(); return showView('main'); }
+        if (e.key === 'ArrowRight' && view === 'main' && i >= 0 && i < 2) { e.preventDefault(); e.stopPropagation(); return items[i].click(); }
+        const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (i < 0 || !d) return;
+        e.preventDefault();
+        e.stopPropagation();
+        items[(i + d + items.length) % items.length].focus();
+      });
+
+      // progress bar
+      seekBar = el('div', { class: 'seek', role: 'slider', tabindex: '0', 'aria-label': 'Video position', 'aria-valuemin': '0', hidden: '' });
+      bufEl = el('div', { class: 'buffered' });
+      fillEl = el('div', { class: 'fill' });
+      knobEl = el('div', { class: 'knob' });
+      hoverTime = el('div', { class: 'hovertime' });
+      seekBar.append(el('div', { class: 'track' }, bufEl, fillEl, knobEl), hoverTime);
+      const ratioAt = (x) => clamp(x / innerWidth, 0, 1);
+      let seeking = false;
+      seekBar.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        seeking = true;
+        seekBar.classList.add('dragging');
+        seekBar.setPointerCapture(e.pointerId);
+        const v = currentVideo();
+        if (v && isFinite(v.duration)) seekTo(ratioAt(e.clientX) * v.duration);
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      seekBar.addEventListener('pointermove', (e) => {
+        const v = currentVideo();
+        const d = v && isFinite(v.duration) ? v.duration : 0;
+        hoverTime.textContent = fmt(ratioAt(e.clientX) * d);
+        hoverTime.style.left = `${clamp(e.clientX, 24, innerWidth - 24)}px`;
+        if (seeking && d) seekTo(ratioAt(e.clientX) * d);
+      });
+      const endSeek = () => { seeking = false; seekBar.classList.remove('dragging'); };
+      seekBar.addEventListener('pointerup', endSeek);
+      seekBar.addEventListener('pointercancel', endSeek);
+
+      // help
+      help = el('div', { class: 'help', role: 'dialog', 'aria-label': 'Scroll mode help', hidden: '', tabindex: '-1' });
+      const dl = el('dl');
+      for (const [keys, what] of KEYS) dl.append(el('dt', {}, ...keys.split('  ').map((k) => el('kbd', {}, k))), el('dd', {}, what));
+      const feedRow = (icon, name, what) => el('li', {}, svg(icon), el('div', {}, el('b', {}, name), el('span', {}, what)));
+      const note = (icon, text) => el('li', {}, svg(icon), el('div', {}, el('span', {}, text)));
+      help.append(
+        el('h2', {}, 'Scroll mode'),
+        el('p', { class: 'lead' }, 'X’s videos one after another, full screen. Scroll, drag or press ↑ ↓ to move one video.'),
+        el('div', { class: 'cols' },
+          el('section', {}, el('h3', {}, 'Keys'), dl),
+          el('section', {},
+            el('h3', {}, 'Feeds'),
+            el('ul', {},
+              feedRow(P.related, 'Related', 'Videos X picks from the one you started on.'),
+              feedRow(P.creator, 'Creator', 'More from this video’s author, then on to Related.')),
+            el('h3', {}, 'Good to know'),
+            el('ul', {},
+              note(P.repeat, 'Skip repeats passes over videos X already showed you in this feed.'),
+              note(P.heart, 'Like and Bookmark press X’s own buttons, so X saves them as usual.'),
+              note(P.minimize, 'Fold keeps like, bookmark, previous, play, time, next and volume. The small button below (or E) hides them into itself.'),
+              note(P.cc, 'Captions start off. X’s CC button turns them back on.')))),
+        el('p', { class: 'foot' }, 'Press H or click outside to close.'));
+
+      toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
+
+      wrap.append(startBtn, seekBar, rail, pill, volPop, panel, help, toastEl);
+      syncTheme();
+      syncVolume();
+      syncPanel();
+
+      // click outside closes menus
+      addEventListener('pointerdown', (e) => {
+        if (!e.composedPath().includes(host)) closeAll(false);
+      }, true);
+      addEventListener('resize', place);
+
+      const loop = () => {
+        if (inViewer() && !document.hidden) syncProgress();
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+      return host;
+    }
+
+    function syncTheme() {
+      const theme = xTheme();
+      if (wrap && wrap.dataset.theme !== theme) wrap.dataset.theme = theme;
+    }
+
+    const TOAST_ICON = {
+      repeat: P.repeat, bars: P.bars,
+      related: P.related, creator: P.creator, line: P.line,
+      warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
+    };
+    // Start button placement.
+    let startFor = null;
+    let startHide = 0;
+    function placeStart() {
+      if (!startFor?.isConnected) return hideStart();
+      const r = startFor.getBoundingClientRect();
+      if (r.bottom < 40 || r.top > innerHeight - 40 || !r.width) return hideStart();
+      // anchored right so the label expands left
+      startBtn.style.right = `${clamp(innerWidth - r.right + 10, 8, innerWidth - 48)}px`;
+      startBtn.style.top = `${clamp(r.top + 10, 8, innerHeight - 40)}px`;
+    }
+    function showStartOn(player) {
+      clearTimeout(startHide);
+      startFor = player;
+      startBtn.classList.add('on');
+      placeStart();
+    }
+    function keepStart() { clearTimeout(startHide); }
+    function hideStart() {
+      clearTimeout(startHide);
+      startFor = null;
+      startBtn.classList.remove('on');
+    }
+    function hideStartSoon() {
+      clearTimeout(startHide);
+      startHide = setTimeout(hideStart, 400);
+    }
+
+    let toastTimer;
+    function showToast(text, icon) {
+      if (!toastEl) return;
+      const parts = [el('span', {}, text)];
+      if (TOAST_ICON[icon]) parts.unshift(svg(TOAST_ICON[icon], icon));
+      toastEl.replaceChildren(...parts);
+      toastEl.classList.remove('out');
+      toastEl.hidden = false;
+      // beside the controls in the feed, above the start button outside it
+      const anchor = inViewer() ? shown() : startBtn?.classList.contains('on') ? startBtn : null;
+      const a = anchor && !anchor.hidden ? anchor.getBoundingClientRect() : null;
+      const w = toastEl.offsetWidth;
+      const h = toastEl.offsetHeight;
+      let left = innerWidth / 2 - w / 2;
+      let top = 18;
+      if (a && inViewer()) {
+        const right = a.left + a.width / 2 > innerWidth / 2;
+        left = right ? a.left - w - 10 : a.right + 10;
+        top = a.top + a.height / 2 - h / 2;
+      } else if (a) {
+        left = a.right - w;
+        top = a.top - h - 10;
+      }
+      toastEl.style.left = `${clamp(left, 8, innerWidth - w - 8)}px`;
+      toastEl.style.top = `${clamp(top, 8, innerHeight - h - 8)}px`;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.add('out');
+        toastTimer = setTimeout(() => (toastEl.hidden = true), 260);
+      }, 2200);
+    }
+
+    return {
+      build,
+      showToast,
+      syncPlay,
+      syncVolume,
+      syncPanel,
+      syncQuality,
+      syncCollapsed,
+      syncProgress,
+      syncFeed,
+      syncActions,
+      syncTheme,
+      pulse,
+      toggle,
+      closeAll,
+      anyOpen: () => !!panel && menus().some(([pop]) => !pop.hidden),
+      owns: (n) => !!root && root.contains(n),
+      nudgeStart() {
+        startBtn?.classList.remove('nudge');
+        void startBtn?.offsetWidth;
+        startBtn?.classList.add('nudge');
+      },
+      setMode(viewer) {
+        if (!host) return;
+        const was = !startBtn.hidden;
+        startBtn.hidden = viewer;
+        if (was === viewer) {
+          if (!viewer) closeAll(false);
+          else hideStart();
+          lastActions = '';
+          syncCollapsed();
+        }
+      },
+      // fade when idle, unless paused or a menu is open
+      setIdle(idle) {
+        const on = idle && !ui.anyOpen() && !wrap?.classList.contains('paused');
+        rail?.classList.toggle('idle', on);
+        pill?.classList.toggle('idle', on);
+      },
+    };
+  })();
+
+  // Show a toast; `detail` also goes to the console. `icon` is a TOAST_ICON key.
+  function toast(text, detail, icon) {
+    if (detail) warn(text, '-', detail);
+    ui.showToast(text, icon ?? (detail ? 'warn' : ''));
+  }
+
+  // Controls fade after 2.2 s without input.
+  let idleTimer;
+  function wake() {
+    ui.setIdle(false);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => ui.setIdle(true), 2200);
+  }
+  addEventListener('pointermove', () => inViewer() && wake(), { passive: true });
+
+  // Main loop: show / hide the UI and restore X on exit.
+  let wasInViewer = inViewer();
+  let restoreTimer;
+  let ticks = 0;
+  function tick() {
+    if (hopping()) return;
+    const now = inViewer();
+    ui.setMode(now);
+    if (ticks++ % 8 === 0) ui.syncTheme();
+    if (now) {
+      if (repeats.check()) applyQuality(currentVideo());
+      checkCreatorEnd();
+      ui.syncQuality();
+      ui.syncPlay();
+      ui.syncActions();
+      ui.syncFeed();
+      captionsOff();
+    }
+    if (now && !wasInViewer) wake();
+    if (wasInViewer && !now) {
+      // Left the feed: refresh the width now and while X re-lays out the page.
+      refreshDimensions();
+      for (const ms of [120, 400, 900]) setTimeout(() => { if (!inViewer() && !hopping()) refreshDimensions(); }, ms);
+      // Restore screen.width, switches and removed posts.
+      clearTimeout(restoreTimer);
+      restoreTimer = setTimeout(() => {
+        if (inViewer() || hopping()) return;
+        width.off();
+        const state = getState();
+        try { flags.restore(state?.featureSwitch); } catch (e) { warn('Could not put the feed switch back:', e.message); }
+        const tweets = state?.entities?.tweets?.entities;
+        for (const f of forgotten) if (tweets && !tweets[f.id]) tweets[f.id] = f.entity;
+        forgotten = [];
+        refreshDimensions();
+      }, 1000);
+    }
+    wasInViewer = now;
+  }
+
+  function mount() {
+    document.body.append(ui.build());
+    tick();
+    setInterval(tick, 250);
+  }
+  if (document.body) mount();
+  else addEventListener('DOMContentLoaded', mount, { once: true });
+})();
