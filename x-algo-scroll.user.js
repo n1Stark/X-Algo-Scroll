@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      1.1
+// @version      1.2
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -869,6 +869,11 @@
     return null;
   }
   const xUiSwitch = () => xViewerContext()?.setTweetContentHidden ?? null;
+  // X shows its own overlay on every new video; keep it hidden until a click.
+  function keepXUiHidden() {
+    if (pressing) return;
+    xUiSwitch()?.(true);
+  }
   // Turn captions off once per feed through the same context.
   let captionsDoneFor = null;
   function captionsOff() {
@@ -1164,8 +1169,7 @@
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
   .dragging { transition: none !important; cursor: grabbing; }
   .rail.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; transform: scale(.96); }
-  .rail.folded.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .45; transform: none; }
-  .pill.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .3; }
+  .pill.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; }
   .sep { width: 10px; height: 1px; margin: 2px 0; background: var(--line); flex: none; }
   .grip { width: 12px; height: 6px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 50% / 5.33px 4px repeat-x; opacity: .7; }
 
@@ -1700,7 +1704,12 @@
 
       curEl = el('span', {}, '0:00');
       durEl = el('span', {}, '0:00');
-      const time = el('div', { class: 'time', 'aria-hidden': 'true', title: 'Seek with the line at the bottom, or ← →' }, curEl, durEl);
+      const time = el('div', { class: 'time', 'aria-hidden': 'true', title: 'Scroll here: up +1 s, down −1 s' }, curEl, durEl);
+      time.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        seekBy(e.deltaY < 0 ? 1 : -1);
+      }, { passive: false });
 
       volBtn = iconButton('vol', 'Volume', 'Volume', P.speaker, { 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'volpop' });
       volBtn.onclick = () => toggle('vol');
@@ -2015,7 +2024,10 @@
     ui.setMode(now);
     if (ticks++ % 8 === 0) ui.syncTheme();
     if (now) {
-      if (repeats.check()) applyQuality(currentVideo());
+      if (repeats.check()) {
+        applyQuality(currentVideo());
+        keepXUiHidden();
+      }
       checkCreatorEnd();
       ui.syncQuality();
       ui.syncPlay();
