@@ -1,4 +1,4 @@
-# X-Algo-Scroll
+# X-Algo-Scroll (WIP)
 
 A small Firefox extension that brings X's (Twitter's) TikTok / Reels-style vertical video feed to the desktop site.
 
