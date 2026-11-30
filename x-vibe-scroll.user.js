@@ -1,13 +1,13 @@
 // ==UserScript==
-// @name         X-Algo-Scroll
-// @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      1.0
-// @description  Watch X videos full screen, one after another, on desktop.
+// @name         X Vibe Scroll (Browser)
+// @namespace    https://github.com/n1Stark/x-vibe-scroll
+// @version      1.0.1
+// @description  Unlocks X's algorithmic vertical video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
-// @homepageURL  https://github.com/n1Stark/x-algo-scroll
-// @updateURL    https://raw.githubusercontent.com/n1Stark/x-algo-scroll/main/x-algo-scroll.user.js
-// @downloadURL  https://raw.githubusercontent.com/n1Stark/x-algo-scroll/main/x-algo-scroll.user.js
+// @homepageURL  https://github.com/n1Stark/x-vibe-scroll
+// @updateURL    https://raw.githubusercontent.com/n1Stark/x-vibe-scroll/main/x-vibe-scroll.user.js
+// @downloadURL  https://raw.githubusercontent.com/n1Stark/x-vibe-scroll/main/x-vibe-scroll.user.js
 // @match        https://x.com/*
 // @grant        none
 // @run-at       document-start
@@ -15,7 +15,7 @@
 // @inject-into  page
 // ==/UserScript==
 
-// X-Algo-Scroll content script.
+// X Vibe Scroll content script.
 // Runs in the page's JS world (MAIN) to reach X's internal state, and at
 // document_start to set feature switches before X boots.
 (() => {
@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0'; // keep in step with @version
+  const VERSION = '1.0.1'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -2340,7 +2340,7 @@
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
       const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
       help.append(
-        el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X-Algo-Scroll ${VERSION}`)),
+        el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
           el('div', {}, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
           el('div', {},
