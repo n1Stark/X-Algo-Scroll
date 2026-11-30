@@ -50,34 +50,22 @@
   let hopUntil = 0;
   const hopping = () => Date.now() < hopUntil;
 
-  // Settings, stored in x.com localStorage. `v` is the schema version.
+  // Settings, stored in x.com localStorage.
   const SETTINGS_KEY = 'x-scroll-mode:settings';
-  const SETTINGS_VERSION = 4;
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const FEEDS = ['related', 'creator'];
-  const DEFAULTS = { v: SETTINGS_VERSION, quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null };
-  const settings = { ...DEFAULTS };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-    if (saved.v >= 2) {
-      if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
-      if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
-      if (saved.skipRepeats === false) settings.skipRepeats = false;
-      if (saved.seekbar === false) settings.seekbar = false;
-    }
-    if (saved.v >= 3) {
-      if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-      if (saved.repeats === 'off' || saved.skipRepeats === false) settings.skipRepeats = false;
-      if (typeof saved.collapsed === 'boolean') settings.collapsed = saved.collapsed;
-      if (typeof saved.tucked === 'boolean') settings.tucked = saved.tucked;
-    }
-    if (saved.v >= 4) {
-      const p = saved.pos;
-      if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
-        settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
-      }
-    }
+    if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
+    if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
+    if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    const p = saved.pos;
+    if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
+    }
   } catch { /* storage unavailable */ }
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
@@ -470,7 +458,17 @@
     forget(state, post.id);
     repeats.newFeed();
     navigate(viewerUrl(post.user, post.id, mode));
+    openedHere = true;
     verify(post);
+  }
+
+  // Leave the feed: back to where it was opened, or to the current post after
+  // a reload inside the feed.
+  let openedHere = false;
+  function close() {
+    if (openedHere) return history.back();
+    const post = currentPost();
+    if (post) navigate(`/${post.user}/status/${post.id}`);
   }
 
   // Current post and author: from X's state, a link in the slide, or the URL.
@@ -863,11 +861,6 @@
     captionsDoneFor = set;
     set(false);
   }
-  // X renders the feed caption as one link to the post; underline only the
-  // link under the mouse, not the whole caption.
-  const caption = document.createElement('style');
-  caption.textContent = '[data-testid^="immersive-tweet-text-"]:hover { text-decoration-line: none !important; }';
-  document.documentElement.append(caption);
   // Keeps X's UI invisible while it is shown for a press.
   const STEALTH = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; transition: none !important; }';
   let stealthEl = null;
@@ -926,7 +919,6 @@
       const was = await pressX(like ? X.like : X.bookmark, like ? X.liked : X.bookmarked);
       if (was === null) return toast(like ? 'Couldn’t reach X’s like button' : 'Couldn’t reach X’s bookmark button', 'no X action button for the video on screen', 'warn');
       ui.pulse(kind, !was);
-      toast(like ? (was ? 'Like removed' : 'Liked') : (was ? 'Bookmark removed' : 'Bookmarked'), '', like ? (was ? 'heart' : 'heartOn') : (was ? 'mark' : 'markOn'));
       setTimeout(ui.syncActions, 350);
     } finally {
       pressing = false;
@@ -967,9 +959,9 @@
     ['B', 'Bookmark'],
     ['C', 'Switch Related ⇄ Creator'],
     ['P', 'Progress bar on or off'],
-    ['E', 'Hide the controls into a pill'],
+    ['E', 'Hide or show the controls'],
     ['H', 'This help'],
-    ['V', 'Open scroll mode (on a post)'],
+    ['V', 'Open or close scroll mode'],
   ];
   addEventListener(
     'keydown',
@@ -998,9 +990,10 @@
         p: toggleSeekbar,
         e: () => toggleTucked(),
         h: () => ui.toggle('help'),
+        v: close,
       };
       if (e.shiftKey) return;
-      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbcpeh'.includes(k) ? null : actions[k];
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbcpehv'.includes(k) ? null : actions[k];
       if (act) stop(e, act);
     },
     true
@@ -1138,8 +1131,8 @@
   .start.nudge { animation: nudge .5s var(--spring); }
   @keyframes nudge { 30% { transform: translateX(-4px); } 60% { transform: translateX(3px); } }
 
-  /* rail, folded bar, pill */
-  .rail, .mini, .pill {
+  /* rail (also the folded bar), and the hide button just below it */
+  .rail, .pill {
     position: fixed; z-index: 2147483647; left: 0; top: 0;
     display: flex; flex-direction: column; align-items: center;
     background: var(--card); box-shadow: var(--shadow); color: var(--fg); border-radius: 999px;
@@ -1147,22 +1140,21 @@
     transition: opacity .35s var(--out), transform .35s var(--out);
     touch-action: none; cursor: grab; user-select: none; animation: rise .3s var(--out);
   }
-  .rail { width: 40px; padding: 5px 0; gap: 1px; }
-  .mini { width: 34px; padding: 4px 0; gap: 1px; }
-  .pill { width: 22px; padding: 6px 0; }
-  .pill .ib.small { width: 20px; height: 20px; }
-  .pill .ib.small svg { width: 11px; height: 11px; }
+  .rail, .pill { width: 22px; padding: 1px 0; }
+  .rail { gap: 1px; }
+  .rail.folded :is(.grip, .seg, .seg + .sep, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
+  .rail.tucked { visibility: hidden; }
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
   .dragging { transition: none !important; cursor: grabbing; }
   .rail.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: 0; transform: scale(.96); }
-  .mini.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .45; }
+  .rail.folded.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .45; transform: none; }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) { opacity: .3; }
-  .sep { width: 14px; height: 1px; margin: 3px 0; background: var(--line); flex: none; }
-  .grip { width: 16px; height: 6px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 50% / 5.33px 4px repeat-x; opacity: .7; }
+  .sep { width: 10px; height: 1px; margin: 2px 0; background: var(--line); flex: none; }
+  .grip { width: 12px; height: 6px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 50% / 5.33px 4px repeat-x; opacity: .7; }
 
   /* icon buttons */
   .ib {
-    position: relative; display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0;
+    position: relative; display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0;
     border: 0; border-radius: 50%; background: transparent; cursor: pointer; color: var(--fg);
     transition: background .15s, transform .25s var(--spring), color .15s, opacity .15s;
   }
@@ -1170,25 +1162,23 @@
   .ib:active { transform: scale(.88); background: var(--press); transition-duration: .08s; }
   .ib[aria-expanded="true"] { background: var(--press); }
   .ib[aria-disabled="true"] { opacity: .35; }
-  .ib.small { width: 26px; height: 26px; color: var(--muted); }
-  .ib.small:hover { color: var(--fg); }
-  .ib.small svg { width: 13px; height: 13px; }
-  .ib.hero { width: 32px; height: 32px; background: var(--hero); color: var(--hero-fg); margin: 2px 0; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
-  .ib.hero svg { width: 14px; height: 14px; }
+  .ib svg { width: 12px; height: 12px; }
+  .ib.small, .folded :is(#prev, #next, #vol) { color: var(--muted); }
+  .ib.small:hover, .folded :is(#prev, #next, #vol):hover { color: var(--fg); }
+  .ib.small svg, .folded :is(#prev, #next, #vol) svg { width: 11px; height: 11px; }
+  .ib.hero { background: var(--hero); color: var(--hero-fg); margin: 1px 0; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+  .ib.hero svg { width: 10px; height: 10px; }
   .ib.hero:hover { background: var(--hero); transform: scale(1.06); }
-  .mini .ib.hero { width: 30px; height: 30px; margin: 0; }
   .ib svg { transition: transform .3s var(--spring); }
   #prev:hover svg { transform: translateY(-2px); }
   #next:hover svg { transform: translateY(2px); }
   #cog[aria-expanded="true"] svg, #cog:hover svg { transform: rotate(60deg); }
   #fold:hover svg { transform: scale(.85); }
-  #unfold:hover svg, #untuck:hover svg { transform: scale(1.12); }
-  #mprev:hover svg { transform: translateY(-2px); }
-  #mnext:hover svg { transform: translateY(2px); }
+  #unfold:hover svg, #tuck:hover svg { transform: scale(1.12); }
   .ib[data-level="low"] .w2, .ib[data-level="min"] .w2, .ib[data-level="min"] .w1 { opacity: .2; }
   .ib .w1, .ib .w2 { transition: opacity .2s; }
   /* like / bookmark */
-  .act svg { width: 17px; height: 17px; }
+  .act svg { width: 13px; height: 13px; }
   .act[aria-pressed="true"] svg path { fill: currentColor; }
   .act.like[aria-pressed="true"] { color: var(--heart); }
   .act.mark[aria-pressed="true"] { color: var(--mark); }
@@ -1196,20 +1186,20 @@
   @keyframes beat { 30% { transform: scale(1.35); } }
 
   /* feed switch */
-  .seg { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 2px; border-radius: 999px; background: var(--soft); cursor: default; flex: none; }
+  .seg { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 1px; border-radius: 999px; background: var(--soft); cursor: default; flex: none; }
   .seg .thumb {
-    position: absolute; left: 2px; right: 2px; top: 2px; height: 0; border-radius: 999px; background: var(--thumb);
+    position: absolute; left: 1px; right: 1px; top: 1px; height: 0; border-radius: 999px; background: var(--thumb);
     box-shadow: 0 1px 4px rgba(0, 0, 0, .16); transition: top .3s var(--spring);
   }
   .seg button {
-    position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 999px;
+    position: relative; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 999px;
     background: transparent; color: var(--muted); cursor: pointer; transition: color .2s;
   }
-  .seg button svg { width: 14px; height: 14px; }
+  .seg button svg { width: 10px; height: 10px; }
   .seg button[aria-checked="true"], .seg button:hover { color: var(--fg); }
 
   /* time */
-  .time { display: grid; justify-items: center; gap: 0; padding: 2px 0; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: inherit; }
+  .time { display: grid; justify-items: center; gap: 0; padding: 1px 0; font-size: 8px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; cursor: inherit; }
   .time span:last-child { color: var(--muted); font-weight: 500; }
 
   /* progress bar */
@@ -1289,30 +1279,30 @@
 
   /* help */
   .help {
-    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 560px; max-width: calc(100vw - 32px);
+    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 440px; max-width: calc(100vw - 32px);
     max-height: calc(100vh - 32px); overflow: auto;
-    transform: translate(-50%, -50%); padding: 18px 20px 14px; border-radius: 22px;
+    transform: translate(-50%, -50%); padding: 14px 16px 12px; border-radius: 18px;
     background: var(--card); box-shadow: var(--shadow);
     -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
     animation: fade .2s var(--out);
   }
   @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
-  .help h2 { margin: 0; font-size: 16px; font-weight: 700; }
+  .help h2 { margin: 0; font-size: 14px; font-weight: 700; }
   .help h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .help section > h3 ~ h3 { margin-top: 14px; }
-  .help .lead { margin: 4px 0 14px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-  .help .cols { display: grid; grid-template-columns: auto 1fr; gap: 22px; }
-  .help dl { display: grid; grid-template-columns: auto auto; gap: 6px 10px; margin: 0; align-items: center; }
+  .help .lead { margin: 3px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .help .cols { display: grid; grid-template-columns: auto 1fr; gap: 16px; }
+  .help dl { display: grid; grid-template-columns: auto auto; gap: 4px 8px; margin: 0; align-items: center; }
   .help dt { text-align: right; white-space: nowrap; }
-  .help dd { margin: 0; font-size: 12.5px; }
-  .help ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .help li { display: flex; gap: 9px; align-items: flex-start; font-size: 12px; line-height: 1.4; }
+  .help dd { margin: 0; font-size: 12px; }
+  .help ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .help li { display: flex; gap: 8px; align-items: flex-start; font-size: 11.5px; line-height: 1.4; }
   .help li svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--muted); }
   .help li b { display: block; font-weight: 700; }
   .help li span { color: var(--muted); }
   .help li b + span { display: block; }
-  .help .foot { margin: 14px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
-  @media (max-width: 620px) { .help .cols { grid-template-columns: 1fr; } }
+  .help .foot { margin: 10px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
+  @media (max-width: 480px) { .help .cols { grid-template-columns: 1fr; } }
 
   /* toast */
   .toast {
@@ -1324,9 +1314,6 @@
   }
   .toast.out { opacity: 0; transform: scale(.96); transition: opacity .25s, transform .25s; }
   .toast svg { width: 14px; height: 14px; flex: none; }
-  .toast .heartOn { color: var(--heart); }
-  .toast .markOn { color: var(--mark); }
-  .toast .heartOn path, .toast .markOn path { fill: currentColor; }
   .toast .warn { color: #ffad1f; }
   .toast span { overflow: hidden; text-overflow: ellipsis; }
   @keyframes chip { from { opacity: 0; transform: translateX(6px) scale(.96); } }
@@ -1338,13 +1325,12 @@
   }`;
 
   const ui = (() => {
-    let host, root, wrap, startBtn, rail, mini, pill, help, toastEl, panel, volPop, miniVol, miniLike, miniMark;
-    let playBtn, miniPlay, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
+    let host, root, wrap, startBtn, rail, pill, tuckBtn, help, toastEl, panel, volPop;
+    let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow;
-    const volButton = () => (settings.collapsed ? miniVol : volBtn);
-    const menus = () => [[panel, cogBtn], [volPop, volButton()], [help, null]];
-    const shown = () => (settings.tucked ? pill : settings.collapsed ? mini : rail);
+    const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
+    const shown = () => (settings.tucked ? pill : rail);
 
     function el(tag, attrs = {}, ...children) {
       const n = document.createElement(tag);
@@ -1353,24 +1339,34 @@
       return n;
     }
     const iconButton = (id, label, tip, icon, extra = {}) =>
-      el('button', { type: 'button', class: 'ib', id, 'aria-label': label, 'data-tip': tip, ...extra }, svg(icon));
+      el('button', { type: 'button', class: 'ib', id, 'aria-label': label, ...(tip ? { 'data-tip': tip } : {}), ...extra }, svg(icon));
 
-    // Position: nearest side, distance from it and vertical centre, as
-    // fractions of the window. Shared by rail, folded bar and pill.
+    // Rail position: nearest side, distance from it and vertical centre, as
+    // fractions of the window. The hide button sits just below the rail.
     const MARGIN = 16;
+    const PILL_GAP = 6;
+    // Put the rail at (left, top) and the hide button just below it.
+    function putRail(left, top) {
+      rail.style.left = `${left}px`;
+      rail.style.top = `${top}px`;
+      pill.style.left = `${left + (rail.offsetWidth - pill.offsetWidth) / 2}px`;
+      pill.style.top = `${top + rail.offsetHeight + PILL_GAP}px`;
+    }
+    // Lowest and highest rail top that keeps what shows on screen. While the
+    // controls are hidden only the hide button has to fit.
+    function railTops() {
+      const h = rail.offsetHeight;
+      const below = PILL_GAP + pill.offsetHeight;
+      const hi = Math.max(8, innerHeight - h - below - 8);
+      return settings.tucked ? [8 - h - PILL_GAP, hi] : [8, hi];
+    }
     function place() {
-      const box = shown();
-      if (!box || box.hidden) return;
+      if (!rail || rail.hidden) return;
       const pos = settings.pos ?? { h: 'right', x: MARGIN / innerWidth, y: 0.5 };
-      for (const b of [rail, mini, pill]) {
-        if (b.hidden) continue;
-        const r = { width: b.offsetWidth, height: b.offsetHeight }; // layout size, ignores transforms
-        const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - r.width - 8));
-        const left = pos.h === 'right' ? innerWidth - x - r.width : x;
-        const top = clamp(pos.y * innerHeight - r.height / 2, 8, Math.max(8, innerHeight - r.height - 8));
-        b.style.left = `${left}px`;
-        b.style.top = `${top}px`;
-      }
+      const w = rail.offsetWidth; // layout size, ignores transforms
+      const h = rail.offsetHeight;
+      const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - w - 8));
+      putRail(pos.h === 'right' ? innerWidth - x - w : x, clamp(pos.y * innerHeight - h / 2, ...railTops()));
       wrap.classList.toggle('left', pos.h === 'left');
       placeMenus();
     }
@@ -1382,43 +1378,56 @@
         y: (r.top + r.height / 2) / innerHeight,
       };
     }
-    // Drag by any non-button area. onClick runs for a click without movement.
+    // Drag the rail by any non-button area, or the hide button itself; the
+    // two move together.
     const interactive = (t) => t instanceof Element && !!t.closest('button, input');
-    function makeDraggable(box, { onClick } = {}) {
+    function makeDraggable(box) {
       let start = null;
+      let swallow = false; // the click that ends a drag
       box.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || interactive(origin(e))) return;
-        const r = box.getBoundingClientRect();
-        start = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false };
-        box.setPointerCapture(e.pointerId);
+        if (e.button !== 0 || (box === rail && interactive(origin(e)))) return;
+        start = { x: e.clientX, y: e.clientY, left: rail.offsetLeft, top: rail.offsetTop, id: e.pointerId, moved: false };
         e.preventDefault();
       });
-      box.addEventListener('pointermove', (e) => {
+      // on the window: the pointer leaves a small box before a drag starts
+      addEventListener('pointermove', (e) => {
         if (!start) return;
         const dx = e.clientX - start.x;
         const dy = e.clientY - start.y;
         if (!start.moved && Math.hypot(dx, dy) < 4) return;
-        if (!start.moved) { start.moved = true; box.classList.add('dragging'); closeAll(false); }
-        const r = box.getBoundingClientRect();
-        const left = clamp(start.left + dx, 8, innerWidth - r.width - 8);
-        box.style.left = `${left}px`;
-        box.style.top = `${clamp(start.top + dy, 8, innerHeight - r.height - 8)}px`;
-        wrap.classList.toggle('left', left + r.width / 2 < innerWidth / 2);
+        if (!start.moved) {
+          start.moved = true;
+          box.setPointerCapture(start.id);
+          box.classList.add('dragging');
+          closeAll(false);
+        }
+        const left = clamp(start.left + dx, 8, innerWidth - rail.offsetWidth - 8);
+        putRail(left, clamp(start.top + dy, ...railTops()));
+        wrap.classList.toggle('left', left + rail.offsetWidth / 2 < innerWidth / 2);
       });
-      const end = (e) => {
+      const end = () => {
         if (!start) return;
         const moved = start.moved;
         start = null;
         box.classList.remove('dragging');
-        if (!moved) return onClick?.(e);
-        settings.pos = anchorOf(box.getBoundingClientRect());
+        if (!moved) return;
+        swallow = true;
+        setTimeout(() => (swallow = false), 0);
+        const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = rail;
+        settings.pos = anchorOf({ left, top, width, height, right: left + width });
         saveSettings();
         place();
       };
-      box.addEventListener('pointerup', end);
-      box.addEventListener('pointercancel', end);
-      // double-click resets the position
-      box.addEventListener('dblclick', (e) => {
+      addEventListener('pointerup', end);
+      addEventListener('pointercancel', end);
+      box.addEventListener('click', (e) => {
+        if (!swallow) return;
+        swallow = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }, true);
+      // double-click on the rail resets the position
+      if (box === rail) box.addEventListener('dblclick', (e) => {
         if (interactive(origin(e))) return;
         settings.pos = null;
         saveSettings();
@@ -1432,12 +1441,10 @@
       const paused = !v || v.paused;
       wrap.classList.toggle('paused', paused);
       if (playBtn.dataset.state === String(paused)) return;
-      for (const b of [playBtn, miniPlay]) {
-        b.dataset.state = String(paused);
-        b.replaceChildren(svg(paused ? P.play : P.pause));
-        b.setAttribute('aria-label', paused ? 'Play' : 'Pause');
-        b.dataset.tip = paused ? 'Play   Space' : 'Pause   Space';
-      }
+      playBtn.dataset.state = String(paused);
+      playBtn.replaceChildren(svg(paused ? P.play : P.pause));
+      playBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+      playBtn.dataset.tip = paused ? 'Play   Space' : 'Pause   Space';
     }
     function syncVolume() {
       if (!volBtn) return;
@@ -1446,11 +1453,9 @@
       volInput.setAttribute('aria-valuenow', String(Math.round(v * 100)));
       volInput.setAttribute('aria-valuetext', `${Math.round(v * 100)}%`);
       volOut.value = `${Math.round(v * 100)}`;
-      for (const b of [volBtn, miniVol]) {
-        b.dataset.level = v > 0.5 ? 'high' : v > 0.15 ? 'low' : 'min';
-        b.setAttribute('aria-label', `Volume ${Math.round(v * 100)}%`);
-        b.dataset.tip = `Volume ${Math.round(v * 100)}%`;
-      }
+      volBtn.dataset.level = v > 0.5 ? 'high' : v > 0.15 ? 'low' : 'min';
+      volBtn.setAttribute('aria-label', `Volume ${Math.round(v * 100)}%`);
+      volBtn.dataset.tip = `Volume ${Math.round(v * 100)}%`;
     }
     function syncFeed() {
       if (!seg) return;
@@ -1471,37 +1476,35 @@
       const key = JSON.stringify(a);
       if (key === lastActions) return;
       lastActions = key;
-      for (const b of [likeBtn, miniLike]) {
-        b.setAttribute('aria-pressed', String(a.liked));
-        b.setAttribute('aria-disabled', String(!a.canLike));
-        b.setAttribute('aria-label', a.liked ? 'Unlike' : 'Like');
-        b.dataset.tip = a.liked ? 'Unlike   L' : 'Like   L';
-      }
-      for (const b of [markBtn, miniMark]) {
-        b.setAttribute('aria-pressed', String(a.marked));
-        b.setAttribute('aria-disabled', String(!a.canMark));
-        b.setAttribute('aria-label', a.marked ? 'Remove bookmark' : 'Bookmark');
-        b.dataset.tip = a.marked ? 'Remove bookmark   B' : 'Bookmark   B';
-      }
+      likeBtn.setAttribute('aria-pressed', String(a.liked));
+      likeBtn.setAttribute('aria-disabled', String(!a.canLike));
+      likeBtn.setAttribute('aria-label', a.liked ? 'Unlike' : 'Like');
+      markBtn.setAttribute('aria-pressed', String(a.marked));
+      markBtn.setAttribute('aria-disabled', String(!a.canMark));
+      markBtn.setAttribute('aria-label', a.marked ? 'Remove bookmark' : 'Bookmark');
     }
     function pulse(kind, on) {
       lastActions = '';
-      for (const b of kind === 'like' ? [likeBtn, miniLike] : [markBtn, miniMark]) {
-        b.setAttribute('aria-pressed', String(on));
-        b.classList.remove('pop-in');
-        void b.offsetWidth;
-        if (on) b.classList.add('pop-in');
-      }
+      const b = kind === 'like' ? likeBtn : markBtn;
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.remove('pop-in');
+      void b.offsetWidth;
+      if (on) b.classList.add('pop-in');
     }
     let lastBox = null;
     function syncCollapsed() {
       if (!rail) return;
       const viewer = inViewer();
-      rail.hidden = !viewer || settings.tucked || settings.collapsed;
-      mini.hidden = !viewer || settings.tucked || !settings.collapsed;
-      pill.hidden = !viewer || !settings.tucked;
+      rail.hidden = !viewer;
+      rail.classList.toggle('folded', settings.collapsed);
+      rail.classList.toggle('tucked', settings.tucked);
+      pill.hidden = !viewer;
+      tuckBtn.replaceChildren(svg(settings.tucked ? P.expand : P.hide));
+      tuckBtn.setAttribute('aria-label', settings.tucked ? 'Show the controls' : 'Hide the controls');
+      tuckBtn.dataset.tip = settings.tucked ? 'Show   E' : 'Hide   E';
       seekBar.hidden = !viewer || !settings.seekbar;
-      if (shown() !== lastBox) { lastBox = shown(); closeAll(false); }
+      const box = settings.tucked ? 'pill' : settings.collapsed ? 'folded' : 'rail';
+      if (box !== lastBox) { lastBox = box; closeAll(false); }
       place();
       requestAnimationFrame(syncFeed);
     }
@@ -1626,7 +1629,7 @@
     function toggle(name) {
       if (name !== 'help' && settings.tucked) toggleTucked(false);
       if (name === 'panel' && settings.collapsed) toggleCollapsed(false);
-      const [pop, button] = { panel: [panel, cogBtn], vol: [volPop, volButton()], help: [help, null] }[name];
+      const [pop, button] = { panel: [panel, cogBtn], vol: [volPop, volBtn], help: [help, null] }[name];
       if (pop.hidden) openMenu(pop, button);
       else closeAll(true);
     }
@@ -1666,9 +1669,9 @@
         seg.append(b);
       }
 
-      likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
+      likeBtn = iconButton('like', 'Like', null, P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
+      markBtn = iconButton('mark', 'Bookmark', null, P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
       markBtn.onclick = () => toggleAction('bookmark');
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
@@ -1688,49 +1691,26 @@
       cogBtn.onclick = () => toggle('panel');
       const fold = iconButton('fold', 'Fold the controls', 'Fold', P.minimize, { class: 'ib small' });
       fold.onclick = () => toggleCollapsed(true);
-
-      const tuck = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
-      tuck.onclick = () => toggleTucked(true);
-
-      const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, markBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, tuck);
-      makeDraggable(rail);
-
-      // folded bar
-      mini = el('div', { class: 'mini', role: 'toolbar', 'aria-label': 'Scroll mode controls (folded)', 'aria-orientation': 'vertical', hidden: '' });
-      const mprev = iconButton('mprev', 'Previous video', 'Previous   ↑', P.up, { class: 'ib small' });
-      mprev.onclick = () => step(-1);
-      miniPlay = iconButton('mplay', 'Pause', 'Pause   Space', P.pause, { class: 'ib hero' });
-      miniPlay.onclick = togglePlay;
-      const mnext = iconButton('mnext', 'Next video', 'Next   ↓', P.down, { class: 'ib small' });
-      mnext.onclick = () => step(1);
-      miniVol = iconButton('mvol', 'Volume', 'Volume', P.speaker, { class: 'ib small', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'volpop' });
-      miniVol.onclick = () => toggle('vol');
       const unfold = iconButton('unfold', 'Show all the controls', 'Unfold', P.expand, { class: 'ib small' });
       unfold.onclick = () => toggleCollapsed(false);
-      miniLike = iconButton('mlike', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
-      miniLike.onclick = () => toggleAction('like');
-      miniMark = iconButton('mmark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
-      miniMark.onclick = () => toggleAction('bookmark');
-      const mtuck = iconButton('mtuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
-      mtuck.onclick = () => toggleTucked(true);
-      const msep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      mini.append(miniLike, miniMark, msep(), mprev, miniPlay, mnext, msep(), miniVol, unfold, mtuck);
-      makeDraggable(mini);
 
-      // pill (E)
-      pill = el('div', { class: 'pill', role: 'toolbar', 'aria-label': 'Scroll mode controls (hidden)', hidden: '' });
-      const untuck = iconButton('untuck', 'Show the controls', 'Show   E', P.expand, { class: 'ib small' });
-      untuck.onclick = () => toggleTucked(false);
-      pill.append(untuck);
-      makeDraggable(pill, { onClick: () => toggleTucked(false) });
+      const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
+      rail.append(grip, seg, sep(), likeBtn, markBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      makeDraggable(rail);
+
+      // hide button (E), just below the rail; the controls hide into it
+      pill = el('div', { class: 'pill', hidden: '' });
+      tuckBtn = iconButton('tuck', 'Hide the controls', 'Hide   E', P.hide, { class: 'ib small' });
+      tuckBtn.onclick = () => toggleTucked();
+      pill.append(tuckBtn);
+      makeDraggable(pill);
 
       const volWheel = (e) => {
         e.preventDefault();
         e.stopPropagation();
         setVolume(settings.volume + (e.deltaY < 0 ? 0.01 : -0.01));
       };
-      for (const b of [volBtn, miniVol]) b.addEventListener('wheel', volWheel, { passive: false });
+      volBtn.addEventListener('wheel', volWheel, { passive: false });
 
       // volume
       volPop = el('div', { class: 'pop vol', id: 'volpop', hidden: '' });
@@ -1856,14 +1836,13 @@
             el('ul', {},
               note(P.repeat, 'Skip repeats passes over videos X already showed you in this feed.'),
               note(P.heart, 'Like and Bookmark press X’s own buttons, so X saves them as usual.'),
-              note(P.minimize, 'Fold keeps like, bookmark, previous, play, next and volume. Hide (E) tucks it all into a small pill.'),
+              note(P.minimize, 'Fold keeps like, bookmark, previous, play, time, next and volume. The small button below (or E) hides them into itself.'),
               note(P.cc, 'Captions start off. X’s CC button turns them back on.')))),
-        el('p', { class: 'foot' }, 'Press H or click anywhere to close.'));
-      help.addEventListener('click', () => closeAll(false));
+        el('p', { class: 'foot' }, 'Press H or click outside to close.'));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
 
-      wrap.append(startBtn, seekBar, rail, mini, pill, volPop, panel, help, toastEl);
+      wrap.append(startBtn, seekBar, rail, pill, volPop, panel, help, toastEl);
       syncTheme();
       syncVolume();
       syncPanel();
@@ -1888,7 +1867,7 @@
     }
 
     const TOAST_ICON = {
-      heartOn: P.heart, heart: P.heart, markOn: P.mark, mark: P.mark, repeat: P.repeat, bars: P.bars,
+      repeat: P.repeat, bars: P.bars,
       related: P.related, creator: P.creator, line: P.line,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
@@ -1989,7 +1968,6 @@
       setIdle(idle) {
         const on = idle && !ui.anyOpen() && !wrap?.classList.contains('paused');
         rail?.classList.toggle('idle', on);
-        mini?.classList.toggle('idle', on);
         pill?.classList.toggle('idle', on);
       },
     };

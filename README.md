@@ -1,35 +1,67 @@
-# X-Algo-Scroll (WIP)
+# X-Algo-Scroll
 
-A small Firefox extension that brings X's (Twitter's) TikTok / Reels-style vertical video feed to the desktop site.
+Watch X (Twitter) videos full screen, one after another, on desktop. Scroll to the next one, like it, bookmark it and keep going. Any shape of video works: tall, wide or square.
 
-On the X phone app, tapping a video opens a full-screen feed where you scroll from one video to the next. That feed also exists in the desktop web app, but X hides it. This extension adds a button that opens it, plus a thin set of controls on the side.
+The X phone app has this feed. The desktop site has it too, but hidden. This extension opens it and adds a slim set of controls.
 
-Based on [x-scroll-mode](https://github.com/maiki74/x-scroll-mode) by maiki74.
+## 🚀 Install (2 minutes)
 
-**Firefox only for now** (version 142 or newer).
+You need to be logged in to X. Grab the code first: **Code → Download ZIP**, then unzip.
 
-## Features
+**🦊 Firefox 142+**
+1. Go to `about:debugging#/runtime/this-firefox`
+2. Click **Load Temporary Add-on…** and pick `manifest.json`
+3. ✅ Done. It stays until Firefox restarts.
 
-- **Scroll mode** button in the top-right corner of the video under your mouse, or press **V**, opens the feed from the video closest to the middle of your screen. **Shift-click** opens that creator's videos instead.
-- Two feeds: **Related** (videos X picks from the one you started on) and **Creator** (more from this video's author, then on to Related). Switch with the buttons at the top of the controls or with **C**.
-- Move between videos with the **mouse wheel**, by **dragging** the video up or down, with the **↑ / ↓ arrow keys**, or with the **▲ / ▼ buttons**. One wheel flick moves one video.
-- Pause / play with the **space bar** or the play button. Clicking the video never pauses it.
-- **Like** and **Bookmark** buttons (or **L** / **B**) press X's own buttons, so X saves them as usual.
-- **Volume** from 0 to 100% in 1% steps: drag the slider, or scroll the wheel over the speaker button. The level carries over to every next video.
-- **Progress bar** along the bottom: click or drag to seek, or press **← / →** to jump 5 seconds. Turn it off with **P** for a clean screen.
-- **Settings** menu: playback speed (0.5× to 2×), video quality (Auto, Best, or a fixed height), Skip repeats, Progress bar.
-- **Skip repeats** passes over videos X already showed you in this feed, or the same video posted again. Videos you scroll back to are never skipped.
-- Captions start off. X's own CC button turns them back on.
-- The controls are a slim vertical rail. Drag its grip to move it anywhere (double-click to reset), **fold** it to just like, bookmark, previous, play, next and volume, or press **E** to tuck everything into a small pill.
-- Reloading the page inside the feed keeps you in the feed.
-- Settings are remembered between visits.
+**🌐 Chrome, Edge, Brave (111+)**
+1. Go to `chrome://extensions` (or `edge://` / `brave://`)
+2. Turn on **Developer mode**
+3. Copy `chromium/manifest.json` over the top-level `manifest.json`
+4. Click **Load unpacked** and pick the folder
+5. ✅ Done.
 
-## Keyboard shortcuts
+**▶️ Go:** open [x.com](https://x.com), hover a video, click **Scroll mode** (or press **V**).
 
-Inside the feed:
+## ✨ What you can do
 
-| Key | Action |
+**Open and close**
+- ▶️ Click **Scroll mode** on any video, or press **V**. Press **V** again to leave.
+- 👤 **Shift-click** to open that creator's videos instead.
+
+**Move between videos**
+- 🖱️ Scroll the wheel (one flick = one video), drag the video up or down, press **↑ / ↓**, or use the **▲ / ▼** buttons.
+
+**Pick a feed**
+- ✨ **Related**: X's own video feed for the post you started on, the same one the phone app opens.
+- 👤 **Creator**: more from this video's author. When those run out, it rolls on into Related.
+- 🔁 Switch with the two buttons at the top of the controls, or press **C**. The new feed starts from the video on screen.
+
+**Watch**
+- ⏯️ **Space** or the play button pauses. Clicking the video never pauses it.
+- ⏩ The progress bar along the bottom lets you click or drag to seek. **← / →** jumps 5 seconds. **P** hides the bar.
+- 🔊 Volume goes from 0 to 100%. Drag the slider or scroll over the speaker. It carries over to the next video.
+- 💬 Captions start off. X's own CC button turns them on.
+
+**Save**
+- ❤️ **Like** (**L**) and 🔖 **Bookmark** (**B**) press X's own buttons, so X saves them as usual.
+
+**Settings** ⚙️
+- Playback speed (0.5× to 2×)
+- Video quality (Auto, Best or a fixed size)
+- **Skip repeats**: skips videos this feed already showed you, or the same video posted again. It never skips videos you scroll back to.
+- Progress bar on or off
+
+**Arrange the controls**
+- ↕️ Drag the controls anywhere. Double-click them to reset.
+- 🗜️ **Fold** them down to like, bookmark, previous, play, time, next and volume.
+- 👁️ The small button just below them (or **E**) hides the controls into itself. Drag it anywhere, hidden or not.
+- 💾 Settings and position are remembered, and reloading inside the feed keeps you in it.
+
+## ⌨️ Keys
+
+| Key | Does |
 | --- | --- |
+| V | Open or close scroll mode |
 | Space | Play or pause |
 | ↑ / ↓ | Previous or next video |
 | ← / → | Back or forward 5 seconds |
@@ -37,41 +69,41 @@ Inside the feed:
 | B | Bookmark |
 | C | Switch Related ⇄ Creator |
 | P | Progress bar on or off |
-| E | Hide the controls into a pill (and back) |
+| E | Hide or show the controls |
 | H | Help |
 | Esc | Close an open menu |
 
-On a timeline or post page:
+## 🗺️ How it works
 
-| Key | Action |
-| --- | --- |
-| V | Open scroll mode on the video on screen |
+Everything is one file, `content.js`. It runs inside the x.com page and uses four things it doesn't own:
 
-## Install
+```mermaid
+flowchart LR
+  ext["content.js"]
+  ext --> fs["X's feature switches<br/>(turn the hidden viewer on)"]
+  ext --> app["X's web app<br/>(screen width, address, like and bookmark buttons)"]
+  ext --> vid["X's video servers<br/>(playlists, trimmed to the chosen quality)"]
+  ext --> ls["Browser storage<br/>(your settings)"]
+```
 
-1. Download this repo (**Code → Download ZIP**) and unzip it, or `git clone` it.
-2. Open `about:debugging#/runtime/this-firefox` in Firefox.
-3. Click **Load Temporary Add-on…** and pick `manifest.json` in the folder.
-4. Open [x.com](https://x.com), hover any video and click **Scroll mode** (or press **V**).
+**Opening scroll mode**
+1. It finds the post that owns the video you picked.
+2. It turns on X's hidden switch for the video viewer, plus a second one for the Creator feed.
+3. It tells X the screen is phone-sized, because the viewer sends wide screens back to the post.
+4. It removes that post from X's cache, so X fetches the full list of next videos.
+5. It changes the address to the viewer, and X's own router opens it.
 
-A temporary add-on stays until Firefox restarts. You need to be logged in to X.
+On leaving, it puts the screen width, switches and cached post back.
 
-## How it works
+**Liking a video**
+1. **L** or ❤️ finds X's own like button for the video on screen.
+2. If X has hidden its buttons, it shows them invisibly for a moment.
+3. It presses the button, and X saves the like as usual.
 
-X's desktop web app already contains the video feed (`/<user>/status/<id>/mediaViewer`), but it is held back in three ways. The content script works around each one:
+## ⚠️ Heads up
 
-1. **Feature switch.** The page is gated behind the `explore_relaunch_enable_immersive_web` switch (and the creator feed behind `immersive_viewer_enable_profile_viewer`), which are off for desktop users. The script finds X's Redux store through the React root and turns them on. On a reload it sets them in X's initial state before X reads it.
-2. **Screen width check.** When the screen is wide, the feed sends you back to the normal post. The script reports a phone-sized `screen.width` while the feed is open.
-3. **Empty feed.** X only fetches the "next videos" list when it has to load the first post itself. The script removes that post from X's cache so the full list gets fetched.
+This relies on X's internal code. If X changes its site, the extension may stop working until it's updated.
 
-Then it navigates with `history.pushState` plus a `popstate` event so X's router opens the feed without a page reload. Video quality is picked by trimming the video's playlist to the chosen size.
+## 📄 License
 
-## Known limits
-
-- The button only sees videos that have already loaded on the page. With autoplay off in X's settings it may say "Scroll a video into view first".
-- If the video is inside a quoted post, the outer post is opened.
-- This relies on X's internal code. If X changes its site, the extension may stop working.
-
-## License
-
-MIT. Original work © maiki74, changes © n1Stark. See [LICENSE](LICENSE).
+MIT. Based on [x-scroll-mode](https://github.com/maiki74/x-scroll-mode) by maiki74. Changes © n1Stark. See [LICENSE](LICENSE).
