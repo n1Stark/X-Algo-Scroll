@@ -64,7 +64,7 @@ X's desktop web app already contains the video feed (`/<user>/status/<id>/mediaV
 2. **Screen width check.** When the screen is wide, the feed sends you back to the normal post. The script reports a phone-sized `screen.width` while the feed is open.
 3. **Empty feed.** X only fetches the "next videos" list when it has to load the first post itself. The script removes that post from X's cache so the full list gets fetched.
 
-Then it navigates with `history.pushState` plus a `popstate` event so X's router opens the feed without a page reload. Video quality is picked by trimming the video's playlist to the chosen size.
+Then it navigates with `history.pushState` plus a `popstate` event so X's router opens the feed without a page reload. Video quality is set on X's own video player (hls.js).
 
 ## Known limits
 
