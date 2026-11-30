@@ -54,20 +54,22 @@
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const FEEDS = ['related', 'creator'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capPinned: false, capSize: null };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capSize: null, capPos: null };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capPinned']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
     }
     const c = saved.capSize;
-    if (c && Number.isFinite(c.w) && Number.isFinite(c.h)) settings.capSize = { w: clamp(c.w, 160, 2000), h: clamp(c.h, 48, 2000) };
+    if (c && Number.isFinite(c.w) && Number.isFinite(c.h)) settings.capSize = { w: clamp(c.w, 180, 2000), h: clamp(c.h, 64, 2000) };
+    const cp = saved.capPos;
+    if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capPos = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
   } catch { /* storage unavailable */ }
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
@@ -1070,7 +1072,8 @@
     hide: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 4.5l15 15"/>',
     cc: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M10.5 10.3a2.2 2.2 0 100 3.4M17 10.3a2.2 2.2 0 100 3.4"/>',
     keys: '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>',
-    pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 16v4"/>',
+    pin: '<path d="M9.5 4.5h5l-.8 5.2 2.8 2.8h-9l2.8-2.8z" stroke-linejoin="round"/><path d="M12 12.5v6.5"/>',
+    text: '<path d="M5 7h14M5 12h14M5 17h9"/>',
     reel: '<rect x="6.5" y="3" width="11" height="18" rx="3"/><path d="M10.5 9.3v5.4l4.3-2.7z" fill="currentColor" stroke="none"/>',
     cog: (() => {
       const pts = [];
@@ -1342,19 +1345,37 @@
   .help .foot { margin: 10px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
   @media (max-width: 480px) { .help .cols { grid-template-columns: 1fr; } }
 
-  /* caption box: fades after a while unless hovered or pinned; resize by the corner */
+  /* caption box: same glass as the rail; header to drag, corner to resize */
   .capbox {
-    position: fixed; z-index: 2147483646; left: 16px; bottom: 24px; width: 320px; height: 110px;
-    min-width: 160px; min-height: 48px; max-width: calc(100vw - 32px); max-height: 80vh;
-    resize: both; overflow: hidden; padding: 8px 26px 8px 10px; border-radius: 12px;
+    position: fixed; z-index: 2147483646; left: 16px; top: 0; width: 300px; height: 112px;
+    min-width: 180px; min-height: 64px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
+    display: flex; flex-direction: column; border-radius: 16px;
     background: var(--card); color: var(--fg); box-shadow: var(--shadow);
-    -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
-    font-size: 13px; font-weight: 500; line-height: 1.4; transition: opacity .4s var(--out);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+    transition: opacity .35s var(--out), transform .35s var(--out); animation: rise .3s var(--out);
   }
-  .capbox.faded:not(:hover) { opacity: 0; pointer-events: none; }
-  .captext { height: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
-  .capbox #cappin { position: absolute; top: 4px; right: 3px; }
-  .capbox #cappin[aria-pressed="true"] { color: var(--fg); background: var(--press); }
+  .capbox.faded:not(:hover):not(.dragging) { opacity: 0; transform: translateY(4px) scale(.98); pointer-events: none; }
+  .caphead { display: flex; align-items: center; gap: 6px; height: 24px; padding: 2px 3px 0 10px; flex: none; cursor: grab; touch-action: none; user-select: none; }
+  .capbox.dragging .caphead { cursor: grabbing; }
+  .caphead .grip { margin-right: 2px; }
+  .capuser { flex: 1; min-width: 0; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .caphead .ib { opacity: 0; transition: opacity .2s, background .15s, color .15s; }
+  .capbox:hover .caphead .ib, .caphead .ib:focus-visible, .caphead .ib[aria-pressed="true"] { opacity: 1; }
+  .caphead .ib[aria-pressed="true"] { color: var(--fg); }
+  .caphead .ib[aria-pressed="true"] svg path { fill: currentColor; }
+  .captext {
+    flex: 1; min-height: 0; overflow: auto; padding: 2px 12px 12px; margin: 0;
+    font-size: 12.5px; font-weight: 500; line-height: 1.5; letter-spacing: .005em;
+    white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  }
+  .captext::-webkit-scrollbar { display: none; }
+  .captext a { color: var(--mark); text-decoration: none; border-radius: 4px; }
+  .captext a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .capsize { position: absolute; right: 3px; bottom: 3px; width: 12px; height: 12px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity .2s; }
+  .capsize::before { content: ""; position: absolute; right: 2px; bottom: 2px; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); border-bottom-right-radius: 3px; }
+  .capbox:hover .capsize, .capbox.dragging .capsize { opacity: 1; }
 
   /* toast */
   .toast {
@@ -1377,10 +1398,10 @@
   }`;
 
   const ui = (() => {
-    let host, root, wrap, startBtn, rail, pill, tuckBtn, help, toastEl, panel, volPop, capBox, capText, capPin;
+    let host, root, wrap, startBtn, rail, pill, tuckBtn, help, toastEl, panel, volPop, capBox, capText, capPin, capUser;
     let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
-    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow;
+    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow, capRow;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
     const shown = () => (settings.tucked ? pill : rail);
 
@@ -1600,6 +1621,7 @@
       speedValue.textContent = settings.speed === 1 ? 'Normal' : `${settings.speed}×`;
       skipRow.setAttribute('aria-checked', String(settings.skipRepeats));
       barRow.setAttribute('aria-checked', String(settings.seekbar));
+      capRow.setAttribute('aria-checked', String(settings.capOn));
       if (view === 'speed') {
         fillList(SPEEDS.map((v) => choiceRow(v === 1 ? 'Normal' : `${v}×`, v === settings.speed, () => setSpeed(v))));
         setNote('');
@@ -1829,12 +1851,15 @@
       barRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'The thin progress line along the bottom. Off for a clean screen.' },
         svg(P.line), el('span', { class: 'mt' }, 'Progress bar'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       barRow.onclick = () => { settings.seekbar = !settings.seekbar; saveSettings(); syncPanel(); syncCollapsed(); syncProgress(); };
+      capRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', title: 'The post’s text in a small box on each video' },
+        svg(P.text), el('span', { class: 'mt' }, 'Caption box'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      capRow.onclick = () => { settings.capOn = !settings.capOn; saveSettings(); syncPanel(); capFor = null; syncCaption(); };
       const keysRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.keys), el('span', { class: 'mt' }, 'Help & shortcuts'), el('span', { class: 'mv' }, 'H'));
       keysRow.onclick = () => toggle('help');
       mainView = el('div', {},
         menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
         menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
-        skipRow, barRow, keysRow);
+        skipRow, barRow, capRow, keysRow);
       subTitle = el('span');
       const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
       back.onclick = () => showView('main');
@@ -1908,14 +1933,14 @@
               note(P.minimize, 'Fold keeps like, bookmark, previous, play, time, next and volume. The small button below (or E) hides them into itself.'),
               note(P.cc, 'Captions start off. X’s CC button turns them back on.'),
               note(P.play, 'Scroll on the play button to like the video and move on: down for next, up for previous.'),
-              note(P.pin, 'The post’s text shows bottom-left for a few seconds. Hover to keep it, pin it to leave it up, drag its corner to resize.')))),
+              note(P.pin, 'The post’s text shows for a few seconds. Hover to keep it, pin it to leave it up, drag its top to move it and its corner to resize. Turn it off in Settings.')))),
         el('p', { class: 'foot' }, 'Press H or click outside to close.'));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
 
       // caption box
-      capText = el('div', { class: 'captext' });
-      capPin = iconButton('cappin', 'Pin the caption', 'Pin', P.pin, { class: 'ib small', 'aria-pressed': String(settings.capPinned) });
+      capUser = el('span', { class: 'capuser' });
+      capPin = iconButton('cappin', 'Pin the caption', settings.capPinned ? 'Unpin' : 'Pin', P.pin, { class: 'ib small', 'aria-pressed': String(settings.capPinned) });
       capPin.onclick = () => {
         settings.capPinned = !settings.capPinned;
         saveSettings();
@@ -1923,21 +1948,48 @@
         capPin.dataset.tip = settings.capPinned ? 'Unpin' : 'Pin';
         capShow();
       };
-      if (settings.capPinned) capPin.dataset.tip = 'Unpin';
-      capBox = el('div', { class: 'capbox', hidden: '' }, capText, capPin);
+      const capOff = iconButton('capoff', 'Turn the caption box off', 'Turn off', P.hide, { class: 'ib small' });
+      capOff.onclick = () => { settings.capOn = false; saveSettings(); syncPanel(); syncCaption(); toast('Caption box off · Settings turns it back on', '', 'line'); };
+      const capHead = el('div', { class: 'caphead' }, el('span', { class: 'grip', 'aria-hidden': 'true' }), capUser, capPin, capOff);
+      capText = el('p', { class: 'captext' });
+      const capSize = el('span', { class: 'capsize', title: 'Drag to resize' });
+      capBox = el('div', { class: 'capbox', role: 'note', 'aria-label': 'Post text', hidden: '' }, capHead, capText, capSize);
       if (settings.capSize) { capBox.style.width = `${settings.capSize.w}px`; capBox.style.height = `${settings.capSize.h}px`; }
       capBox.addEventListener('mouseleave', () => capFadeSoon(1500));
-      // remember the size after a resize by the corner
-      let capSaveTimer;
-      new ResizeObserver(() => {
-        if (capBox.hidden) return;
-        clearTimeout(capSaveTimer);
-        capSaveTimer = setTimeout(() => {
+      // drag by the header, resize by the corner
+      const capDrag = (handle, onMove) => {
+        let st = null;
+        handle.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 || origin(e).closest('button')) return;
+          const r = capBox.getBoundingClientRect();
+          st = { x: e.clientX, y: e.clientY, r };
+          handle.setPointerCapture(e.pointerId);
+          capBox.classList.add('dragging');
+          e.preventDefault();
+        });
+        handle.addEventListener('pointermove', (e) => { if (st) onMove(st, e.clientX - st.x, e.clientY - st.y); });
+        const end = () => {
+          if (!st) return;
+          st = null;
+          capBox.classList.remove('dragging');
+          const r = capBox.getBoundingClientRect();
+          settings.capPos = { x: r.left / innerWidth, y: r.top / innerHeight };
           settings.capSize = { w: capBox.offsetWidth, h: capBox.offsetHeight };
           saveSettings();
-        }, 400);
-      }).observe(capBox);
-
+          capFadeSoon(1500);
+        };
+        handle.addEventListener('pointerup', end);
+        handle.addEventListener('pointercancel', end);
+      };
+      capDrag(capHead, (st, dx, dy) => {
+        capBox.style.left = `${clamp(st.r.left + dx, 8, innerWidth - st.r.width - 8)}px`;
+        capBox.style.top = `${clamp(st.r.top + dy, 8, innerHeight - st.r.height - 8)}px`;
+      });
+      capDrag(capSize, (st, dx, dy) => {
+        capBox.style.width = `${clamp(st.r.width + dx, 180, innerWidth - st.r.left - 8)}px`;
+        capBox.style.height = `${clamp(st.r.height + dy, 64, innerHeight - st.r.top - 8)}px`;
+      });
+      addEventListener('resize', placeCap);
       wrap.append(startBtn, seekBar, capBox, rail, pill, volPop, panel, help, toastEl);
       syncTheme();
       syncVolume();
@@ -1995,29 +2047,50 @@
       startHide = setTimeout(hideStart, 400);
     }
 
-    // Caption box: shown for each new video, then fades unless hovered or pinned.
+    // Caption box: shown for each new video, then fades unless hovered or
+    // pinned. Off entirely from the settings menu.
     let capFor = null;
     let capTimer;
     function capFadeSoon(ms) {
       clearTimeout(capTimer);
       capTimer = setTimeout(() => {
-        if (!settings.capPinned && !capBox.matches(':hover')) capBox.classList.add('faded');
+        if (!settings.capPinned && !capBox.matches(':hover') && !capBox.classList.contains('dragging')) capBox.classList.add('faded');
       }, ms);
     }
     function capShow() {
       capBox.classList.remove('faded');
       capFadeSoon(4000);
     }
+    // Saved place, else bottom-left above the progress bar.
+    function placeCap() {
+      if (!capBox || capBox.hidden) return;
+      const w = capBox.offsetWidth;
+      const h = capBox.offsetHeight;
+      const p = settings.capPos ?? { x: 16 / innerWidth, y: (innerHeight - h - 28) / innerHeight };
+      capBox.style.left = `${clamp(p.x * innerWidth, 8, Math.max(8, innerWidth - w - 8))}px`;
+      capBox.style.top = `${clamp(p.y * innerHeight, 8, Math.max(8, innerHeight - h - 8))}px`;
+    }
+    // Text with #hashtags as links (opened in a new tab, so the feed stays).
+    function fillCaption(text) {
+      const parts = text.split(/(#[\p{L}\p{N}_]+)/u);
+      capText.replaceChildren(...parts.map((part, i) => (i % 2
+        ? el('a', { href: `/hashtag/${encodeURIComponent(part.slice(1))}?src=hashtag_click`, target: '_blank', rel: 'noopener' }, part)
+        : part)));
+    }
     function syncCaption() {
       if (!capBox) return;
+      if (!settings.capOn) { capBox.hidden = true; capFor = null; return; }
       const id = currentTweetId();
       if (id === capFor) return;
       const text = id ? postText(id) : '';
       capBox.hidden = !text;
       if (!text) return; // try again next tick; X may not have the post yet
       capFor = id;
-      capText.textContent = text;
+      const user = currentPost()?.user;
+      capUser.textContent = user ? `@${user}` : '';
+      fillCaption(text);
       capText.scrollTop = 0;
+      placeCap();
       capShow();
     }
 

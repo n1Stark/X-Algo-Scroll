@@ -47,7 +47,7 @@ You need to be logged in to X. Grab the code first: **Code → Download ZIP**, t
 - ⏩ The progress bar along the bottom lets you click or drag to seek. **← / →** jumps 5 seconds. **P** hides the bar.
 - 🕐 Scroll over the time on the controls: up = +1 second, down = −1 second.
 - 🙈 X's own overlay stays hidden when a new video starts. Click the video to show it.
-- 📝 The post's text shows bottom-left for a few seconds on each video. Hover it to keep it, 📌 pin it to leave it up, and drag its corner to resize it.
+- 📝 The post's text shows in a glass box for a few seconds on each video. Hover it to keep it, 📌 pin it to leave it up, drag its top bar to move it and its corner to resize it. #hashtags open in a new tab.
 - 🔊 Volume goes from 0 to 100%. Drag the slider or scroll over the speaker. It carries over to the next video.
 - 💬 Captions start off. X's own CC button turns them on.
 
@@ -60,6 +60,7 @@ You need to be logged in to X. Grab the code first: **Code → Download ZIP**, t
 - Video quality (Auto, Best or a fixed size)
 - **Skip repeats**: skips videos this feed already showed you, or the same video posted again. It never skips videos you scroll back to.
 - Progress bar on or off
+- Caption box on or off (the 👁️ in the box's top bar turns it off too)
 
 **Arrange the controls**
 - ↕️ Drag the controls anywhere. Double-click them to reset.
