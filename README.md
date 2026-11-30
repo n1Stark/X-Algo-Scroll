@@ -47,11 +47,13 @@ You need to be logged in to X. Grab the code first: **Code → Download ZIP**, t
 - ⏩ The progress bar along the bottom lets you click or drag to seek. **← / →** jumps 5 seconds. **P** hides the bar.
 - 🕐 Scroll over the time on the controls: up = +1 second, down = −1 second.
 - 🙈 X's own overlay stays hidden when a new video starts. Click the video to show it.
+- 📝 The post's text shows bottom-left for a few seconds on each video. Hover it to keep it, 📌 pin it to leave it up, and drag its corner to resize it.
 - 🔊 Volume goes from 0 to 100%. Drag the slider or scroll over the speaker. It carries over to the next video.
 - 💬 Captions start off. X's own CC button turns them on.
 
 **Save**
 - ❤️ **Like** (**L**) and 🔖 **Bookmark** (**B**) press X's own buttons, so X saves them as usual.
+- 💘 Scroll on the play button to like the video and move on in one go: down for next, up for previous. It never unlikes.
 
 **Settings** ⚙️
 - Playback speed (0.5× to 2×)
