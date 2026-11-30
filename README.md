@@ -62,9 +62,8 @@ A temporary add-on stays until Firefox restarts.
 
 1. Open `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`).
 2. Turn on **Developer mode**.
-3. Click **Load unpacked** and pick the folder.
-
-Chrome may show a warning about `browser_specific_settings`. That part is for Firefox and is safe to ignore.
+3. Copy `chromium/manifest.json` over the `manifest.json` in the top folder.
+4. Click **Load unpacked** and pick the top folder.
 
 Then open [x.com](https://x.com), hover any video and click **Scroll mode** (or press **V**).
 
