@@ -851,10 +851,11 @@
     captionsDoneFor = set;
     set(false);
   }
-  // X renders the feed caption as one link to the post; underline only the
-  // link under the mouse, not the whole caption.
+  // X renders the feed caption as one link to the post, so hovering underlines
+  // all of it. Underlines are drawn by the link around the text, so turn them
+  // off there too; hashtags and links inside keep their own.
   const caption = document.createElement('style');
-  caption.textContent = '[data-testid^="immersive-tweet-text-"]:hover { text-decoration-line: none !important; }';
+  caption.textContent = 'a:has([data-testid^="immersive-tweet-text-"]), [data-testid^="immersive-tweet-text-"], [data-testid^="immersive-tweet-text-"] :not(a) { text-decoration-line: none !important; }';
   document.documentElement.append(caption);
   // Keeps X's UI invisible while it is shown for a press.
   const STEALTH = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; transition: none !important; }';
@@ -914,7 +915,6 @@
       const was = await pressX(like ? X.like : X.bookmark, like ? X.liked : X.bookmarked);
       if (was === null) return toast(like ? 'Couldn’t reach X’s like button' : 'Couldn’t reach X’s bookmark button', 'no X action button for the video on screen', 'warn');
       ui.pulse(kind, !was);
-      toast(like ? (was ? 'Like removed' : 'Liked') : (was ? 'Bookmark removed' : 'Bookmarked'), '', like ? (was ? 'heart' : 'heartOn') : (was ? 'mark' : 'markOn'));
       setTimeout(ui.syncActions, 350);
     } finally {
       pressing = false;
@@ -1278,30 +1278,30 @@
 
   /* help */
   .help {
-    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 560px; max-width: calc(100vw - 32px);
+    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 440px; max-width: calc(100vw - 32px);
     max-height: calc(100vh - 32px); overflow: auto;
-    transform: translate(-50%, -50%); padding: 18px 20px 14px; border-radius: 22px;
+    transform: translate(-50%, -50%); padding: 14px 16px 12px; border-radius: 18px;
     background: var(--card); box-shadow: var(--shadow);
     -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
     animation: fade .2s var(--out);
   }
   @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
-  .help h2 { margin: 0; font-size: 16px; font-weight: 700; }
+  .help h2 { margin: 0; font-size: 14px; font-weight: 700; }
   .help h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .help section > h3 ~ h3 { margin-top: 14px; }
-  .help .lead { margin: 4px 0 14px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-  .help .cols { display: grid; grid-template-columns: auto 1fr; gap: 22px; }
-  .help dl { display: grid; grid-template-columns: auto auto; gap: 6px 10px; margin: 0; align-items: center; }
+  .help .lead { margin: 3px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .help .cols { display: grid; grid-template-columns: auto 1fr; gap: 16px; }
+  .help dl { display: grid; grid-template-columns: auto auto; gap: 4px 8px; margin: 0; align-items: center; }
   .help dt { text-align: right; white-space: nowrap; }
-  .help dd { margin: 0; font-size: 12.5px; }
-  .help ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .help li { display: flex; gap: 9px; align-items: flex-start; font-size: 12px; line-height: 1.4; }
+  .help dd { margin: 0; font-size: 12px; }
+  .help ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .help li { display: flex; gap: 8px; align-items: flex-start; font-size: 11.5px; line-height: 1.4; }
   .help li svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--muted); }
   .help li b { display: block; font-weight: 700; }
   .help li span { color: var(--muted); }
   .help li b + span { display: block; }
-  .help .foot { margin: 14px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
-  @media (max-width: 620px) { .help .cols { grid-template-columns: 1fr; } }
+  .help .foot { margin: 10px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
+  @media (max-width: 480px) { .help .cols { grid-template-columns: 1fr; } }
 
   /* toast */
   .toast {
@@ -1313,9 +1313,6 @@
   }
   .toast.out { opacity: 0; transform: scale(.96); transition: opacity .25s, transform .25s; }
   .toast svg { width: 14px; height: 14px; flex: none; }
-  .toast .heartOn { color: var(--heart); }
-  .toast .markOn { color: var(--mark); }
-  .toast .heartOn path, .toast .markOn path { fill: currentColor; }
   .toast .warn { color: #ffad1f; }
   .toast span { overflow: hidden; text-overflow: ellipsis; }
   @keyframes chip { from { opacity: 0; transform: translateX(6px) scale(.96); } }
@@ -1818,8 +1815,7 @@
               note(P.heart, 'Like and Bookmark press X’s own buttons, so X saves them as usual.'),
               note(P.minimize, 'Fold keeps like, bookmark, previous, play, next and volume. Hide (E) tucks it all into a small pill.'),
               note(P.cc, 'Captions start off. X’s CC button turns them back on.')))),
-        el('p', { class: 'foot' }, 'Press H or click anywhere to close.'));
-      help.addEventListener('click', () => closeAll(false));
+        el('p', { class: 'foot' }, 'Press H or click outside to close.'));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
 
@@ -1848,7 +1844,7 @@
     }
 
     const TOAST_ICON = {
-      heartOn: P.heart, heart: P.heart, markOn: P.mark, mark: P.mark, repeat: P.repeat, bars: P.bars,
+      repeat: P.repeat, bars: P.bars,
       related: P.related, creator: P.creator, line: P.line,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
