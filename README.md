@@ -20,7 +20,7 @@ Based on [x-scroll-mode](https://github.com/maiki74/x-scroll-mode) by maiki74.
 - **Settings** menu: playback speed (0.5× to 2×), video quality (Auto, Best, or a fixed height), Skip repeats, Progress bar.
 - **Skip repeats** passes over videos X already showed you in this feed, or the same video posted again. Videos you scroll back to are never skipped.
 - Captions start off. X's own CC button turns them back on.
-- The controls are a slim vertical rail. Drag its grip to move it anywhere (double-click to reset), **fold** it to just like, bookmark, previous, play, time, next and volume. The small button just below it (or **E**) hides the controls into itself.
+- The controls are a slim vertical rail. Drag its grip to move it anywhere (double-click to reset), **fold** it to just like, bookmark, previous, play, time, next and volume. The small button just below it (or **E**) hides the controls into itself; drag it to move it, hidden or not.
 - Reloading the page inside the feed keeps you in the feed.
 - Settings are remembered between visits.
 
