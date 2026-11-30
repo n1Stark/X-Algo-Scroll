@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "X Vibe Scroll (Browser)",
   "version": "1.0.3",
-  "description": "Unlocks X's algorithmic vertical video feed on desktop.",
+  "description": "Unlocks X's algorithmic video feed on desktop.",
   "content_scripts": [
     {
       "matches": ["https://x.com/*"],
