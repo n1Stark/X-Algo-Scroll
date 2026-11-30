@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.2
+// @version      1.0.3
 // @description  Unlocks X's algorithmic vertical video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -18,8 +18,23 @@
 // X Vibe Scroll content script.
 // Runs in the page's JS world (MAIN) to reach X's internal state, and at
 // document_start to set feature switches before X boots.
-(() => {
+(function xvs() {
   'use strict';
+
+  // Firefox userscript managers may run this in an isolated sandbox (Xray
+  // window, e.g. Tampermonkey's "UserScripts API" mode). X's state is only
+  // reachable from the page, so re-run this same function there via a script
+  // element and stop here. Our own source only; nothing external is injected.
+  if (window.wrappedJSObject && window.wrappedJSObject !== window) {
+    const s = document.createElement('script');
+    s.textContent = `(${xvs})();`;
+    (document.head || document.documentElement || document).appendChild(s);
+    s.remove();
+    if (!window.wrappedJSObject?.__xvsRan) console.warn('[X Scroll Mode] Page blocked the script. Tampermonkey: set Content Script API to "Content Script".');
+    return;
+  }
+  if (window.__xvsRan) return;
+  window.__xvsRan = true;
 
   // Names taken from X's code. Check here first when X changes.
   const X = {
@@ -48,7 +63,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.2'; // keep in step with @version
+  const VERSION = '1.0.3'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;

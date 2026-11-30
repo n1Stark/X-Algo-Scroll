@@ -14,8 +14,6 @@ Have a script manager? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Star
 
 Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
 
-Firefox + Tampermonkey: Settings → Advanced → *Content Script API: Content Script*.
-
 ### 2. Extension (manual updates)
 
 | Browser | Download | Load |

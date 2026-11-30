@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3 (2026-11-30)
+
+- Firefox script managers: when run in an isolated sandbox (Tampermonkey's default *UserScripts API* mode), the script re-runs its own function in the page via a `<script>` element. The *Content Script API: Content Script* setting is no longer needed. If the page blocks it, the console says so.
+- Runs once per page (`window.__xvsRan`), also when both extension and userscript are active
+
 ## 1.0.2 (2026-11-30)
 
 - Install, `@updateURL` and `@downloadURL` served from jsDelivr (`cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/…`), for networks that can't reach raw.githubusercontent.com. `@main` is cached up to 12 h.
