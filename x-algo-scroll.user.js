@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X-Algo-Scroll
 // @namespace    https://github.com/n1Stark/x-algo-scroll
-// @version      1.2
+// @version      1.3
 // @description  Watch X videos full screen, one after another, on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -71,18 +71,20 @@
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const FEEDS = ['related', 'creator'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capPinned: false, capSize: null };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capPinned']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
     }
+    const c = saved.capSize;
+    if (c && Number.isFinite(c.w) && Number.isFinite(c.h)) settings.capSize = { w: clamp(c.w, 160, 2000), h: clamp(c.h, 48, 2000) };
   } catch { /* storage unavailable */ }
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
@@ -505,6 +507,16 @@
     return user ? { id, user } : null;
   }
 
+  // A post's text from X's state (the long text for long posts), without the
+  // trailing media link.
+  function postText(id) {
+    const t = getState()?.entities?.tweets?.entities?.[id];
+    const note = t?.note_tweet?.note_tweet_results?.result ?? t?.legacy?.note_tweet?.note_tweet_results?.result;
+    const text = note?.text ?? t?.full_text ?? t?.legacy?.full_text ?? t?.text ?? '';
+    return text.replace(/\s*https:\/\/t\.co\/\w+\s*$/, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+  }
+
   // Switch between related and creator feeds, starting from the current video.
   function switchFeed(mode) {
     if (!FEEDS.includes(mode)) return;
@@ -626,6 +638,7 @@
     if (!feed) return toast('The video feed wasn’t found', `no ${X.feed}`);
     // end of creator feed: continue with related
     if (dir > 0 && urlMode() === 'creator' && atEnd(feed)) return creatorDone();
+    xUiGuard(true);
     const p = xPager(feed);
     if (p) {
       try {
@@ -869,10 +882,18 @@
     return null;
   }
   const xUiSwitch = () => xViewerContext()?.setTweetContentHidden ?? null;
-  // X shows its own overlay on every new video; keep it hidden until a click.
+  // X shows its own overlay on every new video. Keep it invisible until the
+  // user clicks the video; the next video hides it again.
+  const GUARD = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; pointer-events: none !important; }';
+  const guardEl = document.createElement('style');
+  guardEl.textContent = GUARD;
+  function xUiGuard(on) {
+    if (on && !guardEl.isConnected) document.documentElement.append(guardEl);
+    else if (!on) guardEl.remove();
+  }
   function keepXUiHidden() {
-    if (pressing) return;
-    xUiSwitch()?.(true);
+    xUiGuard(true);
+    if (!pressing) xUiSwitch()?.(true);
   }
   // Turn captions off once per feed through the same context.
   let captionsDoneFor = null;
@@ -946,6 +967,18 @@
       pressing = false;
     }
   }
+
+  // Wheel on the play button: like the video on screen (never unlike), then move.
+  async function likeAndStep(dir) {
+    if (!actionState().liked) await toggleAction('like');
+    step(dir);
+  }
+
+  // A real click on the video shows X's overlay (X toggles it itself).
+  addEventListener('click', (e) => {
+    if (!inViewer() || !e.isTrusted || ui.owns(origin(e))) return;
+    if (feedEl()?.contains(e.target)) xUiGuard(false);
+  }, true);
 
   // Event target, including inside the shadow root.
   const origin = (e) => e.composedPath?.()[0] ?? e.target;
@@ -1054,6 +1087,7 @@
     hide: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 4.5l15 15"/>',
     cc: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M10.5 10.3a2.2 2.2 0 100 3.4M17 10.3a2.2 2.2 0 100 3.4"/>',
     keys: '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>',
+    pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 16v4"/>',
     reel: '<rect x="6.5" y="3" width="11" height="18" rx="3"/><path d="M10.5 9.3v5.4l4.3-2.7z" fill="currentColor" stroke="none"/>',
     cog: (() => {
       const pts = [];
@@ -1325,6 +1359,20 @@
   .help .foot { margin: 10px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
   @media (max-width: 480px) { .help .cols { grid-template-columns: 1fr; } }
 
+  /* caption box: fades after a while unless hovered or pinned; resize by the corner */
+  .capbox {
+    position: fixed; z-index: 2147483646; left: 16px; bottom: 24px; width: 320px; height: 110px;
+    min-width: 160px; min-height: 48px; max-width: calc(100vw - 32px); max-height: 80vh;
+    resize: both; overflow: hidden; padding: 8px 26px 8px 10px; border-radius: 12px;
+    background: var(--card); color: var(--fg); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
+    font-size: 13px; font-weight: 500; line-height: 1.4; transition: opacity .4s var(--out);
+  }
+  .capbox.faded:not(:hover) { opacity: 0; pointer-events: none; }
+  .captext { height: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+  .capbox #cappin { position: absolute; top: 4px; right: 3px; }
+  .capbox #cappin[aria-pressed="true"] { color: var(--fg); background: var(--press); }
+
   /* toast */
   .toast {
     position: fixed; z-index: 2147483647; left: 0; top: 0; display: flex; align-items: center; gap: 7px;
@@ -1346,7 +1394,7 @@
   }`;
 
   const ui = (() => {
-    let host, root, wrap, startBtn, rail, pill, tuckBtn, help, toastEl, panel, volPop;
+    let host, root, wrap, startBtn, rail, pill, tuckBtn, help, toastEl, panel, volPop, capBox, capText, capPin;
     let playBtn, likeBtn, markBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, skipRow, barRow;
@@ -1699,6 +1747,18 @@
       prev.onclick = () => step(-1);
       playBtn = iconButton('play', 'Pause', 'Pause   Space', P.pause, { class: 'ib hero' });
       playBtn.onclick = togglePlay;
+      // one wheel gesture: like, then next (down) or previous (up)
+      let likeWheelReady = true;
+      let likeWheelQuiet;
+      playBtn.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearTimeout(likeWheelQuiet);
+        likeWheelQuiet = setTimeout(() => (likeWheelReady = true), 180);
+        if (!likeWheelReady) return;
+        likeWheelReady = false;
+        likeAndStep(e.deltaY > 0 ? 1 : -1);
+      }, { passive: false });
       const next = iconButton('next', 'Next video', 'Next   ↓', P.down);
       next.onclick = () => step(1);
 
@@ -1863,12 +1923,39 @@
               note(P.repeat, 'Skip repeats passes over videos X already showed you in this feed.'),
               note(P.heart, 'Like and Bookmark press X’s own buttons, so X saves them as usual.'),
               note(P.minimize, 'Fold keeps like, bookmark, previous, play, time, next and volume. The small button below (or E) hides them into itself.'),
-              note(P.cc, 'Captions start off. X’s CC button turns them back on.')))),
+              note(P.cc, 'Captions start off. X’s CC button turns them back on.'),
+              note(P.play, 'Scroll on the play button to like the video and move on: down for next, up for previous.'),
+              note(P.pin, 'The post’s text shows bottom-left for a few seconds. Hover to keep it, pin it to leave it up, drag its corner to resize.')))),
         el('p', { class: 'foot' }, 'Press H or click outside to close.'));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
 
-      wrap.append(startBtn, seekBar, rail, pill, volPop, panel, help, toastEl);
+      // caption box
+      capText = el('div', { class: 'captext' });
+      capPin = iconButton('cappin', 'Pin the caption', 'Pin', P.pin, { class: 'ib small', 'aria-pressed': String(settings.capPinned) });
+      capPin.onclick = () => {
+        settings.capPinned = !settings.capPinned;
+        saveSettings();
+        capPin.setAttribute('aria-pressed', String(settings.capPinned));
+        capPin.dataset.tip = settings.capPinned ? 'Unpin' : 'Pin';
+        capShow();
+      };
+      if (settings.capPinned) capPin.dataset.tip = 'Unpin';
+      capBox = el('div', { class: 'capbox', hidden: '' }, capText, capPin);
+      if (settings.capSize) { capBox.style.width = `${settings.capSize.w}px`; capBox.style.height = `${settings.capSize.h}px`; }
+      capBox.addEventListener('mouseleave', () => capFadeSoon(1500));
+      // remember the size after a resize by the corner
+      let capSaveTimer;
+      new ResizeObserver(() => {
+        if (capBox.hidden) return;
+        clearTimeout(capSaveTimer);
+        capSaveTimer = setTimeout(() => {
+          settings.capSize = { w: capBox.offsetWidth, h: capBox.offsetHeight };
+          saveSettings();
+        }, 400);
+      }).observe(capBox);
+
+      wrap.append(startBtn, seekBar, capBox, rail, pill, volPop, panel, help, toastEl);
       syncTheme();
       syncVolume();
       syncPanel();
@@ -1925,6 +2012,32 @@
       startHide = setTimeout(hideStart, 400);
     }
 
+    // Caption box: shown for each new video, then fades unless hovered or pinned.
+    let capFor = null;
+    let capTimer;
+    function capFadeSoon(ms) {
+      clearTimeout(capTimer);
+      capTimer = setTimeout(() => {
+        if (!settings.capPinned && !capBox.matches(':hover')) capBox.classList.add('faded');
+      }, ms);
+    }
+    function capShow() {
+      capBox.classList.remove('faded');
+      capFadeSoon(4000);
+    }
+    function syncCaption() {
+      if (!capBox) return;
+      const id = currentTweetId();
+      if (id === capFor) return;
+      const text = id ? postText(id) : '';
+      capBox.hidden = !text;
+      if (!text) return; // try again next tick; X may not have the post yet
+      capFor = id;
+      capText.textContent = text;
+      capText.scrollTop = 0;
+      capShow();
+    }
+
     let toastTimer;
     function showToast(text, icon) {
       if (!toastEl) return;
@@ -1960,6 +2073,7 @@
     return {
       build,
       showToast,
+      syncCaption,
       syncPlay,
       syncVolume,
       syncPanel,
@@ -1984,7 +2098,7 @@
         const was = !startBtn.hidden;
         startBtn.hidden = viewer;
         if (was === viewer) {
-          if (!viewer) closeAll(false);
+          if (!viewer) { closeAll(false); capBox.hidden = true; capFor = null; }
           else hideStart();
           lastActions = '';
           syncCollapsed();
@@ -2033,10 +2147,12 @@
       ui.syncPlay();
       ui.syncActions();
       ui.syncFeed();
+      ui.syncCaption();
       captionsOff();
     }
     if (now && !wasInViewer) wake();
     if (wasInViewer && !now) {
+      xUiGuard(false);
       // Left the feed: refresh the width now and while X re-lays out the page.
       refreshDimensions();
       for (const ms of [120, 400, 900]) setTimeout(() => { if (!inViewer() && !hopping()) refreshDimensions(); }, ms);
