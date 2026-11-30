@@ -38,6 +38,8 @@ One IIFE, in order:
 
 ## Mechanisms
 
+**Sandbox escape (Firefox userscripts)**: the IIFE is named `xvs`. If `window.wrappedJSObject` exists (Xray sandbox, e.g. Tampermonkey's UserScripts API mode), it appends `<script>(${xvs})();</script>` and returns, so the code runs in the page world. Only its own source is injected. `window.__xvsRan` prevents a second run.
+
 **Wake**: `ui.nearControls` (90 px), `wake`, `setIdle`
 - States: `.idle`, `.near` (opacity .45), lit (hover).
 - `setIdle` is blocked while paused, while a menu is open, or during the guide.
