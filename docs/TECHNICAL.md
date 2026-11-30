@@ -1,104 +1,80 @@
-# Technical guide
+# Technical notes
 
-How X-Algo-Scroll 1.0 works, where things live in the code, and how to change it safely.
+## Files
 
-## One code base, two packages
-
-| File | What it is |
+| File | Role |
 | --- | --- |
-| `content.js` | The whole program. The extension loads it as a content script in the page's own JS world (`"world": "MAIN"`, `"run_at": "document_start"`). |
-| `x-algo-scroll.user.js` | The same code with a Tampermonkey header (`@grant none`, `@run-at document-start`, `@inject-into page`). |
-| `manifest.json` | Firefox 142+ manifest. A Chromium 111+ manifest is kept separately (PR #2). |
+| `content.js` | Entire program. Extension content script: `"world": "MAIN"`, `"run_at": "document_start"`. |
+| `x-vibe-scroll.user.js` | 17-line userscript header + `content.js`. `@grant none`, `@run-at document-start`, `@inject-into page`. |
+| `manifest.json` | Firefox 142+ (MV3). Chromium 111+ manifest: PR #2. |
 
-**Release rule:** the userscript body (everything after its 17-line header) must be byte-for-byte `content.js`:
+No extension APIs, no permissions. Page world is required to reach X's React/Redux state.
+
+## Release
 
 ```sh
-tail -n +18 x-algo-scroll.user.js | cmp - content.js
+tail -n +18 x-vibe-scroll.user.js | cmp - content.js
 ```
 
-Bump `@version` in the userscript, `const VERSION` in the code (shown in the help) and `"version"` in the manifest together.
+Bump together: `@version`, `const VERSION`, manifest `"version"`.
 
-The script uses no extension APIs and asks for no permissions. It needs the page world to read X's React and Redux state.
+## content.js layout
 
-## Map of `content.js`
+One IIFE, in order:
 
-The file is one IIFE, in this order:
+1. **`X`**: every selector, feature switch and test id taken from x.com. First place to check when X changes.
+2. **Settings**: one JSON object in `localStorage['x-scroll-mode:settings']`. Validated on load; invalid values fall back to defaults.
+3. **Viewer open/close**
+   - `prepare`: sets `X.flag` (`explore_relaunch_enable_immersive_web`), plus `X.profileFlag` for Creator; `screen.width` → 400.
+   - `forget`: deletes the post from X's entity cache, forcing a fresh next-videos request.
+   - `navigate`: `pushState` to `/<user>/status/<id>/mediaViewer` (+ `?mode=profile`), handled by X's router.
+   - `close`, `addressChanged`: restore width, switches and cache.
+4. **Quality**: `findHls` + `applyQuality` set the hls.js level. Fallback: `pickVariant` trims master playlists in X's XHR responses. No own requests.
+5. **Feed**: `step` (X's pager, scroll fallback), wheel (one gesture = one step, 180 ms quiet), drag, `checkCreatorEnd`, skip repeats (post id + media id).
+6. **X overlay**: `xUiGuard` hides it until the video is clicked. `stealth` + `pressX` + `toggleAction` drive X's like/bookmark buttons. `onXControl`, `inXScroller` pass through X's own input while its overlay shows.
+7. **Keys**: one capture-phase `keydown`. Keys never wake the controls.
+8. **UI** (`ui`): shadow root. Styles in `CSS`; icons in `P` (constant SVG via `DOMParser`).
+9. **Loop**: one `requestAnimationFrame`, active only in the viewer: time, progress, guide, caption.
 
-1. **`X` names** (top): every selector, feature switch and test id taken from X's code. When X changes its site, look here first.
-2. **Settings** (`settings`, `saveSettings`): one JSON object in x.com's `localStorage` under `x-scroll-mode:settings`. Every value is checked on load, and anything unknown falls back to its default. Defaults: quality best, speed 1, volume 0.2, Algorithmic feed, skip repeats on, progress bar on, caption box on, tips on, wheel guide on, Glass look, dark, size 100%.
-3. **Opening the viewer**:
-   - `prepare` turns on X's hidden switches (`X.flag`, plus `X.profileFlag` for Creator) and reports a 400 px screen width, because the viewer sends wide screens back to the post.
-   - `forget` drops the post from X's cache so X fetches the full next-videos list.
-   - `navigate` changes the address so X's own router opens the viewer.
-   - `close` and `addressChanged` put everything back on exit.
-4. **Video quality**: the main path sets the level on the video's hls.js instance (`findHls`, `applyQuality`). The fallback trims master playlists in X's own XHR responses (`pickVariant`). The script never makes a request of its own.
-5. **Inside the feed**:
-   - Moving: `step` (X's pager, else a scroll fallback), the wheel handler (one gesture = one video) and a mouse drag.
-   - `checkCreatorEnd` rolls Creator into Algorithmic.
-   - Skip repeats.
-6. **X's own overlay**:
-   - `xUiGuard` keeps it invisible until the user clicks the video.
-   - `stealth` shows it invisibly for a moment when like or bookmark needs X's buttons (`pressX`, `toggleAction`).
-   - `onXControl` and `inXScroller` hand X its own clicks and scrolls while the overlay shows.
-7. **Keys**: one capture-phase `keydown` handler. Keys never wake the controls.
-8. **UI** (`ui`): everything we draw, in a shadow root so X's CSS can't reach it. Styles are the `CSS` string, and icons are SVG bodies in `P`, parsed with `DOMParser`.
-9. **Main loop**: one `requestAnimationFrame` loop that runs only while the viewer is open. It updates the time and progress, the wheel guide and the caption box.
+## Mechanisms
 
-## The refined functions
+**Wake**: `ui.nearControls` (90 px), `wake`, `setIdle`
+- States: `.idle`, `.near` (opacity .45), lit (hover).
+- `setIdle` is blocked while paused, while a menu is open, or during the guide.
+- Buttons `blur()` after a mouse click.
+- The time leaves last and returns first (other items: 150 ms return delay).
+- L/B: `.flash` on that icon for 900 ms.
 
-### Waking the controls: `ui.nearControls`, `wake`, `setIdle`
-- The controls have three states, like the power button:
-  - **Asleep** (`.idle`): only the time shows, dim.
-  - **Near** (`.near`, the mouse within 90 px of the strip's edges): faint.
-  - **Lit**: the mouse is on them.
-- `pointermove` calls `wake()` only when `nearControls` is true. Elsewhere it puts them to sleep after 0.5 s.
-- `setIdle` refuses to sleep while paused, while a menu is open or during the start-up guide.
-- After a mouse click our buttons drop focus, because a focused button kept the strip lit.
-- The time fades last and comes back first: the other items wait 0.15 s to come back and leave at once.
-- **L** and **B** add `.flash` to their button for 0.9 s, so only that icon shows.
+**Caption**: `postRuns` → `fillCaption` → `fitCap` → `placeCap`
+- `postRuns`: `note_tweet` over `full_text`. `richtext_tags` become `{text,b,i}` runs (code-point offsets). `t.co` expanded, media URL dropped, entities decoded.
+- `fillCaption`: text nodes only; `<b>`/`<i>`; `#tag`/`@user` → same-site links; emoji → `.emo` (font stack starts with "Twemoji Mozilla").
+- `fitCap`: height = visible lines when folded.
+- `placeCap`: saved `capSpot` (centre x, bottom y, as viewport fractions), else lower centre above the bar; offset if it would overlap the rail.
+- States `.short` and `.full`. Click toggles them, except on buttons, links, the grip, after a drag (`capDragged`: trusted click within 300 ms of drag end), or after a text selection.
+- Resize: `capEdge` (l/r/t/tl/tr/br + `.capgrip`) → `capW`, `capH`.
 
-### Caption box: `postRuns` → `fillCaption` → `fitCap` → `placeCap`
-- `postRuns(id)` reads the post from X's state:
-  - The long text (`note_tweet`) wins over `full_text`.
-  - It splits the text into runs `{ text, b, i }` from X's rich-text tags (counted in code points).
-  - It expands `t.co` links, drops the media link and decodes `&lt; &gt; &amp;`.
-- `fillCaption(runs)` builds the text with `<b>`/`<i>`, links `#tags` and `@users` (same-site paths), and wraps emoji in `.emo` spans that use the browser's emoji font (Twemoji Mozilla in Firefox). All text goes in as text nodes, never as HTML.
-- `fitCap()` shrinks the box to the lines that show when it's folded, so a long hidden paragraph never leaves blank space.
-- `placeCap()` puts the box at its saved spot (centre x, bottom y), or lower centre above the progress bar. It then steps it aside if it would cover the controls.
-- `capRestSoon` handles resting: unpinned it fades, pinned it dims (unless *Pinned box always awake*). On its first rest, long text folds (`.short`).
-- A click on the box toggles `.full` and `.short`. It is ignored on buttons, links and the grip, after a drag, or when it ends a text selection.
-- Resizing: `capEdge` finds the edge or grip under the pointer. Width and height are saved as `capW` and `capH`.
-- Clicks that end a drag or resize are swallowed for 300 ms (`capDragged`), and only for real (trusted) clicks.
+**Guide**: `introGuide` tours one control per 1.7 s on start, then fades with the rail. `syncGuide` shows all labels, non-overlapping, while help is open. No looping animations.
 
-### Wheel guide: `introGuide`, `syncGuide`
-- On start, `introGuide` runs a tour: one control at a time, 1.7 s each. The controls stay lit until it ends, then both fade together.
-- With the help open, all labels show at once and are spaced so they never overlap.
-- No looping animations, to keep the page light.
+**Power**: `setPower`, `ui.syncPower`
+- Off: Creator → Algorithmic, overlay unguarded, our UI hidden, all handlers gated by `live()`.
+- The button parks top right, `.blink` ×4, then dark until the mouse is near.
 
-### Power: `setPower`, `ui.syncPower`
-- Off keeps the user in the feed: Creator switches to Algorithmic, and X's overlay is unguarded.
-- Our controls, caption box and progress bar hide, and every handler checks `live()` first.
-- The power button parks top right, blinks four times (`.blink`), then goes dark until the mouse comes near.
+**Tips**: `splitTip`, a `MutationObserver` that splits `"Text   Key"` into `data-tip` + `data-key`. `::before` draws the key cap; width from `--kw`.
 
-### Tips with keys: `splitTip`
-- A tip written as `"Like   L"` (three spaces) is split by a `MutationObserver` into `data-tip="Like"` and `data-key="L"`.
-- CSS draws the key as a key cap with `::before`. Its width comes from `--kw`, the key's length, so the tip saves room for it.
+**Outside click**: a `pointerdown` outside the UI with a menu open closes the menu. `eatClick` swallows that press's `mouseup`/`click` so X does not react.
 
-### Clicks outside menus
-- A `pointerdown` outside our UI while a menu is open closes the menu.
-- That press's mouse and click events are then swallowed (`eatClick`), so X doesn't open its overlay.
+## Security rules
 
-## Privacy and safety rules
-
-These hold for every change:
-- **Local only.** No `fetch`, no requests of our own, no remote code, no `eval`, `new Function` or `innerHTML`. Icons are constant SVG parsed with `DOMParser`.
-- **Text as text.** Post text, handles and tips go in through `textContent` or text nodes.
-- **Links stay on x.com.** `window.open` runs only for same-origin URLs, with `noopener`. Handles must match `^\w{1,15}$`, and the avatar must come from `https://pbs.twimg.com/`.
-- **Storage:** only our settings object, in x.com's `localStorage`.
-- **Caption links must stay clickable.** Check #tags, @users and the author link with real clicks after every change.
+- No `fetch`/XHR of our own, remote code, `eval`, `new Function` or `innerHTML`.
+- Untrusted text goes through `textContent` or text nodes only.
+- `window.open` only if `new URL(href).origin === location.origin`, with `noopener`.
+- Handle `^\w{1,15}$`; avatar `^https://pbs\.twimg\.com/`.
+- Storage: the settings object only.
+- Caption links (#tag, @user, author) must pass a real-click test after every change.
 
 ## Testing
 
-There is no test suite in the repository. During development a mock page that copies the parts of x.com the script relies on was driven with Playwright in Chromium (177 checks for 1.0). Before a release:
-1. Load the extension (Firefox: `about:debugging`, Chromium: *Load unpacked*) with Tampermonkey turned off, and try both feeds, the wheel actions, like and bookmark, the caption box links, power off and on, and hiding.
-2. Install the userscript in Tampermonkey with the extension turned off, and repeat.
+No in-repo suite. Development used a Playwright-driven mock of the x.com parts the script uses (177 checks at 1.0). Manual pass before release, one package active at a time:
+- Extension: Firefox `about:debugging`; Chromium *Load unpacked*.
+- Userscript: Tampermonkey.
+- Cover: both feeds, wheel actions, like/bookmark, caption links, power, hide.
