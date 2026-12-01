@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.18
+// @version      1.0.19
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.18'; // keep in step with @version
+  const VERSION = '1.0.19'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -844,10 +844,12 @@
       it.handle ||= postAuthor(id).user ?? '';
       return it;
     },
-    more() {
+    // A click keeps the button lit on this post; a key only flashes it.
+    more(click) {
       const it = this.current();
       if (!it) return toast('Couldn’t tell which video is on screen');
       XVSProfile.feedback(this.profile, it.rec, 'more', this.corpus, Date.now());
+      if (click) this.picked = { id: it.rec.id, kind: 'more' };
       this.save();
       ui.pulseTailored('more');
       toast('More like this', '', 'more');
@@ -2233,7 +2235,7 @@ ${ink}${clear}`;
   .act.rt[aria-pressed="true"] { color: var(--repost); }
   .act.rt[aria-pressed="true"] svg path { fill: none; }
   .act.talk, .root[data-look="minimal"] .rail .act.talk { color: var(--mark); }
-  .act.more.flash { color: var(--repost); }
+  .act.more.flash, .act.more[aria-pressed="true"] { color: var(--repost); }
   .act.less.flash { color: var(--heart); }
   .act.pop-in svg { animation: beat .45s var(--spring); }
   @keyframes beat { 30% { transform: scale(1.35); } }
@@ -2630,6 +2632,8 @@ ${ink}${clear}`;
       if (!seg) return;
       const mode = feedNow();
       if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = mode !== 'tailored'; place(); }
+      const picked = String(tailored.picked?.kind === 'more' && tailored.picked.id === currentTweetId());
+      if (moreBtn.getAttribute('aria-pressed') !== picked) moreBtn.setAttribute('aria-pressed', picked);
       for (const b of seg.querySelectorAll('button')) {
         const yes = b.dataset.mode === mode;
         b.setAttribute('aria-checked', String(yes));
@@ -2670,7 +2674,9 @@ ${ink}${clear}`;
     function pulseTailored(kind) {
       const b = kind === 'more' ? moreBtn : lessBtn;
       if (!b) return;
-      b.classList.add('flash');
+      b.classList.remove('pop-in');
+      void b.offsetWidth;
+      b.classList.add('pop-in', 'flash');
       clearTimeout(b.flashTimer);
       b.flashTimer = setTimeout(() => b.classList.remove('flash'), 900);
     }
@@ -2971,7 +2977,7 @@ ${ink}${clear}`;
       talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'false' });
       talkBtn.onclick = () => toggleComments();
       moreBtn = iconButton('more', 'More like this', 'More like this   +', P.more, { class: 'ib act more', hidden: '' });
-      moreBtn.onclick = () => tailored.more();
+      moreBtn.onclick = () => tailored.more(true);
       lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
 

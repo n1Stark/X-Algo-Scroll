@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.19 (2026-12-01, userscript only, test build)
+
+- Tailored: clicking More keeps it green on that post (also when you come back to it); the `+` key only flashes it. Both give a short pop.
+
 ## 1.0.18 (2026-12-01, userscript only, test build)
 
 - Tailored feed: a third feed beside Algorithmic and Creator, ranked on this device by the engine in `reco/` (joined into the script by `tools/build.js`). It re-ranks each feed page X sends (12 posts) and adds video posts captured from other X pages (Home, profiles); X's own order is untouched in Algorithmic.
