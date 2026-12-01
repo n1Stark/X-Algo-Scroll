@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.24 (2026-12-01, test build, placebo still on)
+
+- Tailored finds new videos: after a More, one search on x.com for that post's topic (its hashtags, then its rarest words; videos only), the same POST request X's search page makes, with X's own query id and web token read from X's main script. Results join the pool; while you watch, each new feed page fetches the next results of that search (once a minute, for 30 min). At most one search per 15 s, the same words once per 10 min. Requests go to x.com only.
+- Placebo build: the search is for trucks and factories.
+
 ## 1.0.23 (2026-12-01, test build)
 
 - Console line per feed page in Tailored (`[X Scroll Mode] Tailored page`: counts and match scores only), and why a page was skipped. For the placebo check; to be removed.

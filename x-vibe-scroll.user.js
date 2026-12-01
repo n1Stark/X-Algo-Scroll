@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.23
+// @version      1.0.24
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.23'; // keep in step with @version
+  const VERSION = '1.0.24'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -697,6 +697,7 @@
     on: true,
     text: 'truck trucks semi truck lorry trailer diesel heavy haul big rig kenworth peterbilt mining truck factory factories manufacturing china chinese production assembly line machine machinery industrial plant',
     hashtags: ['trucks', 'trucking', 'manufacturing', 'factory', 'madeinchina'],
+    query: 'truck OR trucks OR factory OR manufacturing filter:videos',
     weights: { liked: 3, disliked: 0.8, creator: 0.5, fresh: 0.1, prior: 0.05 },
     opts: { variety: 0.1, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 5, top: 200 },
   };
@@ -762,7 +763,7 @@
       if (!item) {
         const rec = XVSFeatures.extract(p);
         XVSFeatures.addToCorpus(this.corpus, rec);
-        item = { rec, result, entry: null, handle: p.handle };
+        item = { rec, result, entry: null, handle: p.handle, src: { text: p.text, hashtags: p.hashtags } };
         this.pool.set(p.id, item);
         if (this.pool.size > POOL_MAX) this.pool.delete(this.pool.keys().next().value);
       }
@@ -843,6 +844,7 @@
         });
         this.recent = this.recent.slice(-20);
       }
+      xSearch.refill();
       if (this.dirty) { this.dirty = false; this.save(); }
       return json;
     },
@@ -855,16 +857,25 @@
       if (!it) {
         const t = getState()?.entities?.tweets?.entities?.[id];
         if (!t) return null;
+        const src = { text: t.full_text ?? t.text ?? '', hashtags: (t.entities?.hashtags ?? []).map((h) => h?.text).filter(Boolean) };
         const rec = XVSFeatures.extract({
-          id, creator: t.user ?? t.user_id_str ?? '', text: t.full_text ?? t.text ?? '',
-          hashtags: (t.entities?.hashtags ?? []).map((h) => h?.text), lang: t.lang, createdAt: Date.parse(t.created_at) || 0,
+          id, creator: t.user ?? t.user_id_str ?? '', ...src, lang: t.lang, createdAt: Date.parse(t.created_at) || 0,
         });
         XVSFeatures.addToCorpus(this.corpus, rec);
-        it = { rec, result: null, entry: null, handle: '' };
+        it = { rec, result: null, entry: null, handle: '', src };
         this.pool.set(id, it);
       }
       it.handle ||= postAuthor(id).user ?? '';
       return it;
+    },
+    // Search words for a post: its hashtags, then its rarest words.
+    query(it) {
+      const src = it.src ?? {};
+      const tags = (src.hashtags ?? []).slice(0, 2).map((h) => `#${h}`);
+      const idf = (w) => -this.corpus.df[XVSFeatures.hash(w) & (XVSFeatures.DIM - 1)];
+      const ws = [...new Set(XVSFeatures.words(src.text).filter(Boolean))].sort((a, b) => idf(b) - idf(a));
+      const pick = [...tags, ...ws].slice(0, 3);
+      return pick.length ? `${pick.join(' OR ')} filter:videos` : '';
     },
     // A like made here counts at once, as the same very weak "more", once per post.
     liked() {
@@ -883,6 +894,7 @@
       XVSProfile.feedback(this.profile, rec, undo ? 'more-undo' : 'more', this.corpus, Date.now());
       if (undo) this.marked.delete(it.rec.id);
       else this.marked.add(it.rec.id);
+      if (!undo) xSearch.forTopic(PLACEBO.on ? PLACEBO.query : this.query(it));
       this.save();
       ui.pulseTailored('more');
       toast(`${undo ? 'More like this · taken back' : 'More like this'}${PLACEBO.on ? ' (placebo test: trucks & factories)' : ''}`, '', 'more');
@@ -963,6 +975,79 @@
       return pending;
     };
   }
+
+  // Candidate discovery for Tailored: after a More, one search on x.com for
+  // that post's topic (videos only), the same request X's search page makes.
+  // The results join the pool; X's next feed page can then play them.
+  // At most one search per 15 s, and the same words once per 10 min; while
+  // you watch, each new feed page fetches the next results of the last
+  // search (once a minute at most, for 30 min after the More).
+  const bottomCursor = (o, d = 0) => {
+    if (!o || typeof o !== 'object' || d > 14) return null;
+    if (o.cursorType === 'Bottom' && typeof o.value === 'string') return o.value;
+    for (const k in o) { const c = bottomCursor(o[k], d + 1); if (c) return c; }
+    return null;
+  };
+  const xSearch = {
+    meta: null,
+    busy: false,
+    last: 0,
+    done: new Map(), // query -> time
+    warned: false,
+    async getMeta() {
+      if (this.meta) return this.meta;
+      const src = [...document.scripts].map((el) => el.src).find((u) => /^https:\/\/abs\.twimg\.com\/responsive-web\/client-web[^/]*\/main\.[^/]+\.js$/.test(u));
+      if (!src) throw new Error('X’s main script not found');
+      const txt = await (await nativeFetch.call(window, src)).text();
+      const m = txt.match(/queryId:"([\w-]+)",operationName:"SearchTimeline",operationType:"query",metadata:\{featureSwitches:\[([^\]]*)\]/);
+      const bearer = txt.match(/"Bearer (AAAAAAAAAAAAAAAAAAAAA[\w%]+)"/)?.[1] ?? txt.match(/"(AAAAAAAAAAAAAAAAAAAAA[\w%]{40,})"/)?.[1];
+      if (!m || !bearer) throw new Error('X’s search request not found');
+      const fs = window.__INITIAL_STATE__?.featureSwitch;
+      const on = (f) => { const v = fs?.user?.config?.[f]?.value ?? fs?.defaultConfig?.[f]?.value; return typeof v === 'boolean' ? v : false; };
+      const features = Object.fromEntries(m[2].split(',').map((f) => f.replace(/"/g, '')).filter(Boolean).map((f) => [f, on(f)]));
+      this.meta = { id: m[1], features, bearer };
+      return this.meta;
+    },
+    topic: null, // { query, cursor, at }
+    // A new feed page arrived: fetch more of the last topic.
+    refill() {
+      const t = this.topic;
+      if (t?.cursor && Date.now() - t.at < 18e5 && Date.now() - this.last > 6e4) this.forTopic(t.query, t.cursor);
+    },
+    async forTopic(query, cursor) {
+      const now = Date.now();
+      if (!query || this.busy || now - this.last < 15e3) return;
+      if (!cursor && now - (this.done.get(query) ?? -Infinity) < 6e5) return;
+      this.busy = true;
+      this.last = now;
+      if (!cursor) { this.done.set(query, now); this.topic = { query, cursor: null, at: now }; }
+      try {
+        const { id, features, bearer } = await this.getMeta();
+        const csrf = document.cookie.match(/(?:^|; )ct0=([^;]+)/)?.[1];
+        if (!csrf) throw new Error('not signed in');
+        const variables = { rawQuery: query, count: 20, querySource: 'typed_query', product: 'Media', ...(cursor && { cursor }) };
+        const res = await nativeFetch.call(window, `/i/api/graphql/${id}/SearchTimeline`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json', 'x-csrf-token': csrf, 'x-twitter-auth-type': 'OAuth2Session', 'x-twitter-active-user': 'yes' },
+          body: JSON.stringify({ variables, features, queryId: id }),
+        });
+        if (!res.ok) throw new Error(`search answered ${res.status}`);
+        const before = tailored.pool.size;
+        const fresh = new Set(tailored.pool.keys());
+        const json = await res.json();
+        tailored.capture(json);
+        if (this.topic?.query === query) this.topic.cursor = bottomCursor(json);
+        const found = [...tailored.pool.keys()].filter((k) => !fresh.has(k) && !tailored.shown.has(k)).length;
+        console.info('[X Scroll Mode] Tailored search', { words: query.split(' OR ').length, next: !!cursor, found, pool: tailored.pool.size, before });
+        if (found && !cursor) toast(`${found} new video${found === 1 ? '' : 's'} on this topic, coming up`, '', 'tailored');
+      } catch (e) {
+        if (!this.warned) { this.warned = true; warn('Tailored search failed:', e.message); }
+      } finally {
+        this.busy = false;
+      }
+    },
+  };
 
   const xhrPatch = {
     done: false,
