@@ -2,7 +2,7 @@
 // Topics and creators are kept apart: "less of this creator" never touches
 // the topic vectors, so the topic keeps its score for other creators.
 const XVSProfile = (() => {
-  const F = typeof require === 'function' ? require('./features.js') : XVSFeatures;
+  const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
   const HALF_LIFE = 30 * 864e5; // 30 days
   // kind: [topic vector, topic weight, creator delta]
   const EFFECT = {
@@ -18,7 +18,8 @@ const XVSProfile = (() => {
       disliked: new Float32Array(F.DIM),
       creators: new Map(), // creator -> weight in [-1, 1]
       hidden: new Set(), // creators marked "less"
-      feedbacks: 0,
+      feedbacks: 0, // more / less presses
+      likes: 0, // X likes counted as weak feedback
       updatedAt: 0,
     };
   }
@@ -50,7 +51,8 @@ const XVSProfile = (() => {
       const w = (p.creators.get(rec.creator) || 0) + creatorDelta;
       p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
     }
-    if (kind !== 'like') p.feedbacks++;
+    if (kind === 'like') p.likes++;
+    else p.feedbacks++;
   }
 
   const unhide = (p, creator) => { p.hidden.delete(creator); p.creators.delete(creator); };
@@ -58,7 +60,7 @@ const XVSProfile = (() => {
   // Plain JSON for storage: only non-zero slots.
   function toJSON(p) {
     const sparse = (a) => { const o = []; a.forEach((w, i) => { if (Math.abs(w) > 1e-6) o.push(i, +w.toFixed(5)); }); return o; };
-    return { v: 1, liked: sparse(p.liked), disliked: sparse(p.disliked), creators: [...p.creators], hidden: [...p.hidden], feedbacks: p.feedbacks, updatedAt: p.updatedAt };
+    return { v: 1, liked: sparse(p.liked), disliked: sparse(p.disliked), creators: [...p.creators], hidden: [...p.hidden], feedbacks: p.feedbacks, likes: p.likes, updatedAt: p.updatedAt };
   }
   function fromJSON(j) {
     const p = create();
@@ -69,6 +71,7 @@ const XVSProfile = (() => {
     for (const [c, w] of j.creators || []) p.creators.set(String(c), Math.max(-1, Math.min(1, +w || 0)));
     for (const c of j.hidden || []) p.hidden.add(String(c));
     p.feedbacks = +j.feedbacks || 0;
+    p.likes = +j.likes || 0;
     p.updatedAt = +j.updatedAt || 0;
     return p;
   }

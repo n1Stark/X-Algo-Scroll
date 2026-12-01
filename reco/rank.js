@@ -3,7 +3,7 @@
 //         + 0.2 freshness + 0.1 X's own rank
 // Hidden creators get -Infinity and are never shown.
 const XVSRank = (() => {
-  const F = typeof require === 'function' ? require('./features.js') : XVSFeatures;
+  const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
   const WEIGHTS = { liked: 1, disliked: 0.8, creator: 0.5, fresh: 0.2, prior: 0.1 };
   const HOUR = 36e5;
 

@@ -4,10 +4,10 @@
 //  - at most 1 post per creator in any 5 slots and 2 in any 20,
 //  - every 5th slot is X's own next pick (explore), so new topics still appear,
 //  - nothing already shown; only the best 200 candidates are considered.
-// With no feedback yet, it keeps X's order and only applies the creator caps.
+// With no feedback or likes yet, it keeps X's order and only applies the creator caps.
 const XVSCompose = (() => {
-  const F = typeof require === 'function' ? require('./features.js') : XVSFeatures;
-  const R = typeof require === 'function' ? require('./rank.js') : XVSRank;
+  const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
+  const R = typeof XVSRank !== 'undefined' ? XVSRank : require('./rank.js');
   const OPTS = { variety: 0.3, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 5, top: 200 };
 
   // Per-creator counts in the last n-1 picks, so a new pick keeps the cap for any n slots.
@@ -20,7 +20,7 @@ const XVSCompose = (() => {
   // candidates: records (new page + cache); returns { order: [rec], explore: [bool], cold }
   function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights }) {
     const ctx = R.context(profile, corpus, now, pageSize, weights);
-    const cold = profile.feedbacks === 0;
+    const cold = profile.feedbacks === 0 && !profile.likes;
     let cand = candidates.filter((r) => !shown.has(r.id) && !profile.hidden.has(r.creator));
     if (cold) cand = cand.filter((r) => Number.isFinite(r.xRank)); // X's own page only
     let score = cand.map((r) => (cold ? -r.xRank : R.score(ctx, r).total));

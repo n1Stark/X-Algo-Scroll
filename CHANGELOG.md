@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.18 (2026-12-01, userscript only, test build)
+
+- Tailored feed: a third feed beside Algorithmic and Creator, ranked on this device by the engine in `reco/` (joined into the script by `tools/build.js`). It re-ranks each feed page X sends (12 posts) and adds video posts captured from other X pages (Home, profiles); X's own order is untouched in Algorithmic.
+- More / Less buttons on the rail in Tailored (keys `+` / `−`). Less hides the creator; Less again within 6 s brings the creator back and marks the topic instead. Hidden creators are skipped.
+- Posts you have liked give a weak starting direction.
+- Data stays in this browser (`localStorage` key `x-vibe-scroll:tailored`); Settings → Clear Tailored data (two clicks).
+
 ## 1.0.16 (2026-12-01, userscript only)
 
 - Firefox: works on a normal reload, not only after a hard refresh. In the script-manager sandbox the script re-runs itself in the page through a script element, which x.com's CSP blocks without its nonce; a hard refresh let the script manager rewrite the header, a normal reload (page from X's service worker) did not. The element now carries the nonce of X's first script and is added before that script runs.
