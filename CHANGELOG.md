@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.35 (2026-12-01, test build)
+
+- Taste tags and search words skip filler: a much longer stop list (it's, same, took, …), no words with apostrophes, and a word is shown as a tag only once two clips taught it (hashtags and typed tags always). Older one-clip tags hide until reinforced.
+- The Taste box updates live while open (new tags pop in), and Super Like / Less keys keep working with it open; it never redraws while you type in it.
+
 ## 1.0.34 (2026-12-01, test build)
 
 - Taste box: a tag button on the rail in Tailored opens what Tailored has learned, as editable tags. More of (green, stronger tags brighter), Less of (red), Hidden creators, and the current search. Type a tag + Enter to add (adds it like a Super Like and searches it); × removes (forgets it in the ranking; for a creator, shows them again). "Search my top tags" searches your three strongest.

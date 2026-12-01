@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.34
+// @version      1.0.35
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.34'; // keep in step with @version
+  const VERSION = '1.0.35'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -725,7 +725,15 @@
   // How much each signal adds to a Taste tag (same scale as the engine).
   const TAG_AMOUNT = { like: 0.35, bookmark: 0.5, repost: 0.6, watched: 0.1, skip: -0.1 };
   // Common words that say nothing about a clip's topic, for search only.
-  const SEARCH_STOP = new Set('off like look watch video videos make made going gonna want know see way even still really much time day today got get one just never ever back down only also people thing things guy guys man woman when then this that what'.split(' '));
+  const SEARCH_STOP = new Set(('off like look watch watching video videos clip clips make made makes making going gonna wanna want wants know knew see seen saw way even still really much many time times day days today tonight '
+    + 'got get gets getting one two three just never ever back down only also people person thing things guy guys man men woman women when then this that what which '
+    + 'same took take takes taking give gave given come came comes coming went goes doing done did does said says say tell told think thought feel felt '
+    + 'new old good bad best better worst great nice big small little long last first next every other another each such own most more less very too '
+    + 'here there where while after before again ever since until about above below over under into onto from with without within through '
+    + 'him her his hers she they them their theirs our ours your yours mine its it\'s i\'m you\'re can\'t don\'t didn\'t won\'t isn\'t '
+    + 'would could should might must shall will can may need needs let lets keep kept put puts set use used try tried trying '
+    + 'yes yeah wow omg lol lmao bro guys literally actually literally basically right left full part side end start well now soon later '
+    + 'something anything nothing everything someone anyone everyone always sometimes often around ago away live real true').split(' '));
   const TAILORED_KEY = 'x-vibe-scroll:tailored';
   // A post's video length and size, for the engine's form tokens.
   const formOf = (media) => {
@@ -747,7 +755,7 @@
       this.seeded = new Set(Array.isArray(saved?.seeded) ? saved.seeded.map(String).slice(-3000) : []);
       this.lessWords = Array.isArray(saved?.lessWords) ? saved.lessWords.map(String).slice(-20) : []; // kept out of searches
       // Taste tags: readable words for what you like, editable in the Taste box.
-      this.tags = new Map(Array.isArray(saved?.tags) ? saved.tags.filter((t) => Array.isArray(t) && typeof t[0] === 'string').map(([w, v, at]) => [w, [+v || 0, +at || 0]]) : []);
+      this.tags = new Map(Array.isArray(saved?.tags) ? saved.tags.filter((t) => Array.isArray(t) && typeof t[0] === 'string').map(([w, v, at, n]) => [w, [+v || 0, +at || 0, +n || 1]]) : []);
       this.hiddenNames = saved?.hiddenNames && typeof saved.hiddenNames === 'object' ? { ...saved.hiddenNames } : {}; // creator id -> @handle
       this.marked = new Set(Array.isArray(saved?.marked) ? saved.marked.map(String).slice(-2000) : []); // posts marked More
       this.corpus = XVSFeatures.corpus();
@@ -762,8 +770,9 @@
     save() {
       try {
         localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000), marked: [...this.marked].slice(-2000), lessWords: this.lessWords,
-          tags: [...this.tags].sort((a, b) => this.tagWeight(b[1]) - this.tagWeight(a[1])).slice(0, 60).map(([w, [v, at]]) => [w, +v.toFixed(3), at]), hiddenNames: this.hiddenNames }));
+          tags: [...this.tags].sort((a, b) => this.tagWeight(b[1]) - this.tagWeight(a[1])).slice(0, 80).map(([w, [v, at, n]]) => [w, +v.toFixed(3), at, n]), hiddenNames: this.hiddenNames }));
       } catch { /* storage unavailable */ }
+      try { ui.refreshTaste(); } catch { /* the UI isn't built yet (posts seeded at start) */ }
     },
     clear() {
       try { localStorage.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
@@ -948,18 +957,22 @@
       this.save();
     },
     // ----- Taste tags (the Taste box) -----
-    tagWeight([v, at]) { return v * 0.5 ** (Math.max(0, Date.now() - at) / XVSProfile.HALF_LIFE); },
+    tagWeight([v, at] = []) { return v * 0.5 ** (Math.max(0, Date.now() - at) / XVSProfile.HALF_LIFE); },
     learn(src, amount) {
       if (!src || !amount) return;
-      const words = [...(src.hashtags ?? []).slice(0, 2).map((h) => String(h).toLowerCase()), ...this.topicWords(src, 3)];
-      for (const w of new Set(words)) {
-        const v = (this.tags.has(w) ? this.tagWeight(this.tags.get(w)) : 0) + amount;
-        if (v > 0.01) this.tags.set(w, [v, Date.now()]);
+      const tags = (src.hashtags ?? []).slice(0, 2).map((h) => String(h).toLowerCase());
+      for (const w of new Set([...tags, ...this.topicWords(src, 3)])) {
+        const old = this.tags.get(w);
+        const v = (old ? this.tagWeight(old) : 0) + amount;
+        // n: how many clips taught it (a hashtag counts as sure)
+        const n = Math.max(old?.[2] ?? 0, 0) + (amount > 0 ? (tags.includes(w) ? 2 : 1) : 0);
+        if (v > 0.01) this.tags.set(w, [v, Date.now(), n]);
         else this.tags.delete(w);
       }
     },
     topTags(n) {
-      return [...this.tags].map(([w, t]) => [w, this.tagWeight(t)]).filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
+      // a word from a single clip is often filler: shown once two clips agree
+      return [...this.tags].filter(([w, t]) => (t[2] ?? 2) >= 2 && !SEARCH_STOP.has(w)).map(([w, t]) => [w, this.tagWeight(t)]).filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
     },
     // A typed tag as an engine record: the word as text and as a hashtag.
     tagRec(w) { return XVSFeatures.extract({ id: `tag:${w}`, creator: '', text: w, hashtags: [w] }); },
@@ -969,7 +982,7 @@
       const w = this.cleanTag(raw);
       if (!w) return;
       this.init();
-      this.tags.set(w, [Math.max(1, this.tags.has(w) ? this.tagWeight(this.tags.get(w)) : 0), Date.now()]);
+      this.tags.set(w, [Math.max(1, this.tags.has(w) ? this.tagWeight(this.tags.get(w)) : 0), Date.now(), 99]); // typed: always shown
       this.removeLess(w, true);
       XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, Date.now());
       this.save();
@@ -1019,7 +1032,7 @@
         const idf = Math.log((this.corpus.n + 1) / (df + 1)) + 1;
         return idf * (df < 2 ? 0.5 : 1) * (1 + (top > 0 ? 2 * Math.max(0, this.profile.liked[slot(w)]) / top : 0));
       };
-      return [...new Set(XVSFeatures.words(src.text).filter((w) => w && !SEARCH_STOP.has(w)))]
+      return [...new Set(XVSFeatures.words(src.text).filter((w) => w && !SEARCH_STOP.has(w) && !/['’]/.test(w)))]
         .map((w) => [w, score(w)]).sort((a, b) => b[1] - a[1]).slice(0, n)
         // search with the word as written (the engine drops a plural s)
         .map(([w]) => String(src.text).toLowerCase().match(new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\p{L}\\p{N}]?`, 'u'))?.[0] ?? w);
@@ -2238,7 +2251,7 @@ ${ink}${clear}`;
       }
       if (settings.off) return; // keys never bring the controls up; only the mouse near them does
       if (ui.owns(t)) {
-        if (t.closest('.pop')) return; // the menu handles its own keys
+        if (t.closest('.pop:not(.tastebox)')) return; // the menu handles its own keys (the Taste box lets them through, so you can watch it learn)
         if (e.code === 'Space' || e.key === 'Enter') return; // Space / Enter activate our buttons
       }
       if (typeof e.key !== 'string') return; // autofill and synthetic keydowns can carry no key
@@ -2538,6 +2551,7 @@ ${ink}${clear}`;
     box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c, var(--muted)); opacity: calc(.45 + .55 * var(--s, 1));
   }
   .chip.more { --c: var(--repost); }
+  .chip.fresh { animation: pop .35s var(--spring); background: color-mix(in srgb, var(--repost) 28%, var(--hover)); }
   .chip.less { --c: var(--heart); }
   .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip .x { flex: none; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; font-size: calc(12px * var(--ts, 1)); line-height: 1; }
@@ -3003,7 +3017,18 @@ ${ink}${clear}`;
       b.flashTimer = setTimeout(() => b.classList.remove('flash'), 900);
     }
     // The Taste box: what Tailored has learned, as tags you can edit.
-    function renderTaste() {
+    let tasteSeen = new Set();
+    // While the box is open it follows along; never while you type in it.
+    function refreshTaste() {
+      if (!tastePop || tastePop.hidden) return;
+      const typingIn = tastePop.querySelector('input:focus');
+      if (typingIn?.value) return;
+      const ph = typingIn?.placeholder;
+      renderTaste(true);
+      placeMenus();
+      if (ph) tastePop.querySelector(`input[placeholder="${ph}"]`)?.focus({ preventScroll: true });
+    }
+    function renderTaste(live) {
       if (!tastePop) return;
       tailored.init();
       const redraw = () => { renderTaste(); placeMenus(); };
@@ -3025,7 +3050,12 @@ ${ink}${clear}`;
       };
       const top = tailored.topTags(14);
       const max = top[0]?.[1] || 1;
-      const more = el('div', { class: 'chips' }, ...top.map(([w, v]) => chip(w, 'more', 0.35 + 0.65 * (v / max), () => tailored.removeMore(w))));
+      const more = el('div', { class: 'chips' }, ...top.map(([w, v]) => {
+        const c = chip(w, 'more', 0.35 + 0.65 * (v / max), () => tailored.removeMore(w));
+        if (live && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
+        return c;
+      }));
+      tasteSeen = new Set(top.map(([w]) => w));
       const less = el('div', { class: 'chips' }, ...tailored.lessWords.map((w) => chip(w, 'less', undefined, () => tailored.removeLess(w))));
       const hidden = [...tailored.profile.hidden];
       const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', undefined, () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
@@ -4020,6 +4050,7 @@ ${ink}${clear}`;
       syncFeed,
       pulseTailored,
       noteDot,
+      refreshTaste,
       syncActions,
       syncComments: () => talkBtn?.setAttribute('aria-pressed', String(commentsOpen)),
       placeCap,
