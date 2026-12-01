@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.33
+// @version      1.0.34
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.33'; // keep in step with @version
+  const VERSION = '1.0.34'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -722,6 +722,8 @@
   // X is handed short pages, so it asks for the next one sooner and a press
   // shows within a few swipes; the posts held back stay in the pool.
   const SHORT_PAGE = 4;
+  // How much each signal adds to a Taste tag (same scale as the engine).
+  const TAG_AMOUNT = { like: 0.35, bookmark: 0.5, repost: 0.6, watched: 0.1, skip: -0.1 };
   // Common words that say nothing about a clip's topic, for search only.
   const SEARCH_STOP = new Set('off like look watch video videos make made going gonna want know see way even still really much time day today got get one just never ever back down only also people thing things guy guys man woman when then this that what'.split(' '));
   const TAILORED_KEY = 'x-vibe-scroll:tailored';
@@ -744,6 +746,9 @@
       this.profile = XVSProfile.fromJSON(saved?.profile);
       this.seeded = new Set(Array.isArray(saved?.seeded) ? saved.seeded.map(String).slice(-3000) : []);
       this.lessWords = Array.isArray(saved?.lessWords) ? saved.lessWords.map(String).slice(-20) : []; // kept out of searches
+      // Taste tags: readable words for what you like, editable in the Taste box.
+      this.tags = new Map(Array.isArray(saved?.tags) ? saved.tags.filter((t) => Array.isArray(t) && typeof t[0] === 'string').map(([w, v, at]) => [w, [+v || 0, +at || 0]]) : []);
+      this.hiddenNames = saved?.hiddenNames && typeof saved.hiddenNames === 'object' ? { ...saved.hiddenNames } : {}; // creator id -> @handle
       this.marked = new Set(Array.isArray(saved?.marked) ? saved.marked.map(String).slice(-2000) : []); // posts marked More
       this.corpus = XVSFeatures.corpus();
       this.pool = new Map(); // post id -> { rec, result, entry, handle }
@@ -756,7 +761,8 @@
     },
     save() {
       try {
-        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000), marked: [...this.marked].slice(-2000), lessWords: this.lessWords }));
+        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000), marked: [...this.marked].slice(-2000), lessWords: this.lessWords,
+          tags: [...this.tags].sort((a, b) => this.tagWeight(b[1]) - this.tagWeight(a[1])).slice(0, 60).map(([w, [v, at]]) => [w, +v.toFixed(3), at]), hiddenNames: this.hiddenNames }));
       } catch { /* storage unavailable */ }
     },
     clear() {
@@ -808,6 +814,7 @@
       for (const [on, kind] of [[p.liked, 'like'], [p.bookmarked, 'bookmark'], [p.reposted, 'repost']]) {
         if (on && this.mark(kind, p.id)) {
           XVSProfile.feedback(this.profile, item.rec, kind, this.corpus, Date.now());
+          this.learn(item.src, TAG_AMOUNT[kind]);
           this.dirty = true;
         }
       }
@@ -937,7 +944,67 @@
       if (!kind) return;
       this.judged.add(w.id); // once per post per visit
       XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, Date.now());
+      this.learn(it.src, TAG_AMOUNT[kind]);
       this.save();
+    },
+    // ----- Taste tags (the Taste box) -----
+    tagWeight([v, at]) { return v * 0.5 ** (Math.max(0, Date.now() - at) / XVSProfile.HALF_LIFE); },
+    learn(src, amount) {
+      if (!src || !amount) return;
+      const words = [...(src.hashtags ?? []).slice(0, 2).map((h) => String(h).toLowerCase()), ...this.topicWords(src, 3)];
+      for (const w of new Set(words)) {
+        const v = (this.tags.has(w) ? this.tagWeight(this.tags.get(w)) : 0) + amount;
+        if (v > 0.01) this.tags.set(w, [v, Date.now()]);
+        else this.tags.delete(w);
+      }
+    },
+    topTags(n) {
+      return [...this.tags].map(([w, t]) => [w, this.tagWeight(t)]).filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
+    },
+    // A typed tag as an engine record: the word as text and as a hashtag.
+    tagRec(w) { return XVSFeatures.extract({ id: `tag:${w}`, creator: '', text: w, hashtags: [w] }); },
+    forget(vec, w) { for (const sl of this.tagRec(w).slots) vec[sl] = 0; },
+    cleanTag(w) { return String(w ?? '').trim().toLowerCase().replace(/^[#@]+/, '').replace(/\s+/g, ' ').slice(0, 40); },
+    addMore(raw) {
+      const w = this.cleanTag(raw);
+      if (!w) return;
+      this.init();
+      this.tags.set(w, [Math.max(1, this.tags.has(w) ? this.tagWeight(this.tags.get(w)) : 0), Date.now()]);
+      this.removeLess(w, true);
+      XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, Date.now());
+      this.save();
+      xSearch.forTopic(`${w} filter:videos`, null, true);
+    },
+    removeMore(w) {
+      this.tags.delete(w);
+      this.forget(this.profile.liked, w);
+      this.save();
+    },
+    addLess(raw) {
+      const w = this.cleanTag(raw);
+      if (!w) return;
+      this.init();
+      this.tags.delete(w);
+      this.forget(this.profile.liked, w);
+      if (!this.lessWords.includes(w)) this.lessWords = [...this.lessWords, w].slice(-20);
+      XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, Date.now());
+      this.save();
+    },
+    removeLess(w, quiet) {
+      if (!this.lessWords.includes(w)) return;
+      this.lessWords = this.lessWords.filter((x) => x !== w);
+      this.forget(this.profile.disliked, w);
+      if (!quiet) this.save();
+    },
+    unhideCreator(id) {
+      XVSProfile.unhide(this.profile, id);
+      delete this.hiddenNames[id];
+      this.save();
+    },
+    searchTop() {
+      const top = this.topTags(3).map(([w]) => (w.includes(' ') ? `"${w}"` : w));
+      if (top.length) xSearch.forTopic(`${top.join(' OR ')} filter:videos`, null, true);
+      return top.length;
     },
     // Search words for a post: its hashtags, then its rarest words.
     // Words that tell the topic: specific (rare overall) but shared with
@@ -970,6 +1037,7 @@
       const it = this.current();
       if (!it || !this.mark(kind, it.rec.id)) return;
       XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, Date.now());
+      this.learn(it.src, TAG_AMOUNT[kind]);
       this.save();
     },
     // First time for this kind on this post? (likes keep their plain-id keys)
@@ -987,6 +1055,7 @@
       XVSProfile.feedback(this.profile, it.rec, undo ? 'more-undo' : 'more', this.corpus, Date.now());
       if (undo) this.marked.delete(it.rec.id);
       else this.marked.add(it.rec.id);
+      this.learn(it.src, undo ? -1 : 1);
       if (!undo) xSearch.forTopic(this.query(it));
       this.save();
       ui.pulseTailored('more');
@@ -1008,6 +1077,7 @@
       const it = this.current();
       if (!it) return toast('Couldn’t tell which video is on screen');
       XVSProfile.feedback(this.profile, it.rec, 'less-creator', this.corpus, Date.now());
+      if (it.handle) this.hiddenNames[it.rec.creator] = it.handle;
       this.lastLess = { rec: it.rec, handle: it.handle, src: it.src, at: Date.now() };
       this.skipped.add(it.rec.id);
       this.save();
@@ -1111,10 +1181,10 @@
       const t = this.topic;
       if (t?.cursor && Date.now() - t.at < 18e5 && Date.now() - this.last > 6e4) this.forTopic(t.query, t.cursor);
     },
-    async forTopic(query, cursor) {
+    async forTopic(query, cursor, byUser) {
       const now = Date.now();
-      if (!query || this.busy || now - this.last < 15e3) return;
-      if (!cursor && now - (this.done.get(query) ?? -Infinity) < 6e5) return;
+      if (!query || this.busy || now - this.last < (byUser ? 3e3 : 15e3)) return;
+      if (!cursor && !byUser && now - (this.done.get(query) ?? -Infinity) < 6e5) return;
       this.busy = true;
       this.last = now;
       if (!cursor) { this.done.set(query, now); this.topic = { query, cursor: null, at: now }; }
@@ -2223,6 +2293,7 @@ ${ink}${clear}`;
     creator: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 20a7.2 7.2 0 0114.4 0"/>',
     tailored: '<path d="M4.5 7h9M17.5 7h2M4.5 17h3M11.5 17h8"/><circle cx="15.5" cy="7" r="2"/><circle cx="9.5" cy="17" r="2"/>',
     more: '<path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/>',
+    taste: '<path d="M3.5 12.3V4.5a1 1 0 011-1h7.8l8.2 8.2a1 1 0 010 1.4l-7.4 7.4a1 1 0 01-1.4 0z" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.4"/>',
     less: '<g transform="rotate(180 12 12)"><path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/></g>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     chev: '<path d="M9.5 6l6 6-6 6"/>',
@@ -2459,6 +2530,32 @@ ${ink}${clear}`;
     border-radius: 50%; background: var(--repost); opacity: 0; pointer-events: none;
   }
   .act.less .dot { background: var(--heart); }
+  .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)); }
+  .chips { display: flex; flex-wrap: wrap; gap: calc(4px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)); }
+  .chip {
+    display: inline-flex; align-items: center; gap: calc(2px * var(--cs, 1)); max-width: 100%; padding: calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(8px * var(--cs, 1));
+    border-radius: calc(999px * var(--cs, 1)); background: var(--hover); color: var(--fg); font-size: calc(11.5px * var(--ts, 1)); font-weight: 500;
+    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c, var(--muted)); opacity: calc(.45 + .55 * var(--s, 1));
+  }
+  .chip.more { --c: var(--repost); }
+  .chip.less { --c: var(--heart); }
+  .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .x { flex: none; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; font-size: calc(12px * var(--ts, 1)); line-height: 1; }
+  .chip .x:hover, .chip .x:focus-visible { background: var(--press); color: var(--fg); outline: none; }
+  .tadd {
+    display: block; width: calc(100% - calc(18px * var(--cs, 1))); margin: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1));
+    border: 0; border-radius: calc(999px * var(--cs, 1)); background: var(--hover); color: var(--fg); font: inherit; font-size: calc(11.5px * var(--ts, 1));
+  }
+  .tadd::placeholder { color: var(--muted); }
+  .tadd:focus { outline: calc(1.5px * var(--cs, 1)) solid var(--muted); outline-offset: 0; }
+  .tnone { padding: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); white-space: normal; }
+  .tq { color: var(--fg); }
+  .tgo {
+    margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)); border: 0; border-radius: calc(999px * var(--cs, 1));
+    background: var(--press); color: var(--fg); font: inherit; font-size: calc(11.5px * var(--ts, 1)); font-weight: 600; cursor: pointer;
+  }
+  .tgo:hover { background: var(--hover); }
+  .tgo:disabled { opacity: .6; cursor: default; }
   .act.noted .dot { animation: noted 1.4s ease-out; }
   @keyframes noted { 0% { opacity: 0; transform: scale(.4); } 15% { opacity: 1; transform: scale(1.25); } 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   .act.pop-in svg { animation: beat .45s var(--spring); }
@@ -2712,10 +2809,11 @@ ${ink}${clear}`;
 
   const ui = (() => {
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
+    let tasteBtn, tastePop;
     let playBtn, likeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
-    const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
+    const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null], [tastePop, tasteBtn]];
     const shown = () => (settings.tucked || settings.off ? pill : rail); // powered off: the parked power button
 
     function el(tag, attrs = {}, ...children) {
@@ -2855,7 +2953,7 @@ ${ink}${clear}`;
     function syncFeed() {
       if (!seg) return;
       const mode = feedNow();
-      if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = mode !== 'tailored'; place(); }
+      if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = tasteBtn.hidden = mode !== 'tailored'; place(); }
       const picked = String(mode === 'tailored' && (tailored.init(), tailored.marked.has(currentTweetId())));
       if (moreBtn.getAttribute('aria-pressed') !== picked) moreBtn.setAttribute('aria-pressed', picked);
       for (const b of seg.querySelectorAll('button')) {
@@ -2903,6 +3001,49 @@ ${ink}${clear}`;
       b.classList.add('pop-in', 'flash');
       clearTimeout(b.flashTimer);
       b.flashTimer = setTimeout(() => b.classList.remove('flash'), 900);
+    }
+    // The Taste box: what Tailored has learned, as tags you can edit.
+    function renderTaste() {
+      if (!tastePop) return;
+      tailored.init();
+      const redraw = () => { renderTaste(); placeMenus(); };
+      const chip = (text, kind, strength, onRemove, label) => {
+        const x = el('button', { type: 'button', class: 'x', 'aria-label': `Remove ${label ?? text}` }, '×');
+        x.onclick = (e) => { e.stopPropagation(); onRemove(); redraw(); };
+        const c = el('span', { class: `chip ${kind}` }, el('span', { class: 'ct' }, text), x);
+        if (strength !== undefined) c.style.setProperty('--s', String(Math.min(1, strength)));
+        return c;
+      };
+      const adder = (placeholder, onAdd) => {
+        const input = el('input', { type: 'text', class: 'tadd', placeholder, maxlength: '40', spellcheck: 'false', 'aria-label': placeholder });
+        input.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter' && input.value.trim()) { onAdd(input.value); redraw(); tastePop.querySelector(`input[placeholder="${placeholder}"]`)?.focus(); }
+          if (e.key === 'Escape') closeAll(true);
+        });
+        return input;
+      };
+      const top = tailored.topTags(14);
+      const max = top[0]?.[1] || 1;
+      const more = el('div', { class: 'chips' }, ...top.map(([w, v]) => chip(w, 'more', 0.35 + 0.65 * (v / max), () => tailored.removeMore(w))));
+      const less = el('div', { class: 'chips' }, ...tailored.lessWords.map((w) => chip(w, 'less', undefined, () => tailored.removeLess(w))));
+      const hidden = [...tailored.profile.hidden];
+      const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', undefined, () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
+      const q = xSearch.topic?.query?.replace(/\s*filter:videos$/, '').replace(/\s+-\S+/g, '');
+      const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
+      go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
+      tastePop.replaceChildren(
+        el('div', { class: 'grp' }, 'More of'),
+        top.length ? more : el('div', { class: 'tnone' }, 'Nothing yet. Super Like a few clips, or add a tag.'),
+        adder('Add a tag…', (v) => tailored.addMore(v)),
+        el('div', { class: 'grp' }, 'Less of'),
+        tailored.lessWords.length ? less : el('div', { class: 'tnone' }, 'Nothing'),
+        adder('Add a word to avoid…', (v) => tailored.addLess(v)),
+        ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
+        el('div', { class: 'grp' }, 'Searching'),
+        el('div', { class: 'tnone tq' }, q ? q.split(' OR ').join(' · ') : 'Nothing yet'),
+        go,
+      );
     }
     // A small dot on More / Less flashes once: noted (green) or less (red).
     function noteDot(kind) {
@@ -3147,7 +3288,8 @@ ${ink}${clear}`;
     function toggle(name) {
       if (name !== 'help' && settings.tucked) toggleTucked(false);
       if (name === 'panel' && settings.collapsed) toggleCollapsed(false);
-      const [pop, button] = { panel: [panel, cogBtn], vol: [volPop, volBtn], help: [help, null] }[name];
+      const [pop, button] = { panel: [panel, cogBtn], vol: [volPop, volBtn], help: [help, null], taste: [tastePop, tasteBtn] }[name];
+      if (pop.hidden && pop === tastePop) renderTaste();
       if (pop.hidden) openMenu(pop, button);
       else closeAll(true);
     }
@@ -3215,6 +3357,8 @@ ${ink}${clear}`;
       lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
       for (const b of [moreBtn, lessBtn]) b.append(el('span', { class: 'dot', 'aria-hidden': 'true' }));
+      tasteBtn = iconButton('taste', 'Your taste: tags and searches', 'Your taste', P.taste, { class: 'ib act taste', hidden: '', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'taste' });
+      tasteBtn.onclick = () => toggle('taste');
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
       prev.onclick = () => step(-1);
@@ -3244,7 +3388,7 @@ ${ink}${clear}`;
       unfold.onclick = () => toggleCollapsed(false);
 
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      rail.append(grip, seg, sep(), likeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, tasteBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
 
       // hide button (E), just below the rail; the controls hide into it
@@ -3638,7 +3782,8 @@ ${ink}${clear}`;
       addEventListener('blur', capEnd);
       addEventListener('resize', placeCap);
       guide = el('div', { class: 'guide', hidden: '', 'aria-hidden': 'true' });
-      wrap.append(startBtn, seekBar, capGroup, rail, pill, volPop, panel, help, guide, toastEl);
+      tastePop = el('div', { class: 'pop panel tastebox', id: 'taste', role: 'dialog', 'aria-label': 'Your taste', hidden: '', tabindex: '-1' });
+      wrap.append(startBtn, seekBar, capGroup, rail, pill, volPop, panel, tastePop, help, guide, toastEl);
       syncTheme();
       syncVolume();
       syncPanel();

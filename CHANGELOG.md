@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.34 (2026-12-01, test build)
+
+- Taste box: a tag button on the rail in Tailored opens what Tailored has learned, as editable tags. More of (green, stronger tags brighter), Less of (red), Hidden creators, and the current search. Type a tag + Enter to add (adds it like a Super Like and searches it); × removes (forgets it in the ranking; for a creator, shows them again). "Search my top tags" searches your three strongest.
+- Taste tags are learned from Super Likes (1), reposts (0.6), bookmarks (0.5), likes (0.35), watched to the end (0.1), quick skips (−0.1); they fade like the rest (half in 30 days). Hidden creators keep their @handle for the box.
+
 ## 1.0.33 (2026-12-01, test build)
 
 - More is now called Super Like (button label, tooltip, keys list, help).
