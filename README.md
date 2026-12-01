@@ -39,7 +39,7 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 - **Controls:** sleep until the mouse is near, fold, hide (**E**), drag
 - **Power:** **Shift + X** hands the feed back to X
 - **Looks:** Glass (light or dark) or Minimal; size 60–130%
-- **Privacy:** no network requests of its own; settings stay in x.com localStorage
+- **Privacy:** no network requests of its own; settings stay in x.com localStorage ([privacy policy](PRIVACY.md))
 
 ## ⌨️ Keys
 
