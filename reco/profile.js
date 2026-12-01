@@ -8,6 +8,8 @@ const XVSProfile = (() => {
   const EFFECT = {
     more: ['liked', 1, 0.3],
     'more-undo': ['liked', -1, -0.3], // a More taken back
+    bookmark: ['liked', 0.5, 0.15],
+    repost: ['liked', 0.6, 0.2],
     watched: ['liked', 0.1, 0.03], // watched to the end or replayed
     skip: ['disliked', 0.1, -0.02], // swiped away within 2 s
     like: ['liked', 0.35, 0.1], // a deliberate but light "more"
@@ -22,7 +24,7 @@ const XVSProfile = (() => {
       creators: new Map(), // creator -> weight in [-1, 1]
       hidden: new Set(), // creators marked "less"
       feedbacks: 0, // more / less presses
-      likes: 0, // weak signals: X likes, watched, skipped
+      likes: 0, // other signals: likes, bookmarks, reposts, watched, skipped
       updatedAt: 0,
     };
   }
@@ -54,7 +56,7 @@ const XVSProfile = (() => {
       const w = (p.creators.get(rec.creator) || 0) + creatorDelta;
       p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
     }
-    if (kind === 'like' || kind === 'watched' || kind === 'skip') p.likes++;
+    if (kind === 'like' || kind === 'bookmark' || kind === 'repost' || kind === 'watched' || kind === 'skip') p.likes++;
     else if (kind === 'more-undo') p.feedbacks = Math.max(0, p.feedbacks - 1);
     else p.feedbacks++;
   }

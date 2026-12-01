@@ -89,3 +89,37 @@ test('bio and mentions: a caption-less clip matches by its creator bio, lighter 
   F.addToCorpus(c, captioned);
   assert.ok(F.similarity(liked, captioned, c) < F.similarity(liked, bare, c));
 });
+
+test('form: same length/shape/quality is a little closer; sharper video ranks a little higher', () => {
+  const F = require('../reco/features.js');
+  const R = require('../reco/rank.js');
+  const P = require('../reco/profile.js');
+  const c = F.corpus();
+  const tall = { dur: 20e3, w: 1080, h: 1920 };
+  const wide = { dur: 400e3, w: 640, h: 360 };
+  const liked = F.extract({ id: 'a', creator: 'x', text: 'volcano lava eruption', form: tall });
+  const same = F.extract({ id: 'b', creator: 'y', text: 'volcano lava flow', form: tall });
+  const other = F.extract({ id: 'c', creator: 'z', text: 'volcano lava flow', form: wide });
+  for (const r of [liked, same, other]) F.addToCorpus(c, r);
+  assert.ok(F.similarity(liked, same, c) > F.similarity(liked, other, c));
+  assert.ok(F.similarity(liked, same, c) - F.similarity(liked, other, c) < 0.1); // form only nudges, topic dominates
+  assert.equal(same.quality, 1);
+  assert.equal(other.quality, 0.2);
+  const p = P.create();
+  P.feedback(p, liked, 'more', c, 1);
+  const ctx = R.context(p, c, 2, 12);
+  assert.ok(R.score(ctx, same).total > R.score(ctx, other).total);
+});
+
+test('likes, bookmarks, reposts and More stack', () => {
+  const F = require('../reco/features.js');
+  const P = require('../reco/profile.js');
+  const c = F.corpus();
+  const r = F.extract({ id: 'a', creator: 'x', text: 'volcano lava eruption' });
+  F.addToCorpus(c, r);
+  const total = (kinds) => { const p = P.create(); for (const k of kinds) P.feedback(p, r, k, c, 1); return [p.liked.reduce((s, v) => s + v, 0), p.creators.get('x')]; };
+  const [t1, c1] = total(['more']);
+  const [t4, c4] = total(['more', 'like', 'bookmark', 'repost']);
+  assert.ok(Math.abs(t4 / t1 - 2.45) < 1e-4);
+  assert.ok(Math.abs(c4 - 0.75) < 1e-6);
+});

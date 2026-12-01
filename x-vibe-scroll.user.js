@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.31
+// @version      1.0.32
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.31'; // keep in step with @version
+  const VERSION = '1.0.32'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -352,7 +352,8 @@
   //
   // Input post (built by the X adapter):
   //   { id, creator, text, hashtags: [], lang, createdAt (ms), xRank,
-  //     bio (creator's profile text, optional), mentions: [] (optional) }
+  //     bio (creator's profile text, optional), mentions: [] (optional),
+  //     form: { dur (ms), w, h } (optional, the video's length and size) }
   // Output record:
   //   { id, creator, lang, createdAt, xRank, slots: Int32Array, tf: Float32Array }
   // Terms are hashed into DIM slots (feature hashing), so any language works
@@ -362,6 +363,10 @@
     const HASHTAG_WEIGHT = 2;
     const BIO_WEIGHT = 0.25;
     const BIO_WEIGHT_NO_CAPTION = 0.6;
+    const FORM_WEIGHT = 0.3;
+    // Quality from the video's short side: sd < 720 <= hd < 1080 <= fhd.
+    const quality = (f) => { const s = Math.min(f.w, f.h); return s >= 1080 ? 'fhd' : s >= 720 ? 'hd' : 'sd'; };
+    const QUALITY_SCORE = { fhd: 1, hd: 0.7, sd: 0.2 };
     const STOP = new Set(('the and for you are with this that from have was were will just what when your they them their then than there here into over about out not but all can get got our its has had how who why too very more most some any one two new now via amp lol omg '
       + 'los las del por con para una que como pero mas este esta esto').split(' '));
     const SHORT_OK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
@@ -414,6 +419,14 @@
       // stronger when the caption says little.
       const bioWeight = ws.filter(Boolean).length < 3 ? BIO_WEIGHT_NO_CAPTION : BIO_WEIGHT;
       for (const w of new Set(words(post.bio).filter(Boolean))) add(w, bioWeight);
+      // The video's form, as light tokens: what you like is learned like a topic.
+      const f = post.form;
+      if (f?.dur > 0) add(`~len:${f.dur < 15e3 ? 'short' : f.dur < 60e3 ? 'mid' : f.dur < 180e3 ? 'long' : 'xlong'}`, FORM_WEIGHT);
+      if (f?.w > 0 && f?.h > 0) {
+        const r = f.w / f.h;
+        add(`~shape:${r < 0.8 ? 'tall' : r <= 1.25 ? 'square' : 'wide'}`, FORM_WEIGHT);
+        add(`~q:${quality(f)}`, FORM_WEIGHT);
+      }
       return tf;
     }
 
@@ -431,6 +444,7 @@
         lang: post.lang || '',
         createdAt: +post.createdAt || 0,
         xRank: Number.isFinite(post.xRank) ? post.xRank : Infinity,
+        quality: post.form?.w > 0 && post.form?.h > 0 ? QUALITY_SCORE[quality(post.form)] : 0.5, // 0..1, unknown = 0.5
         slots,
         tf,
       };
@@ -491,6 +505,8 @@
     const EFFECT = {
       more: ['liked', 1, 0.3],
       'more-undo': ['liked', -1, -0.3], // a More taken back
+      bookmark: ['liked', 0.5, 0.15],
+      repost: ['liked', 0.6, 0.2],
       watched: ['liked', 0.1, 0.03], // watched to the end or replayed
       skip: ['disliked', 0.1, -0.02], // swiped away within 2 s
       like: ['liked', 0.35, 0.1], // a deliberate but light "more"
@@ -505,7 +521,7 @@
         creators: new Map(), // creator -> weight in [-1, 1]
         hidden: new Set(), // creators marked "less"
         feedbacks: 0, // more / less presses
-        likes: 0, // weak signals: X likes, watched, skipped
+        likes: 0, // other signals: likes, bookmarks, reposts, watched, skipped
         updatedAt: 0,
       };
     }
@@ -537,7 +553,7 @@
         const w = (p.creators.get(rec.creator) || 0) + creatorDelta;
         p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
       }
-      if (kind === 'like' || kind === 'watched' || kind === 'skip') p.likes++;
+      if (kind === 'like' || kind === 'bookmark' || kind === 'repost' || kind === 'watched' || kind === 'skip') p.likes++;
       else if (kind === 'more-undo') p.feedbacks = Math.max(0, p.feedbacks - 1);
       else p.feedbacks++;
     }
@@ -572,7 +588,7 @@
   // Hidden creators get -Infinity and are never shown.
   const XVSRank = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
-    const WEIGHTS = { liked: 2, disliked: 0.8, creator: 0.5, fresh: 0.15, prior: 0.05 };
+    const WEIGHTS = { liked: 2, disliked: 0.8, creator: 0.5, fresh: 0.15, prior: 0.05, quality: 0.1 };
     const HOUR = 36e5;
 
     const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };
@@ -603,7 +619,8 @@
       const total = w.liked * liked - w.disliked * disliked
         + w.creator * (p.creators.get(rec.creator) || 0)
         + w.fresh * freshness(ctx.now - rec.createdAt)
-        + w.prior * prior(rec.xRank, ctx.pageSize);
+        + w.prior * prior(rec.xRank, ctx.pageSize)
+        + (w.quality || 0) * ((rec.quality ?? 0.5) - 0.5); // sharper video, a small lift
       return { total, liked, disliked };
     }
 
@@ -708,6 +725,11 @@
   // Common words that say nothing about a clip's topic, for search only.
   const SEARCH_STOP = new Set('off like look watch video videos make made going gonna want know see way even still really much time day today got get one just never ever back down only also people thing things guy guys man woman when then this that what'.split(' '));
   const TAILORED_KEY = 'x-vibe-scroll:tailored';
+  // A post's video length and size, for the engine's form tokens.
+  const formOf = (media) => {
+    const m = (media ?? []).find((x) => x?.type === 'video');
+    return m ? { dur: +m.video_info?.duration_millis || 0, w: +m.original_info?.width || 0, h: +m.original_info?.height || 0 } : null;
+  };
   const GRAPHQL = /\/i\/api\/graphql\//;
   const FEED_PAGE = /\/graphql\/[^/]+\/ImmersiveMedia(?:\?|$)/;
   const POOL_MAX = 300;
@@ -720,7 +742,7 @@
       let saved = null;
       try { saved = JSON.parse(localStorage.getItem(TAILORED_KEY) || 'null'); } catch { /* storage unavailable */ }
       this.profile = XVSProfile.fromJSON(saved?.profile);
-      this.seeded = new Set(Array.isArray(saved?.seeded) ? saved.seeded.map(String).slice(-1000) : []);
+      this.seeded = new Set(Array.isArray(saved?.seeded) ? saved.seeded.map(String).slice(-3000) : []);
       this.lessWords = Array.isArray(saved?.lessWords) ? saved.lessWords.map(String).slice(-20) : []; // kept out of searches
       this.marked = new Set(Array.isArray(saved?.marked) ? saved.marked.map(String).slice(-2000) : []); // posts marked More
       this.corpus = XVSFeatures.corpus();
@@ -734,7 +756,7 @@
     },
     save() {
       try {
-        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-1000), marked: [...this.marked].slice(-2000), lessWords: this.lessWords }));
+        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000), marked: [...this.marked].slice(-2000), lessWords: this.lessWords }));
       } catch { /* storage unavailable */ }
     },
     clear() {
@@ -765,6 +787,9 @@
         lang: l.lang ?? '',
         createdAt: Date.parse(l.created_at) || 0,
         liked: !!l.favorited,
+        bookmarked: !!l.bookmarked,
+        reposted: !!l.retweeted,
+        form: formOf(l.extended_entities?.media),
       };
     },
     add(result, entry) {
@@ -779,11 +804,12 @@
         if (this.pool.size > POOL_MAX) this.pool.delete(this.pool.keys().next().value);
       }
       if (entry) item.entry = entry;
-      // posts you liked on X count as a light "more" (0.35), once each
-      if (p.liked && !this.seeded.has(p.id)) {
-        this.seeded.add(p.id);
-        XVSProfile.feedback(this.profile, item.rec, 'like', this.corpus, Date.now());
-        this.dirty = true;
+      // posts you already liked, bookmarked or reposted on X count, once each
+      for (const [on, kind] of [[p.liked, 'like'], [p.bookmarked, 'bookmark'], [p.reposted, 'repost']]) {
+        if (on && this.mark(kind, p.id)) {
+          XVSProfile.feedback(this.profile, item.rec, kind, this.corpus, Date.now());
+          this.dirty = true;
+        }
       }
       return item;
     },
@@ -869,6 +895,7 @@
         const t = getState()?.entities?.tweets?.entities?.[id];
         if (!t) return null;
         const src = {
+          form: formOf(t.extended_entities?.media),
           text: t.full_text ?? t.text ?? '', hashtags: (t.entities?.hashtags ?? []).map((h) => h?.text).filter(Boolean),
           mentions: (t.entities?.user_mentions ?? []).map((m) => m?.screen_name).filter(Boolean),
           bio: getState()?.entities?.users?.entities?.[t.user]?.description ?? '',
@@ -938,13 +965,19 @@
       const not = this.lessWords.filter((w) => !pick.includes(w)).slice(-3).map((w) => `-${w}`);
       return `${pick.join(' OR ')} ${[...not, 'filter:videos'].join(' ')}`;
     },
-    // A like made here counts at once, as the same light "more", once per post.
-    liked() {
+    // A like, bookmark or repost made here counts at once, once per post.
+    acted(kind) {
       const it = this.current();
-      if (!it || this.seeded.has(it.rec.id)) return;
-      this.seeded.add(it.rec.id);
-      XVSProfile.feedback(this.profile, it.rec, 'like', this.corpus, Date.now());
+      if (!it || !this.mark(kind, it.rec.id)) return;
+      XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, Date.now());
       this.save();
+    },
+    // First time for this kind on this post? (likes keep their plain-id keys)
+    mark(kind, id) {
+      const key = kind === 'like' ? id : `${kind[0]}:${id}`;
+      if (this.seeded.has(key)) return false;
+      this.seeded.add(key);
+      return true;
     },
     // More is remembered per post, like a like: pressed again it is taken back.
     more() {
@@ -2016,7 +2049,7 @@ ${ink}${clear}`;
       const was = await pressX(sel, onSel, confirm);
       if (was === null) return toast(`Couldn’t reach X’s ${kind} button`, 'no X action button for the video on screen', 'warn');
       ui.pulse(kind, !was);
-      if (kind === 'like' && !was && tailored.on()) tailored.liked();
+      if (!was && tailored.on()) tailored.acted(kind); // like, bookmark, repost
       setTimeout(ui.syncActions, 350);
     } finally {
       pressing = false;

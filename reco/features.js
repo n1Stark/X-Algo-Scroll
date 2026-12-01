@@ -2,7 +2,8 @@
 //
 // Input post (built by the X adapter):
 //   { id, creator, text, hashtags: [], lang, createdAt (ms), xRank,
-//     bio (creator's profile text, optional), mentions: [] (optional) }
+//     bio (creator's profile text, optional), mentions: [] (optional),
+//     form: { dur (ms), w, h } (optional, the video's length and size) }
 // Output record:
 //   { id, creator, lang, createdAt, xRank, slots: Int32Array, tf: Float32Array }
 // Terms are hashed into DIM slots (feature hashing), so any language works
@@ -12,6 +13,10 @@ const XVSFeatures = (() => {
   const HASHTAG_WEIGHT = 2;
   const BIO_WEIGHT = 0.25;
   const BIO_WEIGHT_NO_CAPTION = 0.6;
+  const FORM_WEIGHT = 0.3;
+  // Quality from the video's short side: sd < 720 <= hd < 1080 <= fhd.
+  const quality = (f) => { const s = Math.min(f.w, f.h); return s >= 1080 ? 'fhd' : s >= 720 ? 'hd' : 'sd'; };
+  const QUALITY_SCORE = { fhd: 1, hd: 0.7, sd: 0.2 };
   const STOP = new Set(('the and for you are with this that from have was were will just what when your they them their then than there here into over about out not but all can get got our its has had how who why too very more most some any one two new now via amp lol omg '
     + 'los las del por con para una que como pero mas este esta esto').split(' '));
   const SHORT_OK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
@@ -64,6 +69,14 @@ const XVSFeatures = (() => {
     // stronger when the caption says little.
     const bioWeight = ws.filter(Boolean).length < 3 ? BIO_WEIGHT_NO_CAPTION : BIO_WEIGHT;
     for (const w of new Set(words(post.bio).filter(Boolean))) add(w, bioWeight);
+    // The video's form, as light tokens: what you like is learned like a topic.
+    const f = post.form;
+    if (f?.dur > 0) add(`~len:${f.dur < 15e3 ? 'short' : f.dur < 60e3 ? 'mid' : f.dur < 180e3 ? 'long' : 'xlong'}`, FORM_WEIGHT);
+    if (f?.w > 0 && f?.h > 0) {
+      const r = f.w / f.h;
+      add(`~shape:${r < 0.8 ? 'tall' : r <= 1.25 ? 'square' : 'wide'}`, FORM_WEIGHT);
+      add(`~q:${quality(f)}`, FORM_WEIGHT);
+    }
     return tf;
   }
 
@@ -81,6 +94,7 @@ const XVSFeatures = (() => {
       lang: post.lang || '',
       createdAt: +post.createdAt || 0,
       xRank: Number.isFinite(post.xRank) ? post.xRank : Infinity,
+      quality: post.form?.w > 0 && post.form?.h > 0 ? QUALITY_SCORE[quality(post.form)] : 0.5, // 0..1, unknown = 0.5
       slots,
       tf,
     };

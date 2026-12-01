@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.32 (2026-12-01, test build)
+
+- Bookmark (0.5 of a More, creator +0.15) and repost (0.6, +0.2) count, made here or already on X. All signals on one post add up: More + like + bookmark + repost = 2.45 Mores.
+- Video form: length (under 15 s, under 1 min, under 3 min, longer), shape (tall, square, wide) and quality (short side under 720, 720, 1080+) are light tokens (0.3), so the form of clips you like is learned with their topic; sharper video gets a small lift (0.1). Topic stays dominant.
+
 ## 1.0.31 (2026-12-01, test build)
 
 - Quieter feedback: More shows a small green dot on its button instead of a toast (again when the search finds clips); Less shows a red dot. Short toasts only where needed: "Taken back", "Hidden · − again: topic", "Topic instead". The "N new videos" toast is gone.
