@@ -27,7 +27,9 @@ Feedback effects:
 | Action | Topic | Creator |
 | --- | --- | --- |
 | More | liked += post vector | +0.3 |
-| Like (X's like) | liked += 0.1 × post vector | +0.03 |
+| Like (button, L, wheel, or already liked on X) | liked += 0.35 × post vector | +0.1 |
+| Watched to the end or replayed | liked += 0.1 × post vector | +0.03 |
+| Swiped away within 2 s | disliked += 0.1 × post vector | −0.02 |
 | Less (default) | none | hidden |
 | Less → this topic | disliked += post vector | −0.2 |
 

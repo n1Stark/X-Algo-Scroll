@@ -8,9 +8,9 @@ const XVSProfile = (() => {
   const EFFECT = {
     more: ['liked', 1, 0.3],
     'more-undo': ['liked', -1, -0.3], // a More taken back
-    watched: ['liked', 0.15, 0.03], // watched to the end or replayed
+    watched: ['liked', 0.1, 0.03], // watched to the end or replayed
     skip: ['disliked', 0.1, -0.02], // swiped away within 2 s
-    like: ['liked', 0.1, 0.03], // a very weak "more"
+    like: ['liked', 0.35, 0.1], // a deliberate but light "more"
     'less-topic': ['disliked', 1, -0.2],
     'less-creator': [null, 0, 0], // hides the creator, below
   };

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.29
+// @version      1.0.30
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.29'; // keep in step with @version
+  const VERSION = '1.0.30'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -491,9 +491,9 @@
     const EFFECT = {
       more: ['liked', 1, 0.3],
       'more-undo': ['liked', -1, -0.3], // a More taken back
-      watched: ['liked', 0.15, 0.03], // watched to the end or replayed
+      watched: ['liked', 0.1, 0.03], // watched to the end or replayed
       skip: ['disliked', 0.1, -0.02], // swiped away within 2 s
-      like: ['liked', 0.1, 0.03], // a very weak "more"
+      like: ['liked', 0.35, 0.1], // a deliberate but light "more"
       'less-topic': ['disliked', 1, -0.2],
       'less-creator': [null, 0, 0], // hides the creator, below
     };
@@ -779,7 +779,7 @@
         if (this.pool.size > POOL_MAX) this.pool.delete(this.pool.keys().next().value);
       }
       if (entry) item.entry = entry;
-      // posts you liked on X count as a very weak "more", once each
+      // posts you liked on X count as a light "more" (0.35), once each
       if (p.liked && !this.seeded.has(p.id)) {
         this.seeded.add(p.id);
         XVSProfile.feedback(this.profile, item.rec, 'like', this.corpus, Date.now());
@@ -938,7 +938,7 @@
       const not = this.lessWords.filter((w) => !pick.includes(w)).slice(-3).map((w) => `-${w}`);
       return `${pick.join(' OR ')} ${[...not, 'filter:videos'].join(' ')}`;
     },
-    // A like made here counts at once, as the same very weak "more", once per post.
+    // A like made here counts at once, as the same light "more", once per post.
     liked() {
       const it = this.current();
       if (!it || this.seeded.has(it.rec.id)) return;
