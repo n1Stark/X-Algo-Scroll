@@ -8,7 +8,7 @@
 const XVSCompose = (() => {
   const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
   const R = typeof XVSRank !== 'undefined' ? XVSRank : require('./rank.js');
-  const OPTS = { variety: 0.3, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 5, top: 200 };
+  const OPTS = { variety: 0.2, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 6, top: 200 };
 
   // Per-creator counts in the last n-1 picks, so a new pick keeps the cap for any n slots.
   function counts(picks, n) {
@@ -18,7 +18,7 @@ const XVSCompose = (() => {
   }
 
   // candidates: records (new page + cache); returns { order: [rec], explore: [bool], cold }
-  function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights }) {
+  function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights, offset = 0 }) {
     const ctx = R.context(profile, corpus, now, pageSize, weights);
     const cold = profile.feedbacks === 0 && !profile.likes;
     let cand = candidates.filter((r) => !shown.has(r.id) && !profile.hidden.has(r.creator));
@@ -58,7 +58,7 @@ const XVSCompose = (() => {
       let anyFits = false;
       for (let i = 0; i < m && !anyFits; i++) anyFits = alive[i] && fits(i);
       const ok = (i) => alive[i] && (!anyFits || fits(i)); // caps give way only when nothing fits
-      const isExplore = !cold && (k + 1) % opts.exploreEvery === 0;
+      const isExplore = !cold && (offset + k + 1) % opts.exploreEvery === 0; // offset: slots filled on earlier pages
       let pick = isExplore ? byX.find(ok) ?? -1 : -1;
       const explored = pick >= 0;
       if (pick < 0) {

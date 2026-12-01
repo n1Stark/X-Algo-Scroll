@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.24
+// @version      1.0.25
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.24'; // keep in step with @version
+  const VERSION = '1.0.25'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -560,7 +560,7 @@
   // Hidden creators get -Infinity and are never shown.
   const XVSRank = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
-    const WEIGHTS = { liked: 1, disliked: 0.8, creator: 0.5, fresh: 0.2, prior: 0.1 };
+    const WEIGHTS = { liked: 2, disliked: 0.8, creator: 0.5, fresh: 0.15, prior: 0.05 };
     const HOUR = 36e5;
 
     const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };
@@ -608,7 +608,7 @@
   const XVSCompose = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
     const R = typeof XVSRank !== 'undefined' ? XVSRank : require('./rank.js');
-    const OPTS = { variety: 0.3, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 5, top: 200 };
+    const OPTS = { variety: 0.2, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 6, top: 200 };
 
     // Per-creator counts in the last n-1 picks, so a new pick keeps the cap for any n slots.
     function counts(picks, n) {
@@ -618,7 +618,7 @@
     }
 
     // candidates: records (new page + cache); returns { order: [rec], explore: [bool], cold }
-    function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights }) {
+    function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights, offset = 0 }) {
       const ctx = R.context(profile, corpus, now, pageSize, weights);
       const cold = profile.feedbacks === 0 && !profile.likes;
       let cand = candidates.filter((r) => !shown.has(r.id) && !profile.hidden.has(r.creator));
@@ -658,7 +658,7 @@
         let anyFits = false;
         for (let i = 0; i < m && !anyFits; i++) anyFits = alive[i] && fits(i);
         const ok = (i) => alive[i] && (!anyFits || fits(i)); // caps give way only when nothing fits
-        const isExplore = !cold && (k + 1) % opts.exploreEvery === 0;
+        const isExplore = !cold && (offset + k + 1) % opts.exploreEvery === 0; // offset: slots filled on earlier pages
         let pick = isExplore ? byX.find(ok) ?? -1 : -1;
         const explored = pick >= 0;
         if (pick < 0) {
@@ -691,16 +691,20 @@
   // above, from your More / Less presses and your likes. Video posts X loads
   // elsewhere on x.com (Home, profiles) join the pool. Nothing leaves the page.
   // TEST BUILD ONLY (placebo check): More teaches a fixed off-topic probe
-  // (trucks, factories) instead of the post, counts stronger, likes are
+  // (PLACEBO.name) instead of the post, counts stronger, likes are
   // ignored, and data goes to its own key. Remove before release.
   const PLACEBO = {
     on: true,
-    text: 'truck trucks semi truck lorry trailer diesel heavy haul big rig kenworth peterbilt mining truck factory factories manufacturing china chinese production assembly line machine machinery industrial plant',
-    hashtags: ['trucks', 'trucking', 'manufacturing', 'factory', 'madeinchina'],
-    query: 'truck OR trucks OR factory OR manufacturing filter:videos',
+    name: 'volcanoes & lava',
+    text: 'volcano volcanoes lava eruption erupting magma lava flow molten rock crater iceland volcano hawaii kilauea etna ash plume pyroclastic geology',
+    hashtags: ['volcano', 'lava', 'eruption', 'volcanoes'],
+    query: 'volcano OR lava OR eruption OR magma filter:videos',
     weights: { liked: 3, disliked: 0.8, creator: 0.5, fresh: 0.1, prior: 0.05 },
-    opts: { variety: 0.1, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 5, top: 200 },
+    opts: { variety: 0.1, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 6, top: 200 },
   };
+  // X is handed short pages, so it asks for the next one sooner and a press
+  // shows within a few swipes; the posts held back stay in the pool.
+  const SHORT_PAGE = 4;
   const TAILORED_KEY = PLACEBO.on ? 'x-vibe-scroll:tailored-placebo' : 'x-vibe-scroll:tailored';
   const GRAPHQL = /\/i\/api\/graphql\//;
   const FEED_PAGE = /\/graphql\/[^/]+\/ImmersiveMedia(?:\?|$)/;
@@ -722,6 +726,7 @@
       this.recent = []; // records last put into the feed
       this.skipped = new Set();
       this.lastLess = null;
+      this.served = 0; // slots filled this visit, so explore slots continue across pages
     },
     save() {
       try {
@@ -818,7 +823,7 @@
         const candidates = [...this.pool.values()].filter((it) => !this.shown.has(it.rec.id)).map((it) => it.rec);
         const { order } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
-          now: Date.now(), pageSize: page.length, slots: page.length,
+          now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
           ...(PLACEBO.on && { weights: PLACEBO.weights, opts: PLACEBO.opts }),
         });
         // TEST BUILD: one line per page, counts only (no post text or ids)
@@ -841,6 +846,7 @@
           entries.push(e);
           this.shown.add(rec.id);
           this.recent.push(rec);
+          this.served++;
         });
         this.recent = this.recent.slice(-20);
       }
@@ -897,7 +903,7 @@
       if (!undo) xSearch.forTopic(PLACEBO.on ? PLACEBO.query : this.query(it));
       this.save();
       ui.pulseTailored('more');
-      toast(`${undo ? 'More like this · taken back' : 'More like this'}${PLACEBO.on ? ' (placebo test: trucks & factories)' : ''}`, '', 'more');
+      toast(`${undo ? 'More like this · taken back' : 'More like this'}${PLACEBO.on ? ` (placebo test: ${PLACEBO.name})` : ''}`, '', 'more');
     },
     // Less hides the creator; pressed again within 6 s it means the topic instead.
     less() {

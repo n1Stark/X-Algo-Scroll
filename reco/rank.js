@@ -4,7 +4,7 @@
 // Hidden creators get -Infinity and are never shown.
 const XVSRank = (() => {
   const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
-  const WEIGHTS = { liked: 1, disliked: 0.8, creator: 0.5, fresh: 0.2, prior: 0.1 };
+  const WEIGHTS = { liked: 2, disliked: 0.8, creator: 0.5, fresh: 0.15, prior: 0.05 };
   const HOUR = 36e5;
 
   const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };

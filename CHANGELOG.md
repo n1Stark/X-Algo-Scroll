@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.25 (2026-12-01, test build, placebo on)
+
+- Sooner: X is handed 4 posts per feed page instead of 12, so it asks for the next page sooner and a More shows within a few swipes; held-back posts stay in the pool.
+- Stronger: ranking weights liked 2 (was 1), freshness 0.15, X rank 0.05; variety 0.2; X's own pick every 6th slot, counted across pages (`offset` in compose). Offline eval: all 8 checks pass.
+- Placebo twist is now volcanoes & lava.
+
 ## 1.0.24 (2026-12-01, test build, placebo still on)
 
 - Tailored finds new videos: after a More, one search on x.com for that post's topic (its hashtags, then its rarest words; videos only), the same POST request X's search page makes, with X's own query id and web token read from X's main script. Results join the pool; while you watch, each new feed page fetches the next results of that search (once a minute, for 30 min). At most one search per 15 s, the same words once per 10 min. Requests go to x.com only.

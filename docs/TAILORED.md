@@ -19,8 +19,8 @@ Pure functions: no X, no DOM, no storage, no network. Loaded in order features �
 | --- | --- |
 | `features.js` | Post → record: words (`Intl.Segmenter`, any script), adjacent word pairs, hashtags ×2, hashed into 4,096 slots. TF-IDF at scoring time, L2-normalised; cosine similarity |
 | `profile.js` | Feedback → liked and disliked topic vectors (dense, 4,096), creator weights in [−1, 1], hidden creators. 30-day half-life. JSON save/load with validation |
-| `rank.js` | `1.0·cos(liked) − 0.8·cos(disliked) + 0.5·creator + 0.2·freshness + 0.1·X rank`; hidden creator = −∞ |
-| `compose.js` | Greedy slots: score − 0.3 × max similarity to the last 3 picks; ≤1 post per creator in 5 slots, ≤2 in 20; every 5th slot is X's own next pick; never repeats; best 200 candidates only. No feedback yet → X's page in X's order, caps only |
+| `rank.js` | `2·cos(liked) − 0.8·cos(disliked) + 0.5·creator + 0.15·freshness + 0.05·X rank`; hidden creator = −∞ |
+| `compose.js` | Greedy slots: score − 0.2 × max similarity to the last 3 picks; ≤1 post per creator in 5 slots, ≤2 in 20; every 6th slot (counted across pages) is X’s own next pick; never repeats; best 200 candidates only. No feedback yet → X's page in X's order, caps only |
 
 Feedback effects:
 
