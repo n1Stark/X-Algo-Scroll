@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.37 (2026-12-01, test build)
+
+- Comments count: opening a clip's comments (0.2 of a Super Like, creator +0.05); opening the creator's profile from the caption box or the comments (0.15, creator +0.25); opening someone else's profile from the comments counts as comment engagement. Once per clip each.
+
+## 1.0.36 (2026-12-01, test build)
+
+- Shorter memory: taste halves every day (was 30 days), and every new signal pushes older ones back by 3% (half after about 23 signals), so what you do now leads. Taste tags fade the same way.
+- Taste tags glow with strength: weak tags fade out, stronger ones go green, the strongest is a full lime, cyan and magenta gradient with a glow (static, no animation).
+
 ## 1.0.35 (2026-12-01, test build)
 
 - Taste tags and search words skip filler: a much longer stop list (it's, same, took, …), no words with apostrophes, and a word is shown as a tag only once two clips taught it (hashtags and typed tags always). Older one-clip tags hide until reinforced.

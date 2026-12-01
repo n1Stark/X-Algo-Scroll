@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.35
+// @version      1.0.37
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.35'; // keep in step with @version
+  const VERSION = '1.0.37'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -500,13 +500,16 @@
   // the topic vectors, so the topic keeps its score for other creators.
   const XVSProfile = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
-    const HALF_LIFE = 30 * 864e5; // 30 days
+    const HALF_LIFE = 864e5; // 1 day: today's taste leads
+    const STEP_FADE = 0.97; // and every new signal pushes older ones back a little (half after ~23)
     // kind: [topic vector, topic weight, creator delta]
     const EFFECT = {
       more: ['liked', 1, 0.3],
       'more-undo': ['liked', -1, -0.3], // a More taken back
       bookmark: ['liked', 0.5, 0.15],
       repost: ['liked', 0.6, 0.2],
+      comments: ['liked', 0.2, 0.05], // read or opened its comments
+      profile: ['liked', 0.15, 0.25], // opened the creator's profile from the clip
       watched: ['liked', 0.1, 0.03], // watched to the end or replayed
       skip: ['disliked', 0.1, -0.02], // swiped away within 2 s
       like: ['liked', 0.35, 0.1], // a deliberate but light "more"
@@ -536,10 +539,17 @@
       p.updatedAt = Math.max(p.updatedAt, now);
     }
 
+    const WEAK = new Set(['like', 'bookmark', 'repost', 'comments', 'profile', 'watched', 'skip']); // not More / Less presses
+    function fade(p, k) {
+      for (let i = 0; i < F.DIM; i++) { p.liked[i] *= k; p.disliked[i] *= k; }
+      for (const [c, w] of p.creators) if (!p.hidden.has(c)) p.creators.set(c, w * k);
+    }
+
     function feedback(p, rec, kind, corpus, now = Date.now()) {
       const effect = EFFECT[kind];
       if (!effect) throw new Error(`unknown feedback: ${kind}`);
       decay(p, now);
+      if (kind !== 'more-undo') fade(p, STEP_FADE);
       const [target, weight, creatorDelta] = effect;
       if (target) {
         const v = F.vector(rec, corpus);
@@ -553,7 +563,7 @@
         const w = (p.creators.get(rec.creator) || 0) + creatorDelta;
         p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
       }
-      if (kind === 'like' || kind === 'bookmark' || kind === 'repost' || kind === 'watched' || kind === 'skip') p.likes++;
+      if (WEAK.has(kind)) p.likes++;
       else if (kind === 'more-undo') p.feedbacks = Math.max(0, p.feedbacks - 1);
       else p.feedbacks++;
     }
@@ -579,7 +589,7 @@
       return p;
     }
 
-    return { HALF_LIFE, create, decay, feedback, unhide, toJSON, fromJSON };
+    return { HALF_LIFE, STEP_FADE, create, decay, feedback, unhide, toJSON, fromJSON };
   })();
 
   // Tailored feed: one score per candidate. Pure.
@@ -723,7 +733,7 @@
   // shows within a few swipes; the posts held back stay in the pool.
   const SHORT_PAGE = 4;
   // How much each signal adds to a Taste tag (same scale as the engine).
-  const TAG_AMOUNT = { like: 0.35, bookmark: 0.5, repost: 0.6, watched: 0.1, skip: -0.1 };
+  const TAG_AMOUNT = { like: 0.35, bookmark: 0.5, repost: 0.6, comments: 0.2, profile: 0.15, watched: 0.1, skip: -0.1 };
   // Common words that say nothing about a clip's topic, for search only.
   const SEARCH_STOP = new Set(('off like look watch watching video videos clip clips make made makes making going gonna wanna want wants know knew see seen saw way even still really much many time times day days today tonight '
     + 'got get gets getting one two three just never ever back down only also people person thing things guy guys man men woman women when then this that what which '
@@ -935,6 +945,7 @@
       const v = currentVideo();
       const w = this.watching;
       if (w && w.id === id) {
+        if (commentsOpen && !w.comments) { w.comments = true; this.acted('comments'); } // comments opened on this clip
         if (v && Number.isFinite(v.duration) && v.duration > 0) {
           w.dur = v.duration;
           if (v.currentTime < w.last - 1 && w.last > v.duration * 0.8) w.loops++;
@@ -961,6 +972,8 @@
     learn(src, amount) {
       if (!src || !amount) return;
       const tags = (src.hashtags ?? []).slice(0, 2).map((h) => String(h).toLowerCase());
+      // like the engine: each new signal pushes older tags back a little
+      if (amount > 0) for (const [w, t] of this.tags) this.tags.set(w, [this.tagWeight(t) * XVSProfile.STEP_FADE, Date.now(), t[2]]);
       for (const w of new Set([...tags, ...this.topicWords(src, 3)])) {
         const old = this.tags.get(w);
         const v = (old ? this.tagWeight(old) : 0) + amount;
@@ -2028,6 +2041,22 @@ ${ink}${clear}`;
     syncComments();
     ui.syncCaption();
   }
+  // Tailored: opening a profile from the caption box or the comments counts.
+  // The clip's own creator = a profile visit (creator +0.25); anyone else in
+  // its comments = engagement with the clip.
+  addEventListener('click', (e) => {
+    if (!tailored.on() || !inViewer()) return;
+    const path = e.composedPath?.() ?? [];
+    const a = path.find((n) => n instanceof HTMLAnchorElement && n.href);
+    if (!a || !(ui.owns(origin(e)) || inDrawer(origin(e)))) return;
+    let u;
+    try { u = new URL(a.href, location.href); } catch { return; }
+    const handle = u.origin === location.origin && u.pathname.match(/^\/(\w{1,15})\/?$/)?.[1];
+    if (!handle || /^(home|explore|i|search|notifications|messages|settings|compose)$/i.test(handle)) return;
+    const own = handle.toLowerCase() === String(postAuthor(currentTweetId()).user ?? '').toLowerCase();
+    tailored.acted(own ? 'profile' : 'comments');
+  }, true);
+
   // A click outside the comments only closes them (like the menus): it goes
   // nowhere else. Our controls and X's popups (menus, dialogs, hover cards)
   // still work; the viewer itself is a dialog, so only those without the feed.
@@ -2548,10 +2577,25 @@ ${ink}${clear}`;
   .chip {
     display: inline-flex; align-items: center; gap: calc(2px * var(--cs, 1)); max-width: 100%; padding: calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(8px * var(--cs, 1));
     border-radius: calc(999px * var(--cs, 1)); background: var(--hover); color: var(--fg); font-size: calc(11.5px * var(--ts, 1)); font-weight: 500;
-    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c, var(--muted)); opacity: calc(.45 + .55 * var(--s, 1));
+    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c, var(--muted));
   }
-  .chip.more { --c: var(--repost); }
-  .chip.fresh { animation: pop .35s var(--spring); background: color-mix(in srgb, var(--repost) 28%, var(--hover)); }
+  /* More tags: the stronger, the more acid. Weak ones fade out; the strongest
+     is a full lime, cyan, magenta gradient with a glow. --s = strength 0..1 */
+  .chip.more {
+    --c: hsl(150 100% 55% / calc(.35 + .65 * var(--s, 1)));
+    opacity: calc(.4 + .6 * var(--s, 1));
+    background:
+      linear-gradient(100deg,
+        hsl(95 100% 55% / calc(var(--s, 1) * var(--s, 1))),
+        hsl(175 100% 55% / calc(var(--s, 1) * var(--s, 1) * .9)) 55%,
+        hsl(calc(175 + 125 * var(--s, 1)) 100% 62% / calc(var(--s, 1) * var(--s, 1) * var(--s, 1)))),
+      var(--hover);
+    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(160 100% 55% / calc(.55 * var(--s, 1) * var(--s, 1)));
+  }
+  .chip.more.hot { color: #071208; font-weight: 650; }
+  .chip.more.hot .x { color: rgba(7, 18, 8, .6); }
+  .chip.more.max { font-weight: 750; box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(300 100% 70%), 0 0 calc(14px * var(--cs, 1)) hsl(300 100% 62% / .55), 0 0 calc(6px * var(--cs, 1)) hsl(95 100% 55% / .5); }
+  .chip.fresh { animation: pop .35s var(--spring); }
   .chip.less { --c: var(--heart); }
   .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip .x { flex: none; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; font-size: calc(12px * var(--ts, 1)); line-height: 1; }
@@ -3051,7 +3095,9 @@ ${ink}${clear}`;
       const top = tailored.topTags(14);
       const max = top[0]?.[1] || 1;
       const more = el('div', { class: 'chips' }, ...top.map(([w, v]) => {
-        const c = chip(w, 'more', 0.35 + 0.65 * (v / max), () => tailored.removeMore(w));
+        const c = chip(w, 'more', v / max, () => tailored.removeMore(w));
+        if (v / max >= 0.6) c.classList.add('hot'); // bright enough for dark text
+        if (v === max && top.length > 1) c.classList.add('max');
         if (live && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
         return c;
       }));

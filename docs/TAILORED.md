@@ -19,7 +19,7 @@ Pure functions: no X, no DOM, no storage, no network. Loaded in order features �
 | --- | --- |
 | `features.js` | Post → record: words (`Intl.Segmenter`, any script), adjacent word pairs, hashtags ×2, hashed into 4,096 slots. TF-IDF at scoring time, L2-normalised; cosine similarity |
 | `profile.js` | Feedback → liked and disliked topic vectors (dense, 4,096), creator weights in [−1, 1], hidden creators. 30-day half-life. JSON save/load with validation |
-| `rank.js` | `2·cos(liked) − 0.8·cos(disliked) + 0.5·creator + 0.15·freshness + 0.05·X rank + 0.1·(quality − 0.5)`; hidden creator = −∞ |
+| `rank.js` | `2·cos(liked) − 0.8·cos(disliked) + 0.5·creator + 0.15·freshness + 0.05·X rank + 0.1·(quality − 0.5)`; hidden creator = −∞. Profile fades by half per day, and every new signal scales older ones by 0.97 |
 | `compose.js` | Greedy slots: score − 0.2 × max similarity to the last 3 picks; ≤1 post per creator in 5 slots, ≤2 in 20; every 6th slot (counted across pages) is X’s own next pick; never repeats; best 200 candidates only. No feedback yet → X's page in X's order, caps only |
 
 Feedback effects:
@@ -30,6 +30,8 @@ Feedback effects:
 | Like (button, L, wheel, or already liked on X) | liked += 0.35 × post vector | +0.1 |
 | Bookmark (button, B, or already on X) | liked += 0.5 × post vector | +0.15 |
 | Repost (button or already on X) | liked += 0.6 × post vector | +0.2 |
+| Comments opened, or a profile opened from them | liked += 0.2 × post vector | +0.05 |
+| Creator's profile opened from the caption or comments | liked += 0.15 × post vector | +0.25 |
 | Watched to the end or replayed | liked += 0.1 × post vector | +0.03 |
 | Swiped away within 2 s | disliked += 0.1 × post vector | −0.02 |
 | Less (default) | none | hidden |

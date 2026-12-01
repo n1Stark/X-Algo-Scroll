@@ -39,10 +39,10 @@ test('less-creator hides the creator only; the topic keeps its score', () => {
   const before = E.rank.score(E.rank.context(p, c, 1, 12), b).total;
   E.profile.feedback(p, a, 'less-creator', c, 1);
   const ctx = E.rank.context(p, c, 1, 12);
-  assert.strictEqual(E.rank.score(ctx, b).total, before);
+  assert.ok(Math.abs(E.rank.score(ctx, b).total - before) < 1e-6); // the fade scales all topics alike
   assert.strictEqual(E.rank.score(ctx, a).total, -Infinity);
 });
-test('decay halves feedback after 30 days', () => {
+test('decay halves feedback after one half-life', () => {
   const { c, mk } = setup();
   const a = mk('a', 'kitten purr whiskers', 'x');
   const p = E.profile.create();
@@ -120,6 +120,7 @@ test('likes, bookmarks, reposts and More stack', () => {
   const total = (kinds) => { const p = P.create(); for (const k of kinds) P.feedback(p, r, k, c, 1); return [p.liked.reduce((s, v) => s + v, 0), p.creators.get('x')]; };
   const [t1, c1] = total(['more']);
   const [t4, c4] = total(['more', 'like', 'bookmark', 'repost']);
-  assert.ok(Math.abs(t4 / t1 - 2.45) < 1e-4);
-  assert.ok(Math.abs(c4 - 0.75) < 1e-6);
+  const k = P.STEP_FADE; // each new signal fades the older ones a little
+  assert.ok(Math.abs(t4 / t1 - (((k + 0.35) * k + 0.5) * k + 0.6)) < 1e-4);
+  assert.ok(Math.abs(c4 - (((0.3 * k + 0.1) * k + 0.15) * k + 0.2)) < 1e-6);
 });

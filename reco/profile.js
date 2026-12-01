@@ -3,13 +3,16 @@
 // the topic vectors, so the topic keeps its score for other creators.
 const XVSProfile = (() => {
   const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
-  const HALF_LIFE = 30 * 864e5; // 30 days
+  const HALF_LIFE = 864e5; // 1 day: today's taste leads
+  const STEP_FADE = 0.97; // and every new signal pushes older ones back a little (half after ~23)
   // kind: [topic vector, topic weight, creator delta]
   const EFFECT = {
     more: ['liked', 1, 0.3],
     'more-undo': ['liked', -1, -0.3], // a More taken back
     bookmark: ['liked', 0.5, 0.15],
     repost: ['liked', 0.6, 0.2],
+    comments: ['liked', 0.2, 0.05], // read or opened its comments
+    profile: ['liked', 0.15, 0.25], // opened the creator's profile from the clip
     watched: ['liked', 0.1, 0.03], // watched to the end or replayed
     skip: ['disliked', 0.1, -0.02], // swiped away within 2 s
     like: ['liked', 0.35, 0.1], // a deliberate but light "more"
@@ -39,10 +42,17 @@ const XVSProfile = (() => {
     p.updatedAt = Math.max(p.updatedAt, now);
   }
 
+  const WEAK = new Set(['like', 'bookmark', 'repost', 'comments', 'profile', 'watched', 'skip']); // not More / Less presses
+  function fade(p, k) {
+    for (let i = 0; i < F.DIM; i++) { p.liked[i] *= k; p.disliked[i] *= k; }
+    for (const [c, w] of p.creators) if (!p.hidden.has(c)) p.creators.set(c, w * k);
+  }
+
   function feedback(p, rec, kind, corpus, now = Date.now()) {
     const effect = EFFECT[kind];
     if (!effect) throw new Error(`unknown feedback: ${kind}`);
     decay(p, now);
+    if (kind !== 'more-undo') fade(p, STEP_FADE);
     const [target, weight, creatorDelta] = effect;
     if (target) {
       const v = F.vector(rec, corpus);
@@ -56,7 +66,7 @@ const XVSProfile = (() => {
       const w = (p.creators.get(rec.creator) || 0) + creatorDelta;
       p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
     }
-    if (kind === 'like' || kind === 'bookmark' || kind === 'repost' || kind === 'watched' || kind === 'skip') p.likes++;
+    if (WEAK.has(kind)) p.likes++;
     else if (kind === 'more-undo') p.feedbacks = Math.max(0, p.feedbacks - 1);
     else p.feedbacks++;
   }
@@ -82,6 +92,6 @@ const XVSProfile = (() => {
     return p;
   }
 
-  return { HALF_LIFE, create, decay, feedback, unhide, toJSON, fromJSON };
+  return { HALF_LIFE, STEP_FADE, create, decay, feedback, unhide, toJSON, fromJSON };
 })();
 if (typeof module !== 'undefined') module.exports = XVSProfile;
