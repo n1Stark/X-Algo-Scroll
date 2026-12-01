@@ -33,12 +33,12 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 - **Wheel on controls:** play = speed, next = like + move, time = ±1 s, speaker = ±1%
 - **Caption box:** full post text, bold/italic, emoji, #tag and @user links. Fold, pin, move, resize.
 - **Like / bookmark / repost:** **L** / **B** / **R**, through X's own buttons. Repost is a plain repost (no quote); pressing again undoes it. Reposts are public.
-- **Comments:** X's own comment drawer, built into the viewer but switched off by X, open as a glass panel on the right. **T**, the blue button or a click outside closes it. It follows each swipe; posts and x.com links in it open in a new tab.
+- **Comments:** X's own comment drawer, built into the viewer but switched off by X, as a glass panel on the right. Off by default: **T** or the blue button opens it; **T**, the button or a click outside closes it. It follows each swipe; posts and x.com links in it open in a new tab.
 - **Quality and speed:** Auto, Best or fixed height; 0.5×–2×
 - **Skip repeats:** skips seen posts and reposted media, but never on scroll-back
 - **Controls:** sleep until the mouse is near, fold, hide (**E**), drag
 - **Power:** **Shift + X** hands the feed back to X
-- **Looks:** Glass (light or dark) or Minimal; size 75–150%
+- **Looks:** Glass (light or dark) or Minimal; size 60–130%
 - **Privacy:** no network requests of its own; settings stay in x.com localStorage
 
 ## ⌨️ Keys

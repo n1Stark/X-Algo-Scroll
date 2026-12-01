@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.13 (2026-12-01)
+
+- Comments are off by default again on every visit to scroll mode; **T** or the button opens them.
+
+## 1.0.12 (2026-12-01)
+
+- Size 100% lowered to the old 155%. Text grows less than the controls (old 135%), so menus and help stay compact.
+- Type scale tidied to four sizes (10 caps, 11 secondary, 12.5 body, 14 title). Menu and help rows regular weight, bold capped at 700. Key caps follow the text size.
+
+## 1.0.11 (2026-12-01)
+
+- Help opens beside the wheel-guide labels instead of under them, and narrows to the room left.
+
+## 1.0.10 (2026-12-01)
+
+- Size rescaled: the new 100% is the old 165% (lowered in 1.0.12). Steps 60–130% (60% is about the old 100%). The saved size resets to 100%.
+- Like, Bookmark, Repost and Comments icons about 40% bigger, and they now follow the Size setting.
+
 ## 1.0.9 (2026-11-30)
 
 - Click outside the comments now closes them on x.com: the viewer itself sits in X's `#layers`, so only X's popups (menus, dialogs, hover cards) without the feed are exempt.
