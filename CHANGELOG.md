@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.31 (2026-12-01, test build)
+
+- Quieter feedback: More shows a small green dot on its button instead of a toast (again when the search finds clips); Less shows a red dot. Short toasts only where needed: "Taken back", "Hidden · − again: topic", "Topic instead". The "N new videos" toast is gone.
+
 ## 1.0.30 (2026-12-01, test build)
 
 - Weights (share of one More): like 0.35 topic / +0.1 creator (was 0.1 / +0.03), watched to the end 0.1 (was 0.15). Deliberate signals now outweigh passive ones. Applies to likes made here (button, L, wheel) and to posts already liked on X.

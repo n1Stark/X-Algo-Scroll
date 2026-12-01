@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.30
+// @version      1.0.31
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.30'; // keep in step with @version
+  const VERSION = '1.0.31'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -957,7 +957,8 @@
       if (!undo) xSearch.forTopic(this.query(it));
       this.save();
       ui.pulseTailored('more');
-      toast(undo ? 'More like this · taken back' : 'More like this', '', 'more');
+      if (undo) toast('Taken back', '', 'more');
+      else ui.noteDot('more');
     },
     // Less hides the creator; pressed again within 6 s it means the topic instead.
     less() {
@@ -968,7 +969,8 @@
         XVSProfile.feedback(this.profile, prev.rec, 'less-topic', this.corpus, Date.now());
         if (prev.src) this.lessWords = [...this.lessWords, ...this.topicWords(prev.src, 2)].filter((w, i, a) => a.indexOf(w) === i).slice(-20);
         this.save();
-        return toast(`Less of this topic${prev.handle ? ` · @${prev.handle} is back` : ''}`, '', 'less');
+        ui.noteDot('less');
+        return toast('Topic instead', '', 'less');
       }
       const it = this.current();
       if (!it) return toast('Couldn’t tell which video is on screen');
@@ -977,7 +979,8 @@
       this.skipped.add(it.rec.id);
       this.save();
       ui.pulseTailored('less');
-      toast(`${it.handle ? `@${it.handle}` : 'Creator'} hidden in Tailored · − again: less of this topic instead`, '', 'less');
+      ui.noteDot('less');
+      toast('Hidden · − again: topic', '', 'less');
       step(1);
     },
     // Posts already queued in X when their creator was hidden: skip on arrival.
@@ -1101,7 +1104,7 @@
         if (this.topic?.query === query) this.topic.cursor = bottomCursor(json);
         const found = [...tailored.pool.keys()].filter((k) => !fresh.has(k) && !tailored.shown.has(k)).length;
         console.info('[X Scroll Mode] Tailored search', { words: query.split(' OR ').length, next: !!cursor, found, pool: tailored.pool.size, before });
-        if (found && !cursor) toast(`${found} new video${found === 1 ? '' : 's'} on this topic, coming up`, '', 'tailored');
+        if (found && !cursor) ui.noteDot('more');
       } catch (e) {
         if (!this.warned) { this.warned = true; warn('Tailored search failed:', e.message); }
       } finally {
@@ -2418,6 +2421,13 @@ ${ink}${clear}`;
   .act.talk, .root[data-look="minimal"] .rail .act.talk { color: var(--mark); }
   .act.more.flash, .act.more[aria-pressed="true"] { color: var(--repost); }
   .act.less.flash { color: var(--heart); }
+  .act .dot {
+    position: absolute; top: 0; right: 0; width: calc(5px * var(--cs, 1)); height: calc(5px * var(--cs, 1));
+    border-radius: 50%; background: var(--repost); opacity: 0; pointer-events: none;
+  }
+  .act.less .dot { background: var(--heart); }
+  .act.noted .dot { animation: noted 1.4s ease-out; }
+  @keyframes noted { 0% { opacity: 0; transform: scale(.4); } 15% { opacity: 1; transform: scale(1.25); } 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   .act.pop-in svg { animation: beat .45s var(--spring); }
   @keyframes beat { 30% { transform: scale(1.35); } }
 
@@ -2861,6 +2871,16 @@ ${ink}${clear}`;
       clearTimeout(b.flashTimer);
       b.flashTimer = setTimeout(() => b.classList.remove('flash'), 900);
     }
+    // A small dot on More / Less flashes once: noted (green) or less (red).
+    function noteDot(kind) {
+      const b = kind === 'more' ? moreBtn : lessBtn;
+      if (!b) return;
+      b.classList.remove('noted');
+      void b.offsetWidth;
+      b.classList.add('noted', 'flash');
+      clearTimeout(b.dotTimer);
+      b.dotTimer = setTimeout(() => b.classList.remove('noted', 'flash'), 1400);
+    }
     let lastBox = null;
     function syncCollapsed() {
       if (!rail) return;
@@ -3161,6 +3181,7 @@ ${ink}${clear}`;
       moreBtn.onclick = () => tailored.more();
       lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
+      for (const b of [moreBtn, lessBtn]) b.append(el('span', { class: 'dot', 'aria-hidden': 'true' }));
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
       prev.onclick = () => step(-1);
@@ -3820,6 +3841,7 @@ ${ink}${clear}`;
       syncProgress,
       syncFeed,
       pulseTailored,
+      noteDot,
       syncActions,
       syncComments: () => talkBtn?.setAttribute('aria-pressed', String(commentsOpen)),
       placeCap,
