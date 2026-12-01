@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.26 (2026-12-01, test build)
+
+- Placebo removed: More teaches the post's own topic and searches for it; likes count again (weak); data back in `x-vibe-scroll:tailored`. Console lines per page and search stay for tuning.
+
 ## 1.0.25 (2026-12-01, test build, placebo on)
 
 - Sooner: X is handed 4 posts per feed page instead of 12, so it asks for the next page sooner and a More shows within a few swipes; held-back posts stay in the pool.
