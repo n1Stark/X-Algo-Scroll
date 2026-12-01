@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.32
+// @version      1.0.33
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.32'; // keep in step with @version
+  const VERSION = '1.0.33'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -2147,7 +2147,7 @@ ${ink}${clear}`;
     ['R', 'Repost'],
     ['T', 'Comments'],
     ['C', 'Switch to Creator and back'],
-    ['+  −', 'Tailored: more or less like this'],
+    ['+  −', 'Tailored: Super Like or less like this'],
     ['P', 'Progress bar on or off'],
     ['D', 'Caption box on or off'],
     ['E', 'Hide or show the controls'],
@@ -3210,7 +3210,7 @@ ${ink}${clear}`;
       rtBtn.onclick = () => toggleAction('repost');
       talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'false' });
       talkBtn.onclick = () => toggleComments();
-      moreBtn = iconButton('more', 'More like this', 'More like this   +', P.more, { class: 'ib act more', hidden: '' });
+      moreBtn = iconButton('more', 'Super Like', 'Super Like   +', P.more, { class: 'ib act more', hidden: '' });
       moreBtn.onclick = () => tailored.more();
       lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
@@ -3450,7 +3450,7 @@ ${ink}${clear}`;
             ]),
             part('Feeds', [
               [P.related, 'Algorithmic', 'X picks videos like this'],
-              [P.tailored, 'Tailored', 'X’s videos re-ranked here by your + and −'],
+              [P.tailored, 'Tailored', 'X’s videos re-ranked here by your Super Likes (+) and Less (−)'],
               [P.creator, 'Creator', 'This account’s feed, then back'],
               [P.repeat, 'Skip repeats', 'Skips what you’ve seen'],
             ]),

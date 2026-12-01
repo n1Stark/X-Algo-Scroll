@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.33 (2026-12-01, test build)
+
+- More is now called Super Like (button label, tooltip, keys list, help).
+
 ## 1.0.32 (2026-12-01, test build)
 
 - Bookmark (0.5 of a More, creator +0.15) and repost (0.6, +0.2) count, made here or already on X. All signals on one post add up: More + like + bookmark + repost = 2.45 Mores.
