@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.38 (2026-12-01, test build)
+
+Tailored stabilization: reliable evidence, session timescales, steadier discovery. No new features.
+
+- Watching counts qualified playback only: media time that advanced while the clip was on screen, playing, buffered and the tab visible. Seeks and jumps, paused, buffering and hidden-tab time count nothing; speed is accounted for. Watched = 90% of the clip (half of a clip of 2 min+), weaker for clips under 20 s. Automatic loops are neutral; a replay counts only when you jump back with the scroll-mode controls. Leaving before a clip really played is unknown, not dislike; leaving the viewer is never a skip. Judged once per clip, also on viewer exit and page close.
+- One bounded entry per post: Super Like +1 and Less-topic −1 win; like, bookmark, repost and watched combine with diminishing returns up to 0.5; comments and profile visits add at most 0.05 (curiosity). The same action twice counts once.
+- Two layers in the session: everything this session, and recent intent (halves every 4 posts). No per-signal fade, so actions on one post no longer shrink other interests. One slot in six ranks by the whole session so earlier interests keep a seat.
+- Confidence separate from similarity: a lone weak signal no longer scores like a full-strength topic.
+- Undo removes the Super Like's part exactly; no opposite preference is left behind.
+- Session scope: inferred evidence lives in `sessionStorage` (kept on refresh and viewer exit, gone when the tab closes or after 6 h untouched). Typed tags, Less words and hidden creators stay saved. 1.0.37's lasting profile is dropped on first start; those saved choices carry over.
+- Discovery: a queue of up to 4 supported searches; next pages rotate between them. Same limits; on HTTP 429 no search until X's reset time (15 min at least); other errors back off 1–30 min; undone topics are cancelled and late results discarded; empty topics are retired.
+- Console lines are off by default (`localStorage['x-vibe-scroll:debug'] = '1'` for counts).
+- Privacy policy and README now state the search requests (since 1.0.24).
+
 ## 1.0.37 (2026-12-01, test build)
 
 - Comments count: opening a clip's comments (0.2 of a Super Like, creator +0.05); opening the creator's profile from the caption box or the comments (0.15, creator +0.25); opening someone else's profile from the comments counts as comment engagement. Once per clip each.

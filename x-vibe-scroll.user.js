@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.37
+// @version      1.0.38
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -50,8 +50,10 @@
   }
   if (window.__xvsRan) return;
   window.__xvsRan = true;
-  // One line per load, so a failing reload can be told apart from a working one.
-  console.info('[X Scroll Mode] started', { late: Object.hasOwn(window, '__INITIAL_STATE__'), sw: !!navigator.serviceWorker?.controller, page: document.readyState });
+  // Diagnostics, off by default: localStorage['x-vibe-scroll:debug'] = '1' (counts only).
+  const debugOn = (() => { try { return localStorage.getItem('x-vibe-scroll:debug') === '1'; } catch { return false; } })();
+  const debugLog = (...a) => { if (debugOn) console.info('[X Scroll Mode]', ...a); };
+  debugLog('started', { late: Object.hasOwn(window, '__INITIAL_STATE__'), sw: !!navigator.serviceWorker?.controller, page: document.readyState });
 
   // Names taken from X's code. Check here first when X changes.
   const X = {
@@ -86,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.37'; // keep in step with @version
+  const VERSION = '1.0.38'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -495,110 +497,211 @@
     return { DIM, hash, words, terms, extract, corpus, addToCorpus, vector, similarity };
   })();
 
-  // Tailored feed: what you like, from explicit feedback. Pure.
-  // Topics and creators are kept apart: "less of this creator" never touches
-  // the topic vectors, so the topic keeps its score for other creators.
+  // Tailored feed: what you like in this session, as a ledger of posts. Pure.
+  //
+  // Each post you reacted to has one entry with one bounded value, so several
+  // actions on the same post are one piece of evidence, not several:
+  //   - Super Like = +1 and Less (topic) = -1: explicit, they win over the rest;
+  //   - passive signals (like, bookmark, repost, watched) combine with
+  //     diminishing returns and stop at PASSIVE_CAP;
+  //   - curiosity (comments opened, profile visited) adds at most CURIOUS_CAP;
+  //   - a quick skip is a small minus, only when nothing positive was seen.
+  // Two layers are rebuilt from the ledger:
+  //   session = every entry at its value; recent = the same, halved for every
+  //   RECENT_HALF newer posts, so recent intent leads without erasing the rest.
+  // Nothing fades globally per signal, and taking a Super Like back removes the
+  // post's entry exactly. Topics and creators are kept apart: "less of this
+  // creator" never touches the topic vectors.
   const XVSProfile = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
-    const HALF_LIFE = 864e5; // 1 day: today's taste leads
-    const STEP_FADE = 0.97; // and every new signal pushes older ones back a little (half after ~23)
-    // kind: [topic vector, topic weight, creator delta]
+    const RECENT_HALF = 4; // posts
+    const PASSIVE_CAP = 0.5; // a Super Like is 1
+    const CURIOUS_CAP = 0.05;
+    const CREATOR_PASSIVE_CAP = 0.15;
+    const MAX_POSTS = 200;
+    // kind: [class, topic amount, creator delta]
     const EFFECT = {
-      more: ['liked', 1, 0.3],
-      'more-undo': ['liked', -1, -0.3], // a More taken back
-      bookmark: ['liked', 0.5, 0.15],
-      repost: ['liked', 0.6, 0.2],
-      comments: ['liked', 0.2, 0.05], // read or opened its comments
-      profile: ['liked', 0.15, 0.25], // opened the creator's profile from the clip
-      watched: ['liked', 0.1, 0.03], // watched to the end or replayed
-      skip: ['disliked', 0.1, -0.02], // swiped away within 2 s
-      like: ['liked', 0.35, 0.1], // a deliberate but light "more"
-      'less-topic': ['disliked', 1, -0.2],
-      'less-creator': [null, 0, 0], // hides the creator, below
+      more: ['explicit', 1, 0.3],
+      'less-topic': ['explicit', -1, -0.2],
+      like: ['passive', 0.35, 0.1],
+      bookmark: ['passive', 0.5, 0.15],
+      repost: ['passive', 0.6, 0.2],
+      watched: ['passive', 0.1, 0.03], // scaled by clip length (watch.js)
+      skip: ['passive', -0.1, -0.02],
+      comments: ['curious', 0.05, 0],
+      profile: ['curious', 0.05, 0.1],
     };
 
     function create() {
       return {
-        liked: new Float32Array(F.DIM),
-        disliked: new Float32Array(F.DIM),
-        creators: new Map(), // creator -> weight in [-1, 1]
-        hidden: new Set(), // creators marked "less"
-        feedbacks: 0, // more / less presses
-        likes: 0, // other signals: likes, bookmarks, reposts, watched, skipped
-        updatedAt: 0,
+        posts: new Map(), // post id -> { creator, slots, vals, ev: {kind: scale}, explicit, seq, words }
+        hidden: new Set(), // creators marked "less" (saved by the app)
+        muted: new Set(), // slots switched off (tags removed in the Taste box)
+        seq: 0,
+        feedbacks: 0, // entries with a Super Like / Less
+        likes: 0, // entries with passive evidence only
+        _view: null,
       };
     }
 
-    // Fade everything by the time passed since the last change.
-    function decay(p, now) {
-      if (p.updatedAt && now > p.updatedAt) {
-        const k = 0.5 ** ((now - p.updatedAt) / HALF_LIFE);
-        for (let i = 0; i < F.DIM; i++) { p.liked[i] *= k; p.disliked[i] *= k; }
-        for (const [c, w] of p.creators) p.creators.set(c, w * k);
+    // One post's value: { topic in [-1, 1], creator }.
+    function value(e) {
+      if (e.explicit === 'more') return { topic: 1, creator: 0.3 };
+      if (e.explicit === 'less-topic') return { topic: -1, creator: -0.2 };
+      let miss = 1;
+      let curious = 0;
+      let cr = 0;
+      let neg = 0;
+      let negCr = 0;
+      for (const k in e.ev) {
+        const [cls, t, c] = EFFECT[k];
+        const s = e.ev[k];
+        if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
       }
-      p.updatedAt = Math.max(p.updatedAt, now);
+      const pos = Math.min(PASSIVE_CAP, 1 - miss + Math.min(CURIOUS_CAP, curious));
+      if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
+      return { topic: neg, creator: negCr };
     }
 
-    const WEAK = new Set(['like', 'bookmark', 'repost', 'comments', 'profile', 'watched', 'skip']); // not More / Less presses
-    function fade(p, k) {
-      for (let i = 0; i < F.DIM; i++) { p.liked[i] *= k; p.disliked[i] *= k; }
-      for (const [c, w] of p.creators) if (!p.hidden.has(c)) p.creators.set(c, w * k);
+    function recount(p) {
+      p.feedbacks = 0;
+      p.likes = 0;
+      for (const e of p.posts.values()) { if (e.explicit) p.feedbacks++; else p.likes++; }
+      p._view = null;
     }
 
-    function feedback(p, rec, kind, corpus, now = Date.now()) {
-      const effect = EFFECT[kind];
-      if (!effect) throw new Error(`unknown feedback: ${kind}`);
-      decay(p, now);
-      if (kind !== 'more-undo') fade(p, STEP_FADE);
-      const [target, weight, creatorDelta] = effect;
-      if (target) {
-        const v = F.vector(rec, corpus);
-        const arr = p[target];
-        for (let i = 0; i < v.length; i++) arr[rec.slots[i]] += weight * v[i];
-      }
+    // rec: engine record; kind: EFFECT key, 'more-undo' or 'less-creator'.
+    // opts.scale: strength (watch evidence); opts.words: readable tags for the Taste box;
+    // opts.saved / opts.seed: a typed tag (seed = put back at start, as the oldest entry).
+    function feedback(p, rec, kind, corpus, opts = {}) {
       if (kind === 'less-creator') {
         p.hidden.add(rec.creator);
-        p.creators.set(rec.creator, -1);
-      } else if (rec.creator) {
-        const w = (p.creators.get(rec.creator) || 0) + creatorDelta;
-        p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
+        p._view = null;
+        return;
       }
-      if (WEAK.has(kind)) p.likes++;
-      else if (kind === 'more-undo') p.feedbacks = Math.max(0, p.feedbacks - 1);
-      else p.feedbacks++;
+      if (kind === 'more-undo') {
+        const e = p.posts.get(rec.id);
+        if (e?.explicit === 'more') {
+          e.explicit = null;
+          delete e.ev.more;
+          if (!Object.keys(e.ev).length) p.posts.delete(rec.id);
+        }
+        recount(p);
+        return;
+      }
+      const effect = Object.hasOwn(EFFECT, kind) ? EFFECT[kind] : null;
+      if (!effect) throw new Error(`unknown feedback: ${kind}`);
+      let e = p.posts.get(rec.id);
+      if (!e) {
+        const v = F.vector(rec, corpus);
+        e = { creator: rec.creator, slots: Int32Array.from(rec.slots), vals: Float32Array.from(v), ev: {}, explicit: null, seq: 0, words: opts.words || [] };
+        p.posts.set(rec.id, e);
+      }
+      const scale = Math.max(0, Math.min(1, opts.scale ?? 1));
+      e.ev[kind] = Math.max(e.ev[kind] || 0, scale); // the same action twice is still one
+      if (effect[0] === 'explicit') e.explicit = kind;
+      if (opts.words?.length && !e.words.length) e.words = opts.words;
+      if (opts.saved) e.saved = true; // a typed Taste tag: kept by the app across sessions
+      e.seq = opts.seed ? 0 : ++p.seq; // newest evidence leads the recent layer; re-seeded tags start oldest
+      if (p.posts.size > MAX_POSTS) {
+        const drop = [...p.posts].filter(([, x]) => !x.saved).sort((a, b) => a[1].seq - b[1].seq)[0];
+        if (drop) p.posts.delete(drop[0]);
+      }
+      recount(p);
     }
 
-    const unhide = (p, creator) => { p.hidden.delete(creator); p.creators.delete(creator); };
+    // Forget one post's evidence entirely (exact undo).
+    function remove(p, id) { p.posts.delete(id); recount(p); }
+    const unhide = (p, creator) => { p.hidden.delete(creator); p._view = null; };
+    function mute(p, slots) { for (const s of slots) p.muted.add(s); p._view = null; }
+    function unmute(p, slots) { for (const s of slots) p.muted.delete(s); p._view = null; }
 
-    // Plain JSON for storage: only non-zero slots.
+    // The layers, rebuilt when the ledger changes.
+    function view(p) {
+      if (p._view) return p._view;
+      const liked = new Float32Array(F.DIM);
+      const recent = new Float32Array(F.DIM);
+      const disliked = new Float32Array(F.DIM);
+      const creators = new Map();
+      let mass = 0;
+      const order = [...p.posts.values()].sort((a, b) => b.seq - a.seq);
+      order.forEach((e, age) => {
+        const { topic, creator } = value(e);
+        if (creator && e.creator) creators.set(e.creator, Math.max(-1, Math.min(1, (creators.get(e.creator) || 0) + creator)));
+        if (!topic) return;
+        const arr = topic > 0 ? liked : disliked;
+        const w = Math.abs(topic);
+        const r = topic > 0 ? w * 0.5 ** (age / RECENT_HALF) : 0;
+        for (let i = 0; i < e.slots.length; i++) {
+          const s = e.slots[i];
+          if (p.muted.has(s)) continue;
+          arr[s] += w * e.vals[i];
+          if (r) recent[s] += r * e.vals[i];
+        }
+        if (topic > 0) mass += w;
+      });
+      for (const c of p.hidden) creators.set(c, -1);
+      p._view = { liked, recent, disliked, creators, mass };
+      return p._view;
+    }
+
+    // Taste tags from the ledger: word -> [weight, posts that taught it].
+    function tags(p) {
+      const out = new Map();
+      for (const e of p.posts.values()) {
+        const { topic } = value(e);
+        if (topic <= 0) continue;
+        for (const w of e.words) { const t = out.get(w) || [0, 0]; out.set(w, [t[0] + topic, t[1] + (e.saved ? 99 : 1)]); }
+      }
+      return out;
+    }
+
+    const r5 = (x) => +x.toFixed(4);
+    // Plain JSON for session storage. Hidden creators are saved by the app.
     function toJSON(p) {
-      const sparse = (a) => { const o = []; a.forEach((w, i) => { if (Math.abs(w) > 1e-6) o.push(i, +w.toFixed(5)); }); return o; };
-      return { v: 1, liked: sparse(p.liked), disliked: sparse(p.disliked), creators: [...p.creators], hidden: [...p.hidden], feedbacks: p.feedbacks, likes: p.likes, updatedAt: p.updatedAt };
+      return {
+        v: 2,
+        seq: p.seq,
+        posts: [...p.posts].filter(([, e]) => !e.saved).map(([id, e]) => [id, e.creator, [...e.slots], [...e.vals].map(r5), e.ev, e.explicit, e.seq, e.words]),
+        muted: [...p.muted],
+      };
     }
     function fromJSON(j) {
       const p = create();
-      if (j?.v !== 1) return p;
-      const fill = (a, o) => { for (let i = 0; i + 1 < (o || []).length; i += 2) if (o[i] >= 0 && o[i] < F.DIM) a[o[i]] = +o[i + 1] || 0; };
-      fill(p.liked, j.liked);
-      fill(p.disliked, j.disliked);
-      for (const [c, w] of j.creators || []) p.creators.set(String(c), Math.max(-1, Math.min(1, +w || 0)));
-      for (const c of j.hidden || []) p.hidden.add(String(c));
-      p.feedbacks = +j.feedbacks || 0;
-      p.likes = +j.likes || 0;
-      p.updatedAt = +j.updatedAt || 0;
+      if (j?.v !== 2 || !Array.isArray(j.posts)) return p;
+      p.seq = +j.seq || 0;
+      for (const row of j.posts) {
+        if (!Array.isArray(row)) continue;
+        const [id, creator, slots, vals, ev, explicit, seq, words] = row;
+        if (!Array.isArray(slots) || !Array.isArray(vals) || slots.length !== vals.length) continue;
+        if (slots.some((s) => !(s >= 0 && s < F.DIM))) continue;
+        const clean = {};
+        for (const k of Object.keys(ev || {})) if (Object.hasOwn(EFFECT, k)) clean[k] = Math.max(0, Math.min(1, +ev[k] || 0));
+        p.posts.set(String(id), {
+          creator: String(creator ?? ''), slots: Int32Array.from(slots), vals: Float32Array.from(vals, (x) => +x || 0), ev: clean,
+          explicit: explicit === 'more' || explicit === 'less-topic' ? explicit : null, seq: +seq || 0,
+          words: Array.isArray(words) ? words.map(String).slice(0, 6) : [],
+        });
+      }
+      for (const s of j.muted || []) if (s >= 0 && s < F.DIM) p.muted.add(s | 0);
+      recount(p);
       return p;
     }
 
-    return { HALF_LIFE, STEP_FADE, create, decay, feedback, unhide, toJSON, fromJSON };
+    return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
   })();
 
   // Tailored feed: one score per candidate. Pure.
-  //   score = 1.0 cos(liked, x) - 0.8 cos(disliked, x) + 0.5 creator
-  //         + 0.2 freshness + 0.1 X's own rank
-  // Hidden creators get -Infinity and are never shown.
+  //   score = 1.0 match(session) + 1.0 match(recent) - 0.8 match(disliked)
+  //         + 0.5 creator + 0.15 freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
+  // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
+  // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
+  // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
+  // full-strength topic. Hidden creators get -Infinity and are never shown.
   const XVSRank = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
-    const WEIGHTS = { liked: 2, disliked: 0.8, creator: 0.5, fresh: 0.15, prior: 0.05, quality: 0.1 };
+    const P = typeof XVSProfile !== 'undefined' ? XVSProfile : require('./profile.js');
+    const WEIGHTS = { liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.15, prior: 0.05, quality: 0.1, shrink: 1 };
     const HOUR = 36e5;
 
     const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };
@@ -610,28 +713,44 @@
 
     // Precompute what does not depend on the candidate.
     function context(profile, corpus, now, pageSize, weights = WEIGHTS) {
-      return { profile, corpus, now, pageSize, w: weights, nLiked: norm(profile.liked), nDisliked: norm(profile.disliked) };
+      const v = P.view(profile);
+      const w = { ...WEIGHTS, ...weights };
+      return { profile, v, corpus, now, pageSize, w, nLiked: norm(v.liked), nRecent: norm(v.recent), nDisliked: norm(v.disliked) };
     }
 
+    // total: blended score; session: the same with the session layer standing
+    // in for recent intent (used for slots kept for earlier interests).
     function score(ctx, rec) {
       const p = ctx.profile;
-      if (p.hidden.has(rec.creator)) return { total: -Infinity, liked: 0, disliked: 0 };
+      if (p.hidden.has(rec.creator)) return { total: -Infinity, session: -Infinity, liked: 0, recent: 0, disliked: 0, sim: 0 };
       const v = F.vector(rec, ctx.corpus);
+      const L = ctx.v.liked;
+      const R = ctx.v.recent;
+      const D = ctx.v.disliked;
       let dl = 0;
+      let dr = 0;
       let dd = 0;
       for (let i = 0; i < v.length; i++) {
-        dl += p.liked[rec.slots[i]] * v[i];
-        dd += p.disliked[rec.slots[i]] * v[i];
+        const s = rec.slots[i];
+        dl += L[s] * v[i];
+        dr += R[s] * v[i];
+        dd += D[s] * v[i];
       }
-      const liked = ctx.nLiked ? dl / ctx.nLiked : 0;
-      const disliked = ctx.nDisliked ? dd / ctx.nDisliked : 0;
       const w = ctx.w;
-      const total = w.liked * liked - w.disliked * disliked
-        + w.creator * (p.creators.get(rec.creator) || 0)
+      const liked = ctx.nLiked ? dl / (ctx.nLiked + w.shrink) : 0;
+      const recent = ctx.nRecent ? dr / (ctx.nRecent + w.shrink) : 0;
+      const disliked = ctx.nDisliked ? dd / (ctx.nDisliked + w.shrink) : 0;
+      const base = -w.disliked * disliked
+        + w.creator * (ctx.v.creators.get(rec.creator) || 0)
         + w.fresh * freshness(ctx.now - rec.createdAt)
         + w.prior * prior(rec.xRank, ctx.pageSize)
         + (w.quality || 0) * ((rec.quality ?? 0.5) - 0.5); // sharper video, a small lift
-      return { total, liked, disliked };
+      return {
+        total: base + w.liked * liked + w.recent * recent,
+        session: base + (w.liked + w.recent) * liked,
+        liked, recent, disliked,
+        sim: ctx.nLiked ? dl / ctx.nLiked : 0, // plain cosine, for diagnostics
+      };
     }
 
     return { WEIGHTS, freshness, prior, context, score };
@@ -641,13 +760,16 @@
   // Greedy, slot by slot:
   //  - best score after a variety penalty (similarity to the last 3 picks),
   //  - at most 1 post per creator in any 5 slots and 2 in any 20,
-  //  - every 5th slot is X's own next pick (explore), so new topics still appear,
+  //  - every 6th slot is X's own next pick (native order, discovery), so new
+  //    topics still appear,
+  //  - every 6th slot, offset by 3, ranks by the whole session's interests
+  //    without the recent-intent layer, so earlier interests keep a seat,
   //  - nothing already shown; only the best 200 candidates are considered.
   // With no feedback or likes yet, it keeps X's order and only applies the creator caps.
   const XVSCompose = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
     const R = typeof XVSRank !== 'undefined' ? XVSRank : require('./rank.js');
-    const OPTS = { variety: 0.2, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 6, top: 200 };
+    const OPTS = { variety: 0.2, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 6, sessionEvery: 6, sessionAt: 3, top: 200 };
 
     // Per-creator counts in the last n-1 picks, so a new pick keeps the cap for any n slots.
     function counts(picks, n) {
@@ -662,16 +784,19 @@
       const cold = profile.feedbacks === 0 && !profile.likes;
       let cand = candidates.filter((r) => !shown.has(r.id) && !profile.hidden.has(r.creator));
       if (cold) cand = cand.filter((r) => Number.isFinite(r.xRank)); // X's own page only
-      let score = cand.map((r) => (cold ? -r.xRank : R.score(ctx, r).total));
-      // Only the best TOP (plus X's own page, for explore slots) can win a slot;
-      // cutting the rest keeps the slot loop cheap for a big cache.
+      const scored = cand.map((r) => (cold ? null : R.score(ctx, r)));
+      let score = cand.map((r, i) => (cold ? -r.xRank : scored[i].total));
+      let wide = cand.map((r, i) => (cold ? -r.xRank : scored[i].session));
+      // Only the best TOP by either score (plus X's own page, for explore slots)
+      // can win a slot; cutting the rest keeps the slot loop cheap for a big cache.
       if (cand.length > opts.top) {
-        const keep = [...cand.keys()].sort((a, b) => score[b] - score[a]).slice(0, opts.top);
-        const set = new Set(keep);
+        const set = new Set([...cand.keys()].sort((a, b) => score[b] - score[a]).slice(0, opts.top));
+        for (const i of [...cand.keys()].sort((a, b) => wide[b] - wide[a]).slice(0, opts.top >> 2)) set.add(i);
         cand.forEach((r, i) => { if (Number.isFinite(r.xRank)) set.add(i); });
         const idx = [...set];
         cand = idx.map((i) => cand[i]);
         score = idx.map((i) => score[i]);
+        wide = idx.map((i) => wide[i]);
       }
       const m = cand.length;
       const alive = new Uint8Array(m).fill(1);
@@ -698,13 +823,15 @@
         for (let i = 0; i < m && !anyFits; i++) anyFits = alive[i] && fits(i);
         const ok = (i) => alive[i] && (!anyFits || fits(i)); // caps give way only when nothing fits
         const isExplore = !cold && (offset + k + 1) % opts.exploreEvery === 0; // offset: slots filled on earlier pages
+        const sessionSlot = !cold && opts.sessionEvery > 0 && (offset + k + 1) % opts.sessionEvery === opts.sessionAt % opts.sessionEvery;
+        const sc = sessionSlot ? wide : score;
         let pick = isExplore ? byX.find(ok) ?? -1 : -1;
         const explored = pick >= 0;
         if (pick < 0) {
           let best = -Infinity;
           for (let i = 0; i < m; i++) {
             if (!ok(i)) continue;
-            let s = score[i];
+            let s = sc[i];
             if (useVariety) {
               let mx = 0;
               for (let w = 0; w < win; w++) if (sims[w][i] > mx) mx = sims[w][i];
@@ -723,6 +850,193 @@
     }
 
     return { OPTS, compose };
+  })();
+
+  // Tailored feed: how a clip was watched, from playback samples. Pure.
+  //
+  // Counts qualified playback: media time that advanced while the clip was
+  // visible and playing, the tab was showing and the player had data. Seeks,
+  // jumps, paused or buffering time and hidden tabs add nothing. Media time is
+  // what counts, so 2x speed covers the clip in half the wall time; an advance
+  // faster than the playback rate allows is a jump and is dropped.
+  //
+  // Sample (one per tick, ~250 ms):
+  //   { now (ms), ct (s), dur (s), rate, paused, seeking, ready, hidden, visible }
+  // judge() turns the finished observation into weak evidence or null (unknown).
+  const XVSWatch = (() => {
+    const OPTS = {
+      slack: 0.3, // s of media time allowed beyond rate x wall time (timer jitter)
+      maxGap: 1500, // ms between samples; longer gaps (throttled tab) count nothing
+      minPlayed: 1, // s of qualified playback before anything is judged
+      skipUnder: 2, // s: left after playing less than this = weak "less"
+      skipMinDur: 8, // s: only for clips at least this long
+      fullShortLen: 20, // s: a full watch of a shorter clip counts less
+      minLenFactor: 0.3,
+      longClip: 120, // s: from here, watching half the clip counts as watched
+      replayMin: 3, // s of qualified playback after a deliberate replay
+    };
+
+    function start(id) {
+      return { id, q: 0, dur: 0, lastT: null, lastCt: 0, lastOk: false, loops: 0, seeks: 0, replayAt: null };
+    }
+
+    function step(s, x, o = OPTS) {
+      if (Number.isFinite(x.dur) && x.dur > 0) s.dur = x.dur;
+      const rate = Number.isFinite(x.rate) && x.rate > 0 ? x.rate : 0;
+      const ok = !!x.visible && !x.hidden && !x.paused && !x.seeking && !!x.ready && rate > 0 && Number.isFinite(x.ct);
+      if (x.seeking) s.seeks++;
+      if (ok && s.lastOk && s.lastT != null) {
+        const wall = (x.now - s.lastT) / 1000;
+        const media = x.ct - s.lastCt;
+        if (media < 0) s.loops++; // looped or sought back: nothing counted for this step
+        else if (wall > 0 && wall * 1000 <= o.maxGap && media <= wall * rate + o.slack) s.q += media;
+        else if (wall * 1000 <= o.maxGap) s.seeks++; // a jump forward: dropped
+        // else: a long gap (throttled tab): dropped
+      }
+      s.lastT = x.now;
+      s.lastCt = Number.isFinite(x.ct) ? x.ct : s.lastCt;
+      s.lastOk = ok;
+      return s;
+    }
+
+    // A seek made with our own controls (wheel, keys, bar). Back to the start
+    // from the second half = a deliberate replay. X's automatic loop is not one.
+    function userSeek(s, from, to) {
+      if (s.dur > 0 && to < from && from >= s.dur * 0.5 && to <= s.dur * 0.2) s.replayAt = s.q;
+      return s;
+    }
+
+    // how = 'swipe' (moved to another clip) or 'exit' (left the viewer, page hidden).
+    // Returns { kind: 'watched' | 'skip', scale } or null when intent is unknown.
+    function judge(s, how = 'swipe', o = OPTS) {
+      if (!s || !(s.dur > 0) || s.q < o.minPlayed) return null; // never really played: unknown
+      const frac = Math.min(1, s.q / s.dur);
+      const lenFactor = Math.max(o.minLenFactor, Math.min(1, s.dur / o.fullShortLen));
+      const replayed = s.replayAt != null && s.q - s.replayAt >= Math.min(o.replayMin, s.dur * 0.3);
+      if (frac >= 0.9 || (s.dur >= o.longClip && frac >= 0.5) || replayed) return { kind: 'watched', scale: lenFactor };
+      if (how === 'swipe' && s.q < o.skipUnder && s.dur >= o.skipMinDur && !s.loops && !s.seeks) return { kind: 'skip', scale: 1 }; // sought around: intent unclear
+      return null; // partly watched: neutral
+    }
+
+    return { OPTS, start, step, userSeek, judge };
+  })();
+
+  // Tailored feed: which search to run next, if any. Pure: no network.
+  //
+  // A small queue of supported queries (a Super Liked post's topic, a typed
+  // tag), so the latest search does not decide all further retrieval:
+  //   - a new query runs at once when the limits allow, else waits its turn;
+  //   - refills (next pages) go to the query with the fewest pages per unit of
+  //     support, so earlier supported interests keep getting candidates;
+  //   - a query whose support is taken back (Super Like undone, tag removed) is
+  //     dropped; its in-flight request is cancelled and late results discarded.
+  // Limits: one request at a time; 15 s between searches (3 s when you ask);
+  // the same words once per 10 min; next pages once a minute, for 30 min after
+  // the query was added. On HTTP 429: wait for the server's reset time (at
+  // least 15 min). On other errors: back off 1, 2, 4 ... 30 min. A query is
+  // retired when X has no next page or two pages in a row bring nothing new.
+  const XVSDiscover = (() => {
+    const OPTS = {
+      size: 4, gap: 15e3, userGap: 3e3, sameQuery: 6e5, refillGap: 6e4, window: 18e5,
+      backoff: 6e4, backoffMax: 18e5, rateLimit: 9e5, emptyPages: 2,
+    };
+
+    function create() {
+      return { queue: [], last: -Infinity, busy: null, blockedUntil: 0, errors: 0, done: new Map(), stats: { sent: 0, ok: 0, failed: 0, limited: 0, dropped: 0, stale: 0 } };
+    }
+
+    const allowed = (d, now, gap) => !d.busy && now >= d.blockedUntil && now - d.last >= gap;
+
+    function begin(d, entry, now) {
+      const job = { query: entry.query, cursor: entry.cursor, owner: entry.owner, entry };
+      d.busy = job;
+      d.last = now;
+      entry.started = true;
+      entry.ranAt = now;
+      if (!entry.cursor) d.done.set(entry.query, now);
+      d.stats.sent++;
+      return job;
+    }
+
+    // A new supported query. Returns a job to run now, or null.
+    function add(d, { query, owner, support = 1, byUser = false }, now, o = OPTS) {
+      if (!query) return null;
+      let entry = d.queue.find((e) => e.query === query);
+      if (entry) {
+        entry.support = Math.max(entry.support, support);
+        entry.owners.add(owner);
+        if (!byUser) return null; // already queued or running
+      } else {
+        if (!byUser && now - (d.done.get(query) ?? -Infinity) < o.sameQuery) return null;
+        entry = { query, owner, owners: new Set([owner]), support, cursor: null, started: false, runs: 0, empty: 0, at: now, ranAt: -Infinity, retired: false };
+        d.queue.unshift(entry);
+        if (d.queue.length > o.size) {
+          // evict the least supported idle query, oldest first
+          const idle = d.queue.filter((e) => e !== entry && d.busy?.entry !== e);
+          const out = idle.sort((a, b) => a.support - b.support || a.at - b.at)[0];
+          if (out) d.queue.splice(d.queue.indexOf(out), 1);
+        }
+      }
+      if (entry.started && !byUser) return null;
+      if (byUser) entry.cursor = null; // asked again: from the first page
+      return allowed(d, now, byUser ? o.userGap : o.gap) ? begin(d, entry, now) : null;
+    }
+
+    // Support taken back. Returns the running job to cancel, if it was this one.
+    function remove(d, owner) {
+      let cancel = null;
+      for (const e of [...d.queue]) {
+        e.owners.delete(owner);
+        if (e.owners.size) continue;
+        d.queue.splice(d.queue.indexOf(e), 1);
+        d.stats.dropped++;
+        if (d.busy?.entry === e) cancel = d.busy;
+      }
+      return cancel;
+    }
+
+    // A feed page arrived: maybe fetch more for one queued query.
+    function next(d, now, o = OPTS) {
+      if (!allowed(d, now, o.gap)) return null;
+      const live = d.queue.filter((e) => !e.retired && now - e.at < o.window);
+      const fresh = live.find((e) => !e.started); // waited for its first turn
+      if (fresh) return begin(d, fresh, now);
+      if (now - d.last <= o.refillGap) return null; // as 1.0.37: more than a minute
+      const more = live.filter((e) => e.cursor).sort((a, b) => (a.runs + 1) / a.support - (b.runs + 1) / b.support || a.ranAt - b.ranAt)[0];
+      return more ? begin(d, more, now) : null;
+    }
+
+    // Is a finished job still wanted? (false: its query was dropped meanwhile)
+    const current = (d, job) => d.queue.includes(job.entry);
+
+    // res: { ok, status, retryAfter (ms), cursor, found }
+    function done(d, job, res, now, o = OPTS) {
+      if (d.busy === job) d.busy = null;
+      const e = job.entry;
+      if (res.ok) {
+        d.errors = 0;
+        d.stats.ok++;
+        if (!current(d, job)) { d.stats.stale++; return; }
+        e.runs++;
+        e.cursor = res.cursor || null;
+        e.empty = res.found ? 0 : e.empty + 1;
+        if (!e.cursor || e.empty >= o.emptyPages) e.retired = true;
+        return;
+      }
+      d.stats.failed++;
+      if (res.status === 429) {
+        d.stats.limited++;
+        d.blockedUntil = now + Math.max(o.rateLimit, Math.min(res.retryAfter || 0, 2 * 36e5));
+        return;
+      }
+      if (!e.runs) e.started = false; // first page failed: try again after the wait
+      if (res.aborted) return;
+      d.errors++;
+      d.blockedUntil = now + Math.min(o.backoffMax, o.backoff * 2 ** (d.errors - 1));
+      if (res.status >= 400 && res.status < 500) e.retired = true; // this query is refused: don't repeat it
+    }
+
+    return { OPTS, create, add, remove, next, current, done };
   })();
   // </reco>
 
@@ -744,7 +1058,9 @@
     + 'would could should might must shall will can may need needs let lets keep kept put puts set use used try tried trying '
     + 'yes yeah wow omg lol lmao bro guys literally actually literally basically right left full part side end start well now soon later '
     + 'something anything nothing everything someone anyone everyone always sometimes often around ago away live real true').split(' '));
-  const TAILORED_KEY = 'x-vibe-scroll:tailored';
+  const TAILORED_KEY = 'x-vibe-scroll:tailored'; // saved choices: typed tags, Less words, hidden creators
+  const SESSION_KEY = 'x-vibe-scroll:tailored-session'; // this tab's session: what you did, inferred
+  const SESSION_IDLE = 6 * 36e5; // a session left alone this long starts over (restored tabs)
   // A post's video length and size, for the engine's form tokens.
   const formOf = (media) => {
     const m = (media ?? []).find((x) => x?.type === 'video');
@@ -753,39 +1069,58 @@
   const GRAPHQL = /\/i\/api\/graphql\//;
   const FEED_PAGE = /\/graphql\/[^/]+\/ImmersiveMedia(?:\?|$)/;
   const POOL_MAX = 300;
+  const readJSON = (store, key) => { try { return JSON.parse(store.getItem(key) || 'null'); } catch { return null; } };
+  const cleanList = (a, n) => (Array.isArray(a) ? a.filter((w) => typeof w === 'string' && w && w.length <= 40).slice(-n) : []);
+  // Session layers and saved choices (docs/TAILORED.md, "What is kept"):
+  //  - inferred evidence (Super Likes, Less on a topic, likes, watching, ...)
+  //    lives in sessionStorage: kept on refresh and viewer exit, gone when the
+  //    tab or browser closes (or after 6 h untouched);
+  //  - typed tags, Less words and hidden creators are your choices and stay
+  //    in localStorage until you remove them or clear Tailored data.
   const tailored = {
     ready: false,
     on: () => settings.feed === 'tailored',
     init() {
       if (this.ready) return;
       this.ready = true;
-      let saved = null;
-      try { saved = JSON.parse(localStorage.getItem(TAILORED_KEY) || 'null'); } catch { /* storage unavailable */ }
-      this.profile = XVSProfile.fromJSON(saved?.profile);
-      this.seeded = new Set(Array.isArray(saved?.seeded) ? saved.seeded.map(String).slice(-3000) : []);
-      this.lessWords = Array.isArray(saved?.lessWords) ? saved.lessWords.map(String).slice(-20) : []; // kept out of searches
-      // Taste tags: readable words for what you like, editable in the Taste box.
-      this.tags = new Map(Array.isArray(saved?.tags) ? saved.tags.filter((t) => Array.isArray(t) && typeof t[0] === 'string').map(([w, v, at, n]) => [w, [+v || 0, +at || 0, +n || 1]]) : []);
-      this.hiddenNames = saved?.hiddenNames && typeof saved.hiddenNames === 'object' ? { ...saved.hiddenNames } : {}; // creator id -> @handle
-      this.marked = new Set(Array.isArray(saved?.marked) ? saved.marked.map(String).slice(-2000) : []); // posts marked More
+      const saved = readJSON(localStorage, TAILORED_KEY);
+      const sess = readJSON(sessionStorage, SESSION_KEY);
+      const live = sess?.v === 2 && Date.now() - (+sess.at || 0) < SESSION_IDLE;
+      this.profile = XVSProfile.fromJSON(live ? sess.profile : null);
+      this.seeded = new Set(live && Array.isArray(sess.seeded) ? sess.seeded.map(String).slice(-3000) : []); // signals counted this session
+      // 1.0.37 kept a lasting profile; only its explicit choices carry over
+      const old = saved && saved.v !== 2;
+      this.typed = cleanList(old ? (saved.tags ?? []).filter((t) => Array.isArray(t) && t[3] === 99).map((t) => t[0]) : saved?.typed, 40);
+      this.lessWords = cleanList(saved?.lessWords, 20); // kept out of searches
+      for (const c of (old ? saved.profile?.hidden : saved?.hidden) ?? []) this.profile.hidden.add(String(c));
+      const names = saved?.hiddenNames && typeof saved.hiddenNames === 'object' ? saved.hiddenNames : {};
+      this.hiddenNames = Object.fromEntries(Object.entries(names).filter(([id, h]) => this.profile.hidden.has(id) && /^\w{1,15}$/.test(h))); // creator id -> @handle
       this.corpus = XVSFeatures.corpus();
-      this.pool = new Map(); // post id -> { rec, result, entry, handle }
+      for (const w of this.typed) XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, seed: true, words: [w] });
+      for (const w of this.lessWords) XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true, seed: true });
+      this.pool = new Map(); // post id -> { rec, result, entry, handle, src }
       this.shown = new Set(); // ids already put into X's feed
       this.recent = []; // records last put into the feed
       this.skipped = new Set();
       this.lastLess = null;
-      this.judged = new Set();
+      this.watching = null;
       this.served = 0; // slots filled this visit, so explore slots continue across pages
+      this.stats = { pages: 0, relevantInPool: 0, relevantServed: 0 };
+      if (old) this.save();
     },
     save() {
       try {
-        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000), marked: [...this.marked].slice(-2000), lessWords: this.lessWords,
-          tags: [...this.tags].sort((a, b) => this.tagWeight(b[1]) - this.tagWeight(a[1])).slice(0, 80).map(([w, [v, at, n]]) => [w, +v.toFixed(3), at, n]), hiddenNames: this.hiddenNames }));
+        localStorage.setItem(TAILORED_KEY, JSON.stringify({ v: 2, typed: this.typed, lessWords: this.lessWords, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames }));
+      } catch { /* storage unavailable */ }
+      try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ v: 2, at: Date.now(), profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000) }));
       } catch { /* storage unavailable */ }
       try { ui.refreshTaste(); } catch { /* the UI isn't built yet (posts seeded at start) */ }
     },
     clear() {
       try { localStorage.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
+      try { sessionStorage.removeItem(SESSION_KEY); } catch { /* storage unavailable */ }
+      xSearch.reset();
       this.ready = false;
       this.init();
     },
@@ -829,11 +1164,10 @@
         if (this.pool.size > POOL_MAX) this.pool.delete(this.pool.keys().next().value);
       }
       if (entry) item.entry = entry;
-      // posts you already liked, bookmarked or reposted on X count, once each
+      // posts you already liked, bookmarked or reposted on X count, once per session
       for (const [on, kind] of [[p.liked, 'like'], [p.bookmarked, 'bookmark'], [p.reposted, 'repost']]) {
         if (on && this.mark(kind, p.id)) {
-          XVSProfile.feedback(this.profile, item.rec, kind, this.corpus, Date.now());
-          this.learn(item.src, TAG_AMOUNT[kind]);
+          XVSProfile.feedback(this.profile, item.rec, kind, this.corpus, { words: this.tagWords(item.src) });
           this.dirty = true;
         }
       }
@@ -883,13 +1217,18 @@
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
         });
-        // TEST BUILD: one line per page, counts only (no post text or ids)
+        // Scarcity vs ranking: how many close matches the pool held, and how
+        // many of them were served (counts only, no post text or ids).
         const ctx = XVSRank.context(this.profile, this.corpus, Date.now(), page.length);
-        console.info('[X Scroll Mode] Tailored page', {
-          fromX: page.length, fromCache: order.filter((r) => !Number.isFinite(r.xRank)).length,
-          moved: order.filter((r, i) => r.xRank !== i).length, pool: this.pool.size,
-          presses: this.profile.feedbacks, cold: this.profile.feedbacks === 0 && !this.profile.likes,
-          match: order.map((r) => +XVSRank.score(ctx, r).liked.toFixed(2)),
+        const close = (r) => XVSRank.score(ctx, r).sim >= 0.3;
+        const inPool = ctx.nLiked ? candidates.filter(close).length : 0;
+        const served = ctx.nLiked ? order.filter(close).length : 0;
+        this.stats.pages++;
+        this.stats.relevantInPool = inPool;
+        this.stats.relevantServed += served;
+        debugLog('Tailored page', {
+          fromX: page.length, fromCache: order.filter((r) => !Number.isFinite(r.xRank)).length, pool: this.pool.size,
+          closeInPool: inPool, closeServed: served, slots: order.length, explicit: this.profile.feedbacks, passive: this.profile.likes,
         });
         for (const e of page) entries.splice(entries.indexOf(e), 1);
         order.forEach((rec, i) => {
@@ -915,7 +1254,9 @@
     current() {
       this.init();
       const id = currentTweetId();
-      if (!id) return null;
+      return id ? this.item(id) : null;
+    },
+    item(id) {
       let it = this.pool.get(id);
       if (!it) {
         const t = getState()?.entities?.tweets?.entities?.[id];
@@ -936,90 +1277,89 @@
       it.handle ||= postAuthor(id).user ?? '';
       return it;
     },
-    // How you watch, as weak signals (explicit More / Less win): watched to
-    // the end or replayed = a little more; swiped away within 2 s = a little less.
-    watching: null,
+    isMarked(id) { return this.ready && this.profile.posts.get(String(id))?.explicit === 'more'; },
+    // How you watch, as weak evidence (reco/watch.js): qualified playback only,
+    // judged once when you move to another clip or leave the viewer.
     watch() {
-      if (!this.ready || feedNow() !== 'tailored' || !inViewer()) return;
+      if (!this.ready || feedNow() !== 'tailored' || !inViewer() || settings.off) return this.finish('exit');
       const id = currentTweetId();
+      if (this.watching && this.watching.id !== id) this.finish('swipe');
+      if (!id) return;
+      const w = (this.watching ||= XVSWatch.start(id));
+      if (commentsOpen && !w.comments) { w.comments = true; this.acted('comments'); } // comments opened on this clip
       const v = currentVideo();
-      const w = this.watching;
-      if (w && w.id === id) {
-        if (commentsOpen && !w.comments) { w.comments = true; this.acted('comments'); } // comments opened on this clip
-        if (v && Number.isFinite(v.duration) && v.duration > 0) {
-          w.dur = v.duration;
-          if (v.currentTime < w.last - 1 && w.last > v.duration * 0.8) w.loops++;
-          w.last = v.currentTime;
-          w.max = Math.max(w.max, v.currentTime);
-        }
-        return;
-      }
-      if (w) this.judge(w);
-      this.watching = id ? { id, dur: 0, last: 0, max: 0, loops: 0 } : null;
+      XVSWatch.step(w, v
+        ? { now: performance.now(), ct: v.currentTime, dur: v.duration, rate: v.playbackRate, paused: v.paused || v.ended, seeking: v.seeking, ready: v.readyState >= 3, hidden: document.hidden, visible: true }
+        : { now: performance.now(), visible: false });
     },
-    judge(w) {
+    // A seek made with our controls (wheel, arrows, progress bar).
+    userSeek(from, to) { if (this.watching) XVSWatch.userSeek(this.watching, from, to); },
+    finish(how) {
+      const w = this.watching;
+      this.watching = null;
+      if (!w || !this.ready) return;
+      const j = XVSWatch.judge(w, how);
       const it = this.pool.get(w.id);
-      if (!it || !w.dur || this.judged.has(w.id) || this.marked.has(w.id) || this.skipped.has(w.id) || this.lastLess?.rec.id === w.id) return;
-      const kind = w.loops || w.max >= w.dur * 0.9 ? 'watched' : w.max < 2 && w.dur > 5 ? 'skip' : null;
-      if (!kind) return;
-      this.judged.add(w.id); // once per post per visit
-      XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, Date.now());
-      this.learn(it.src, TAG_AMOUNT[kind]);
+      const e = this.profile.posts.get(w.id);
+      if (!j || !it || e?.explicit || this.skipped.has(w.id) || this.lastLess?.rec.id === w.id) return; // explicit wins
+      if (j.kind === 'skip' && e) return; // a quick exit never cancels what you did on the post
+      XVSProfile.feedback(this.profile, it.rec, j.kind, this.corpus, { scale: j.scale, words: this.tagWords(it.src) });
       this.save();
     },
     // ----- Taste tags (the Taste box) -----
-    tagWeight([v, at] = []) { return v * 0.5 ** (Math.max(0, Date.now() - at) / XVSProfile.HALF_LIFE); },
-    learn(src, amount) {
-      if (!src || !amount) return;
-      const tags = (src.hashtags ?? []).slice(0, 2).map((h) => String(h).toLowerCase());
-      // like the engine: each new signal pushes older tags back a little
-      if (amount > 0) for (const [w, t] of this.tags) this.tags.set(w, [this.tagWeight(t) * XVSProfile.STEP_FADE, Date.now(), t[2]]);
-      for (const w of new Set([...tags, ...this.topicWords(src, 3)])) {
-        const old = this.tags.get(w);
-        const v = (old ? this.tagWeight(old) : 0) + amount;
-        // n: how many clips taught it (a hashtag counts as sure)
-        const n = Math.max(old?.[2] ?? 0, 0) + (amount > 0 ? (tags.includes(w) ? 2 : 1) : 0);
-        if (v > 0.01) this.tags.set(w, [v, Date.now(), n]);
-        else this.tags.delete(w);
-      }
+    // Readable words for a post: up to 2 hashtags (kept with #) and its 3 topic words.
+    tagWords(src) {
+      if (!src) return [];
+      const tags = (src.hashtags ?? []).slice(0, 2).map((h) => `#${String(h).toLowerCase()}`);
+      return [...new Set([...tags, ...this.topicWords(src, 3)])];
     },
     topTags(n) {
-      // a word from a single clip is often filler: shown once two clips agree
-      return [...this.tags].filter(([w, t]) => (t[2] ?? 2) >= 2 && !SEARCH_STOP.has(w)).map(([w, t]) => [w, this.tagWeight(t)]).filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
+      const slot = (w) => XVSFeatures.hash(w) & (XVSFeatures.DIM - 1);
+      const out = new Map();
+      for (const [raw, [v, posts]] of XVSProfile.tags(this.profile)) {
+        const w = raw.replace(/^#/, '');
+        // a word from a single clip is often filler: shown once two clips agree (hashtags and typed tags always)
+        if ((posts < 2 && !raw.startsWith('#')) || SEARCH_STOP.has(w) || this.lessWords.includes(w) || this.profile.muted.has(slot(w))) continue;
+        out.set(w, (out.get(w) || 0) + v);
+      }
+      return [...out].filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
     },
     // A typed tag as an engine record: the word as text and as a hashtag.
     tagRec(w) { return XVSFeatures.extract({ id: `tag:${w}`, creator: '', text: w, hashtags: [w] }); },
-    forget(vec, w) { for (const sl of this.tagRec(w).slots) vec[sl] = 0; },
     cleanTag(w) { return String(w ?? '').trim().toLowerCase().replace(/^[#@]+/, '').replace(/\s+/g, ' ').slice(0, 40); },
     addMore(raw) {
       const w = this.cleanTag(raw);
       if (!w) return;
       this.init();
-      this.tags.set(w, [Math.max(1, this.tags.has(w) ? this.tagWeight(this.tags.get(w)) : 0), Date.now(), 99]); // typed: always shown
       this.removeLess(w, true);
-      XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, Date.now());
+      XVSProfile.unmute(this.profile, this.tagRec(w).slots);
+      if (!this.typed.includes(w)) this.typed = [...this.typed, w].slice(-40);
+      XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, words: [w] });
       this.save();
-      xSearch.forTopic(`${w} filter:videos`, null, true);
+      xSearch.forTopic(`${w} filter:videos`, `tag:${w}`, true);
     },
     removeMore(w) {
-      this.tags.delete(w);
-      this.forget(this.profile.liked, w);
+      if (this.typed.includes(w)) {
+        this.typed = this.typed.filter((x) => x !== w);
+        XVSProfile.remove(this.profile, `tag:${w}`);
+        xSearch.drop(`tag:${w}`);
+      } else XVSProfile.mute(this.profile, this.tagRec(w).slots); // a learned word: off for this session
       this.save();
     },
     addLess(raw) {
       const w = this.cleanTag(raw);
       if (!w) return;
       this.init();
-      this.tags.delete(w);
-      this.forget(this.profile.liked, w);
+      if (this.typed.includes(w)) this.removeMore(w);
       if (!this.lessWords.includes(w)) this.lessWords = [...this.lessWords, w].slice(-20);
-      XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, Date.now());
+      XVSProfile.remove(this.profile, `tag:${w}`);
+      XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true });
       this.save();
     },
     removeLess(w, quiet) {
       if (!this.lessWords.includes(w)) return;
       this.lessWords = this.lessWords.filter((x) => x !== w);
-      this.forget(this.profile.disliked, w);
+      XVSProfile.remove(this.profile, `tag:${w}`);
       if (!quiet) this.save();
     },
     unhideCreator(id) {
@@ -1029,21 +1369,22 @@
     },
     searchTop() {
       const top = this.topTags(3).map(([w]) => (w.includes(' ') ? `"${w}"` : w));
-      if (top.length) xSearch.forTopic(`${top.join(' OR ')} filter:videos`, null, true);
+      if (top.length) xSearch.forTopic(`${top.join(' OR ')} filter:videos`, 'top', true);
       return top.length;
     },
     // Search words for a post: its hashtags, then its rarest words.
     // Words that tell the topic: specific (rare overall) but shared with
-    // other posts (one-off words are often noise), boosted by what your
-    // Mores have in common; topics you pressed Less on are excluded.
+    // other posts (one-off words are often noise), boosted by what this
+    // session's evidence has in common; topics you pressed Less on are excluded.
     topicWords(src, n) {
       const slot = (w) => XVSFeatures.hash(w) & (XVSFeatures.DIM - 1);
+      const liked = XVSProfile.view(this.profile).liked;
       let top = 0;
-      for (const v of this.profile.liked) if (v > top) top = v;
+      for (const v of liked) if (v > top) top = v;
       const score = (w) => {
         const df = this.corpus.df[slot(w)];
         const idf = Math.log((this.corpus.n + 1) / (df + 1)) + 1;
-        return idf * (df < 2 ? 0.5 : 1) * (1 + (top > 0 ? 2 * Math.max(0, this.profile.liked[slot(w)]) / top : 0));
+        return idf * (df < 2 ? 0.5 : 1) * (1 + (top > 0 ? 2 * Math.max(0, liked[slot(w)]) / top : 0));
       };
       return [...new Set(XVSFeatures.words(src.text).filter((w) => w && !SEARCH_STOP.has(w) && !/['’]/.test(w)))]
         .map((w) => [w, score(w)]).sort((a, b) => b[1] - a[1]).slice(0, n)
@@ -1058,31 +1399,30 @@
       const not = this.lessWords.filter((w) => !pick.includes(w)).slice(-3).map((w) => `-${w}`);
       return `${pick.join(' OR ')} ${[...not, 'filter:videos'].join(' ')}`;
     },
-    // A like, bookmark or repost made here counts at once, once per post.
+    // A like, bookmark, repost, comments or profile visit made here counts
+    // at once, once per post and kind (one bounded entry per post).
     acted(kind) {
       const it = this.current();
       if (!it || !this.mark(kind, it.rec.id)) return;
-      XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, Date.now());
-      this.learn(it.src, TAG_AMOUNT[kind]);
+      XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, { words: this.tagWords(it.src) });
       this.save();
     },
-    // First time for this kind on this post? (likes keep their plain-id keys)
+    // First time for this kind on this post this session?
     mark(kind, id) {
-      const key = kind === 'like' ? id : `${kind[0]}:${id}`;
+      const key = `${kind[0]}${kind[1]}:${id}`;
       if (this.seeded.has(key)) return false;
       this.seeded.add(key);
       return true;
     },
-    // More is remembered per post, like a like: pressed again it is taken back.
+    // Super Like is remembered per post this session: pressed again it is
+    // taken back, and the post's entry goes with it (passive signals stay).
     more() {
       const it = this.current();
       if (!it) return toast('Couldn’t tell which video is on screen');
-      const undo = this.marked.has(it.rec.id);
-      XVSProfile.feedback(this.profile, it.rec, undo ? 'more-undo' : 'more', this.corpus, Date.now());
-      if (undo) this.marked.delete(it.rec.id);
-      else this.marked.add(it.rec.id);
-      this.learn(it.src, undo ? -1 : 1);
-      if (!undo) xSearch.forTopic(this.query(it));
+      const undo = this.isMarked(it.rec.id);
+      XVSProfile.feedback(this.profile, it.rec, undo ? 'more-undo' : 'more', this.corpus, { words: this.tagWords(it.src) });
+      if (undo) xSearch.drop(it.rec.id);
+      else xSearch.forTopic(this.query(it), it.rec.id);
       this.save();
       ui.pulseTailored('more');
       if (undo) toast('Taken back', '', 'more');
@@ -1094,7 +1434,8 @@
       if (prev && Date.now() - prev.at < 6000) {
         this.lastLess = null;
         XVSProfile.unhide(this.profile, prev.rec.creator);
-        XVSProfile.feedback(this.profile, prev.rec, 'less-topic', this.corpus, Date.now());
+        XVSProfile.feedback(this.profile, prev.rec, 'less-topic', this.corpus);
+        xSearch.drop(prev.rec.id);
         if (prev.src) this.lessWords = [...this.lessWords, ...this.topicWords(prev.src, 2)].filter((w, i, a) => a.indexOf(w) === i).slice(-20);
         this.save();
         ui.noteDot('less');
@@ -1102,8 +1443,8 @@
       }
       const it = this.current();
       if (!it) return toast('Couldn’t tell which video is on screen');
-      XVSProfile.feedback(this.profile, it.rec, 'less-creator', this.corpus, Date.now());
-      if (it.handle) this.hiddenNames[it.rec.creator] = it.handle;
+      XVSProfile.feedback(this.profile, it.rec, 'less-creator', this.corpus);
+      if (/^\w{1,15}$/.test(it.handle)) this.hiddenNames[it.rec.creator] = it.handle;
       this.lastLess = { rec: it.rec, handle: it.handle, src: it.src, at: Date.now() };
       this.skipped.add(it.rec.id);
       this.save();
@@ -1131,7 +1472,7 @@
     const hit = tailoredSeen.get(xhr);
     if (hit) return typeof value === 'string' ? hit.text ?? value : value;
     const isPage = FEED_PAGE.test(url) && inViewer() && urlMode() !== 'creator' && !settings.off;
-    if (FEED_PAGE.test(url) && !isPage) console.info('[X Scroll Mode] Tailored page skipped', { viewer: inViewer(), mode: urlMode(), off: !!settings.off });
+    if (FEED_PAGE.test(url) && !isPage) debugLog('Tailored page skipped', { viewer: inViewer(), mode: urlMode(), off: !!settings.off });
     try {
       if (typeof value === 'string') {
         if (!isPage) {
@@ -1169,24 +1510,30 @@
     };
   }
 
-  // Candidate discovery for Tailored: after a More, one search on x.com for
-  // that post's topic (videos only), the same request X's search page makes.
-  // The results join the pool; X's next feed page can then play them.
-  // At most one search per 15 s, and the same words once per 10 min; while
-  // you watch, each new feed page fetches the next results of the last
-  // search (once a minute at most, for 30 min after the More).
+  // Candidate discovery for Tailored: X's own video search, the same request
+  // X's search page makes, for the topics you support (reco/discover.js picks
+  // which and when: a small queue, one request at a time, limits and backoff).
+  // Results join the pool; X's next feed page can then play them.
   const bottomCursor = (o, d = 0) => {
     if (!o || typeof o !== 'object' || d > 14) return null;
     if (o.cursorType === 'Bottom' && typeof o.value === 'string') return o.value;
     for (const k in o) { const c = bottomCursor(o[k], d + 1); if (c) return c; }
     return null;
   };
+  // How long the server asks us to wait, in ms (0 when it doesn't say).
+  const retryMs = (res) => {
+    const reset = +res.headers.get('x-rate-limit-reset');
+    if (reset > 0) return Math.max(0, reset * 1000 - Date.now());
+    const after = +res.headers.get('retry-after');
+    return after > 0 ? after * 1000 : 0;
+  };
   const xSearch = {
+    d: XVSDiscover.create(),
     meta: null,
-    busy: false,
-    last: 0,
-    done: new Map(), // query -> time
+    ctl: null, // the running request, cancelled when its query is dropped
     warned: false,
+    // The queued searches, newest first (shown in the Taste box).
+    queries() { return this.d.queue.filter((e) => !e.retired).map((e) => e.query); },
     async getMeta() {
       if (this.meta) return this.meta;
       const src = [...document.scripts].map((el) => el.src).find((u) => /^https:\/\/abs\.twimg\.com\/responsive-web\/client-web[^/]*\/main\.[^/]+\.js$/.test(u));
@@ -1201,43 +1548,45 @@
       this.meta = { id: m[1], features, bearer };
       return this.meta;
     },
-    topic: null, // { query, cursor, at }
-    // A new feed page arrived: fetch more of the last topic.
-    refill() {
-      const t = this.topic;
-      if (t?.cursor && Date.now() - t.at < 18e5 && Date.now() - this.last > 6e4) this.forTopic(t.query, t.cursor);
-    },
-    async forTopic(query, cursor, byUser) {
-      const now = Date.now();
-      if (!query || this.busy || now - this.last < (byUser ? 3e3 : 15e3)) return;
-      if (!cursor && !byUser && now - (this.done.get(query) ?? -Infinity) < 6e5) return;
-      this.busy = true;
-      this.last = now;
-      if (!cursor) { this.done.set(query, now); this.topic = { query, cursor: null, at: now }; }
+    // A supported topic: owner = the post or tag that supports it.
+    forTopic(query, owner, byUser) { if (query) this.run(XVSDiscover.add(this.d, { query, owner: owner ?? query, byUser: !!byUser }, Date.now())); },
+    // A new feed page arrived: maybe fetch more for one queued topic.
+    refill() { this.run(XVSDiscover.next(this.d, Date.now())); },
+    // Support taken back (Super Like undone, tag removed).
+    drop(owner) { if (XVSDiscover.remove(this.d, owner)) this.ctl?.abort(); },
+    reset() { this.ctl?.abort(); this.d = XVSDiscover.create(); },
+    async run(job) {
+      if (!job) return;
+      const ctl = (this.ctl = new AbortController());
+      const d = this.d;
+      let res = { ok: false, status: 0 };
       try {
         const { id, features, bearer } = await this.getMeta();
         const csrf = document.cookie.match(/(?:^|; )ct0=([^;]+)/)?.[1];
         if (!csrf) throw new Error('not signed in');
-        const variables = { rawQuery: query, count: 20, querySource: 'typed_query', product: 'Media', ...(cursor && { cursor }) };
-        const res = await nativeFetch.call(window, `/i/api/graphql/${id}/SearchTimeline`, {
+        const variables = { rawQuery: job.query, count: 20, querySource: 'typed_query', product: 'Media', ...(job.cursor && { cursor: job.cursor }) };
+        const r = await nativeFetch.call(window, `/i/api/graphql/${id}/SearchTimeline`, {
           method: 'POST',
           credentials: 'include',
+          signal: ctl.signal,
           headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json', 'x-csrf-token': csrf, 'x-twitter-auth-type': 'OAuth2Session', 'x-twitter-active-user': 'yes' },
           body: JSON.stringify({ variables, features, queryId: id }),
         });
-        if (!res.ok) throw new Error(`search answered ${res.status}`);
-        const before = tailored.pool.size;
-        const fresh = new Set(tailored.pool.keys());
-        const json = await res.json();
+        if (!r.ok) { res = { ok: false, status: r.status, retryAfter: retryMs(r) }; throw new Error(`search answered ${r.status}`); }
+        const json = await r.json();
+        if (!XVSDiscover.current(d, job)) { res = { ok: true }; return; } // dropped meanwhile: results discarded
+        const before = new Set(tailored.pool.keys());
         tailored.capture(json);
-        if (this.topic?.query === query) this.topic.cursor = bottomCursor(json);
-        const found = [...tailored.pool.keys()].filter((k) => !fresh.has(k) && !tailored.shown.has(k)).length;
-        console.info('[X Scroll Mode] Tailored search', { words: query.split(' OR ').length, next: !!cursor, found, pool: tailored.pool.size, before });
-        if (found && !cursor) ui.noteDot('more');
+        const found = [...tailored.pool.keys()].filter((k) => !before.has(k) && !tailored.shown.has(k)).length;
+        res = { ok: true, cursor: bottomCursor(json), found };
+        debugLog('Tailored search', { words: job.query.split(' OR ').length, next: !!job.cursor, found, pool: tailored.pool.size, queued: d.queue.length });
+        if (found && !job.cursor) ui.noteDot('more');
       } catch (e) {
-        if (!this.warned) { this.warned = true; warn('Tailored search failed:', e.message); }
+        if (ctl.signal.aborted) res = { ok: false, aborted: true };
+        else if (!this.warned) { this.warned = true; warn('Tailored search failed:', e.message); }
       } finally {
-        this.busy = false;
+        XVSDiscover.done(d, job, res, Date.now());
+        if (this.ctl === ctl) this.ctl = null;
       }
     },
   };
@@ -1814,7 +2163,9 @@
   function seekTo(seconds) {
     const v = currentVideo();
     if (!v || !isFinite(v.duration)) return;
+    const from = v.currentTime;
     v.currentTime = clamp(seconds, 0, Math.max(0, v.duration - 0.05));
+    tailored.userSeek(from, v.currentTime);
     ui.syncProgress();
   }
   const seekBy = (s) => { const v = currentVideo(); if (v) seekTo(v.currentTime + s); };
@@ -2041,6 +2392,8 @@ ${ink}${clear}`;
     syncComments();
     ui.syncCaption();
   }
+  // Tailored: the clip on screen is judged once when the page goes away.
+  addEventListener('pagehide', () => { try { tailored.finish('exit'); } catch { /* never block unload */ } });
   // Tailored: opening a profile from the caption box or the comments counts.
   // The clip's own creator = a profile visit (creator +0.25); anyone else in
   // its comments = engagement with the clip.
@@ -3012,7 +3365,7 @@ ${ink}${clear}`;
       if (!seg) return;
       const mode = feedNow();
       if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = tasteBtn.hidden = mode !== 'tailored'; place(); }
-      const picked = String(mode === 'tailored' && (tailored.init(), tailored.marked.has(currentTweetId())));
+      const picked = String(mode === 'tailored' && (tailored.init(), tailored.isMarked(currentTweetId())));
       if (moreBtn.getAttribute('aria-pressed') !== picked) moreBtn.setAttribute('aria-pressed', picked);
       for (const b of seg.querySelectorAll('button')) {
         const yes = b.dataset.mode === mode;
@@ -3105,7 +3458,7 @@ ${ink}${clear}`;
       const less = el('div', { class: 'chips' }, ...tailored.lessWords.map((w) => chip(w, 'less', undefined, () => tailored.removeLess(w))));
       const hidden = [...tailored.profile.hidden];
       const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', undefined, () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
-      const q = xSearch.topic?.query?.replace(/\s*filter:videos$/, '').replace(/\s+-\S+/g, '');
+      const q = [...new Set(xSearch.queries().flatMap((x) => x.replace(/\s*filter:videos$/, '').replace(/\s+-\S+/g, '').split(' OR ')))].slice(0, 12).join(' OR ');
       const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
       go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
       tastePop.replaceChildren(

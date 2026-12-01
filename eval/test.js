@@ -39,17 +39,8 @@ test('less-creator hides the creator only; the topic keeps its score', () => {
   const before = E.rank.score(E.rank.context(p, c, 1, 12), b).total;
   E.profile.feedback(p, a, 'less-creator', c, 1);
   const ctx = E.rank.context(p, c, 1, 12);
-  assert.ok(Math.abs(E.rank.score(ctx, b).total - before) < 1e-6); // the fade scales all topics alike
+  assert.ok(Math.abs(E.rank.score(ctx, b).total - before) < 1e-6); // hiding a creator leaves topics alone
   assert.strictEqual(E.rank.score(ctx, a).total, -Infinity);
-});
-test('decay halves feedback after one half-life', () => {
-  const { c, mk } = setup();
-  const a = mk('a', 'kitten purr whiskers', 'x');
-  const p = E.profile.create();
-  E.profile.feedback(p, a, 'more', c, 1);
-  const w = p.creators.get('x');
-  E.profile.decay(p, 1 + E.profile.HALF_LIFE);
-  assert.ok(Math.abs(p.creators.get('x') - w / 2) < 1e-9);
 });
 test('cold start keeps X order and set; never returns shown or hidden', () => {
   const { c, mk } = setup();
@@ -65,7 +56,8 @@ test('profile JSON: round trip, and bad input gives an empty profile', () => {
   E.profile.feedback(p, mk('a', 'dunk court hoop', 'x'), 'more', c, 5);
   const j = E.profile.toJSON(p);
   assert.deepStrictEqual(E.profile.toJSON(E.profile.fromJSON(JSON.parse(JSON.stringify(j)))), j);
-  assert.strictEqual(E.profile.fromJSON({ v: 1, liked: [999999, 5, -1, 3] }).liked.every((x) => x === 0), true);
+  assert.strictEqual(E.profile.fromJSON({ v: 2, posts: [['a', 'x', [999999], [1], {}, null, 1, []]] }).posts.size, 0);
+  assert.strictEqual(E.profile.fromJSON({ v: 1, liked: [5, 3] }).posts.size, 0); // 1.0.37 lasting profile is not loaded
   assert.strictEqual(E.profile.fromJSON('junk').feedbacks, 0);
 });
 test('unknown feedback kind throws', () => {
@@ -111,16 +103,248 @@ test('form: same length/shape/quality is a little closer; sharper video ranks a 
   assert.ok(R.score(ctx, same).total > R.score(ctx, other).total);
 });
 
-test('likes, bookmarks, reposts and More stack', () => {
-  const F = require('../reco/features.js');
-  const P = require('../reco/profile.js');
+
+// ----- 1.0.38 stabilization: watch evidence, session layers, discovery -----
+const W = E.watch;
+// Play a clip through the sampler: segments of { secs (wall), rate, ...flags, jumpTo }
+function play(dur, segs, tick = 250) {
+  const s = W.start('v');
+  let now = 0;
+  let ct = 0;
+  W.step(s, { now, ct, dur, rate: 1, ready: true, visible: true });
+  for (const g of segs) {
+    if (g.jumpTo != null) { ct = g.jumpTo; W.step(s, { now: now += tick, ct, dur, rate: 1, ready: true, visible: true, seeking: g.seeking }); continue; }
+    if (g.userSeek != null) { W.userSeek(s, ct, g.userSeek); ct = g.userSeek; W.step(s, { now: now += tick, ct, dur, rate: 1, ready: true, visible: true, seeking: true }); continue; }
+    const rate = g.rate ?? 1;
+    for (let t = 0; t < g.secs * 1000; t += tick) {
+      const advances = !g.paused && !g.stalled;
+      if (advances) { ct += (tick / 1000) * rate; if (ct >= dur) { ct -= dur; } }
+      W.step(s, { now: now += tick, ct, dur, rate, paused: !!g.paused, ready: g.ready ?? true, hidden: !!g.hidden, visible: g.visible ?? true });
+    }
+  }
+  return s;
+}
+test('watch: seeking near the end without watching is not "watched"', () => {
+  const s = play(30, [{ secs: 0.5 }, { jumpTo: 29, seeking: true }, { secs: 0.5 }]);
+  assert.ok(s.q < 2);
+  assert.strictEqual(W.judge(s, 'swipe'), null); // played under 1 s: unknown
+  const t = play(30, [{ secs: 1.2 }, { jumpTo: 28, seeking: true }, { secs: 0.5 }]);
+  assert.ok(t.q >= 1 && t.q < 2);
+  assert.strictEqual(W.judge(t, 'swipe'), null); // sought around then left: not a quick skip either
+});
+test('watch: a jump forward without a seeking flag is still dropped', () => {
+  const s = play(30, [{ secs: 2 }, { jumpTo: 28 }, { secs: 1 }]);
+  assert.ok(s.q < 3.5, `q ${s.q}`);
+  assert.strictEqual(W.judge(s, 'swipe'), null);
+});
+test('watch: paused, hidden tab and buffering time count nothing', () => {
+  assert.ok(play(30, [{ secs: 20, paused: true }]).q === 0);
+  assert.ok(play(30, [{ secs: 20, hidden: true }]).q === 0);
+  assert.ok(play(30, [{ secs: 20, ready: false }]).q === 0);
+  assert.ok(play(30, [{ secs: 20, visible: false }]).q === 0);
+  assert.ok(play(30, [{ secs: 20, stalled: true }]).q === 0);
+  const mixed = play(30, [{ secs: 10 }, { secs: 30, paused: true }, { secs: 10, hidden: true }, { secs: 5 }]);
+  assert.ok(Math.abs(mixed.q - 15) < 0.6, `q ${mixed.q}`);
+  assert.strictEqual(W.judge(mixed), null); // half watched: neutral
+});
+test('watch: playback speed counts media time; 2x covers a clip in half the wall time', () => {
+  const s = play(20, [{ secs: 9.6, rate: 2 }]);
+  assert.ok(s.q >= 18.5 && s.q <= 19.5, `q ${s.q}`);
+  assert.strictEqual(W.judge(s).kind, 'watched');
+});
+test('watch: automatic loops add no replay; deliberate replay counts', () => {
+  const looped = play(10, [{ secs: 35 }]); // 3.5 passes, X loops by itself
+  assert.ok(looped.loops >= 3);
+  const j = W.judge(looped);
+  assert.strictEqual(j.kind, 'watched');
+  assert.strictEqual(looped.replayAt, null);
+  const partial = play(30, [{ secs: 20 }, { userSeek: 0 }, { secs: 5 }]); // 2/3, then back to the start with our controls
+  assert.strictEqual(W.judge(partial).kind, 'watched');
+  const noIntent = play(30, [{ secs: 20 }, { jumpTo: 0, seeking: true }, { secs: 5 }]); // unknown origin
+  assert.strictEqual(W.judge(noIntent), null);
+});
+test('watch: short versus long clips', () => {
+  const short = W.judge(play(5, [{ secs: 5 }]));
+  const mid = W.judge(play(40, [{ secs: 40 }]));
+  assert.strictEqual(short.kind, 'watched');
+  assert.ok(short.scale <= 0.3 && mid.scale === 1);
+  assert.strictEqual(W.judge(play(300, [{ secs: 160 }])).kind, 'watched'); // half of a long clip
+  assert.strictEqual(W.judge(play(300, [{ secs: 90 }])), null);
+});
+test('watch: leaving before playback is unknown; a quick swipe after playing is a small minus; exit is never a minus', () => {
+  assert.strictEqual(W.judge(play(30, [{ secs: 0.5 }]), 'swipe'), null);
+  assert.strictEqual(W.judge(play(30, [{ secs: 10, ready: false }]), 'swipe'), null); // never buffered
+  assert.strictEqual(W.judge(play(30, [{ secs: 1.5 }]), 'swipe').kind, 'skip');
+  assert.strictEqual(W.judge(play(30, [{ secs: 1.5 }]), 'exit'), null);
+  assert.strictEqual(W.judge(play(5, [{ secs: 1.5 }]), 'swipe'), null); // short clip
+});
+
+function world() {
   const c = F.corpus();
-  const r = F.extract({ id: 'a', creator: 'x', text: 'volcano lava eruption' });
-  F.addToCorpus(c, r);
-  const total = (kinds) => { const p = P.create(); for (const k of kinds) P.feedback(p, r, k, c, 1); return [p.liked.reduce((s, v) => s + v, 0), p.creators.get('x')]; };
-  const [t1, c1] = total(['more']);
-  const [t4, c4] = total(['more', 'like', 'bookmark', 'repost']);
-  const k = P.STEP_FADE; // each new signal fades the older ones a little
-  assert.ok(Math.abs(t4 / t1 - (((k + 0.35) * k + 0.5) * k + 0.6)) < 1e-4);
-  assert.ok(Math.abs(c4 - (((0.3 * k + 0.1) * k + 0.15) * k + 0.2)) < 1e-6);
+  const recs = {};
+  const mk = (id, text, creator) => { const r = F.extract({ id, creator, text, createdAt: 0 }); F.addToCorpus(c, r); recs[id] = r; return r; };
+  for (let i = 0; i < 8; i++) {
+    mk(`a${i}`, `volcano lava eruption crater magma ${['ash', 'flow', 'plume', 'vent'][i % 4]}`, `va${i}`);
+    mk(`b${i}`, `guitar riff solo chords amp ${['pedal', 'strings', 'blues', 'metal'][i % 4]}`, `gb${i}`);
+    mk(`c${i}`, `pasta garlic sauce oven dinner ${['bake', 'chef', 'curry', 'dough'][i % 4]}`, `cc${i}`);
+  }
+  return { c, recs, mk };
+}
+const P = E.profile;
+const R = E.rank;
+const match = (p, c, rec) => R.score(R.context(p, c, 0, 12), rec);
+test('stacked actions on one post are one bounded piece of evidence; Super Like outweighs them', () => {
+  const { c, recs } = world();
+  const p = P.create();
+  for (const k of ['like', 'bookmark', 'repost', 'comments', 'profile', 'watched', 'like']) P.feedback(p, recs.a0, k, c);
+  assert.strictEqual(p.posts.size, 1);
+  assert.ok(P.value(p.posts.get('a0')).topic <= P.PASSIVE_CAP + 1e-9);
+  const q = P.create();
+  P.feedback(q, recs.a0, 'more', c);
+  assert.ok(match(q, c, recs.a1).liked > match(p, c, recs.a1).liked);
+  assert.ok(P.value(p.posts.get('a0')).creator <= 0.15 + 1e-9);
+});
+test('duplicate observations count once', () => {
+  const { c, recs } = world();
+  const one = P.create();
+  P.feedback(one, recs.a0, 'watched', c, { scale: 1 });
+  const two = P.create();
+  P.feedback(two, recs.a0, 'watched', c, { scale: 1 });
+  P.feedback(two, recs.a0, 'watched', c, { scale: 1 });
+  assert.deepStrictEqual(P.view(one).liked, P.view(two).liked);
+});
+test('weak evidence stays weak: one "watched" is far below one Super Like (no full-strength cosine)', () => {
+  const { c, recs } = world();
+  const weak = P.create();
+  P.feedback(weak, recs.a0, 'watched', c, { scale: 1 });
+  const strong = P.create();
+  P.feedback(strong, recs.a0, 'more', c);
+  const w = match(weak, c, recs.a0);
+  const s = match(strong, c, recs.a0);
+  assert.ok(w.sim > 0.99 && s.sim > 0.99); // same direction...
+  assert.ok(w.liked < 0.1 && s.liked >= 0.49, `${w.liked} ${s.liked}`); // ...very different confidence
+  const curious = P.create();
+  P.feedback(curious, recs.a0, 'comments', c);
+  P.feedback(curious, recs.a0, 'profile', c);
+  assert.ok(match(curious, c, recs.a0).liked < 0.06); // curiosity is tightly bounded
+});
+test('undo after other evidence removes the remaining contribution exactly, with no opposite preference', () => {
+  const { c, recs } = world();
+  const ref = P.create();
+  const p = P.create();
+  P.feedback(p, recs.a0, 'more', c);
+  for (let i = 0; i < 8; i++) for (const q of [p, ref]) { P.feedback(q, recs[`b${i}`], 'like', c); P.feedback(q, recs[`c${i}`], 'watched', c, { scale: 0.5 }); }
+  P.feedback(p, recs.a0, 'more-undo', c);
+  assert.deepStrictEqual([...P.view(p).liked], [...P.view(ref).liked]);
+  assert.deepStrictEqual([...P.view(p).recent], [...P.view(ref).recent]);
+  assert.ok(P.view(p).disliked.every((x) => x === 0));
+  assert.ok(match(p, c, recs.a1).total >= match(ref, c, recs.a1).total - 1e-9);
+  assert.ok(!p.posts.has('a0'));
+  const kept = P.create(); // a like on the same post survives taking the Super Like back
+  P.feedback(kept, recs.a0, 'like', c);
+  P.feedback(kept, recs.a0, 'more', c);
+  P.feedback(kept, recs.a0, 'more-undo', c);
+  assert.strictEqual(P.value(kept.posts.get('a0')).topic, 0.35);
+});
+test('many actions on one post do not erase unrelated interests', () => {
+  const { c, recs } = world();
+  const p = P.create();
+  P.feedback(p, recs.a0, 'more', c);
+  const before = match(p, c, recs.a1).liked;
+  for (const k of ['like', 'bookmark', 'repost', 'comments', 'profile']) P.feedback(p, recs.b0, k, c);
+  const after = match(p, c, recs.a1).liked;
+  assert.ok(after > before * 0.85, `${before} -> ${after}`); // only the norm grows by the bounded B evidence
+});
+test('changing interests: recent intent leads, earlier interests stay in the session layer and keep slots', () => {
+  const { c, recs } = world();
+  const p = P.create();
+  for (let i = 0; i < 4; i++) P.feedback(p, recs[`a${i}`], 'more', c);
+  for (let i = 0; i < 4; i++) P.feedback(p, recs[`b${i}`], 'more', c);
+  const a = match(p, c, recs.a5);
+  const b = match(p, c, recs.b5);
+  assert.ok(b.recent > a.recent * 1.5, `recent a ${a.recent} b ${b.recent}`);
+  assert.ok(Math.abs(a.liked - b.liked) < 0.05); // the session holds both
+  const cands = [4, 5, 6, 7].flatMap((i) => [recs[`a${i}`], recs[`b${i}`], recs[`c${i}`]]);
+  const { order } = E.compose.compose({ candidates: cands, profile: p, corpus: c, now: 0, pageSize: 12, slots: 6 });
+  const ids = order.map((r) => r.id[0]);
+  assert.ok(ids.includes('a') && ids.includes('b'), ids.join(''));
+});
+test('session JSON keeps the ledger; typed tags are not in it (saved by the app)', () => {
+  const { c, recs } = world();
+  const p = P.create();
+  P.feedback(p, recs.a0, 'like', c, { words: ['volcano'] });
+  P.feedback(p, F.extract({ id: 'tag:guitar', creator: '', text: 'guitar', hashtags: ['guitar'] }), 'more', c, { saved: true, seed: true, words: ['guitar'] });
+  const j = JSON.parse(JSON.stringify(P.toJSON(p)));
+  const back = P.fromJSON(j);
+  assert.deepStrictEqual([...back.posts.keys()], ['a0']);
+  const ref = P.view((() => { const q = P.create(); P.feedback(q, recs.a0, 'like', c); return q; })()).liked;
+  assert.ok(P.view(back).liked.every((x, i) => Math.abs(x - ref[i]) < 1e-4)); // stored to 4 decimals
+  assert.strictEqual(P.tags(p).get('guitar')[1], 99);
+});
+
+const D = E.discover;
+test('discover: rate limiting blocks further searches until the reset time', () => {
+  const d = D.create();
+  const job = D.add(d, { query: 'q1', owner: 'p1' }, 0);
+  assert.ok(job);
+  D.done(d, job, { ok: false, status: 429, retryAfter: 0 }, 1000);
+  assert.ok(d.blockedUntil >= 1000 + 9e5);
+  assert.strictEqual(D.add(d, { query: 'q2', owner: 'p2' }, 60e3), null); // queued, not sent
+  assert.strictEqual(D.next(d, 5e5), null);
+  const later = D.next(d, d.blockedUntil + 1);
+  assert.strictEqual(later.query, 'q2');
+});
+test('discover: errors back off 1, 2, 4 min; success resets; refused query is retired', () => {
+  const d = D.create();
+  let job = D.add(d, { query: 'q', owner: 'p' }, 0);
+  D.done(d, job, { ok: false, status: 503 }, 0);
+  assert.strictEqual(d.blockedUntil, 6e4);
+  job = D.next(d, 6e4);
+  D.done(d, job, { ok: false, status: 0 }, 6e4);
+  assert.strictEqual(d.blockedUntil, 6e4 + 12e4);
+  job = D.next(d, 18e4);
+  D.done(d, job, { ok: true, cursor: 'c1', found: 3 }, 18e4);
+  assert.strictEqual(d.errors, 0);
+  const j2 = D.add(d, { query: 'bad', owner: 'x' }, 3e5);
+  D.done(d, j2, { ok: false, status: 400 }, 3e5);
+  assert.ok(j2.entry.retired);
+});
+test('discover: stale results are discarded and the running request cancelled when support is taken back', () => {
+  const d = D.create();
+  const job = D.add(d, { query: 'q', owner: 'p' }, 0);
+  const cancel = D.remove(d, 'p');
+  assert.strictEqual(cancel, job);
+  D.done(d, job, { ok: true, cursor: 'c', found: 5 }, 10);
+  assert.strictEqual(d.stats.stale, 1);
+  assert.strictEqual(d.queue.length, 0);
+});
+test('discover: refills rotate across supported queries, not only the latest; limits hold', () => {
+  const d = D.create();
+  let t = 0;
+  for (const q of ['old', 'mid', 'new']) {
+    const j = D.add(d, { query: q, owner: q }, t);
+    D.done(d, j, { ok: true, cursor: `${q}-1`, found: 4 }, t);
+    t += 20e3;
+  }
+  assert.strictEqual(D.add(d, { query: 'new', owner: 'again' }, t), null); // same words: no new request
+  const ran = [];
+  for (let k = 0; k < 6; k++) {
+    t += 61e3;
+    const j = D.next(d, t);
+    ran.push(j.query);
+    D.done(d, j, { ok: true, cursor: `${j.query}-${k + 2}`, found: 2 }, t);
+  }
+  assert.deepStrictEqual(new Set(ran), new Set(['old', 'mid', 'new']));
+  assert.strictEqual(D.next(d, t + 30e3), null); // once a minute
+  assert.strictEqual(d.stats.sent, 9);
+  for (let i = 0; i < 6; i++) D.add(d, { query: `x${i}`, owner: `o${i}` }, t + 1e6 + i);
+  assert.ok(d.queue.length <= D.OPTS.size);
+});
+test('discover: a query whose pages bring nothing new is retired (scarcity, not more requests)', () => {
+  const d = D.create();
+  let j = D.add(d, { query: 'rare', owner: 'p' }, 0);
+  D.done(d, j, { ok: true, cursor: 'c1', found: 0 }, 0);
+  j = D.next(d, 61e3);
+  D.done(d, j, { ok: true, cursor: 'c2', found: 0 }, 61e3);
+  assert.strictEqual(D.next(d, 200e3), null);
 });
