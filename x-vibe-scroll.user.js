@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.16
+// @version      1.0.17
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.16'; // keep in step with @version
+  const VERSION = '1.0.17'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -631,6 +631,7 @@
   // Switch between related and creator feeds, starting from the current video.
   function switchFeed(mode) {
     if (!FEEDS.includes(mode)) return;
+    partyManual();
     settings.feed = mode;
     saveSettings();
     ui.syncFeed();
@@ -765,7 +766,7 @@
   const ending = { video: null, t: 0 };
   function checkCreatorEnd() {
     const v = currentVideo();
-    if (!v || urlMode() !== 'creator') { ending.video = null; return; }
+    if (!v || urlMode() !== 'creator' || partyHolds()) { ending.video = null; return; }
     const d = v.duration;
     const t = v.currentTime;
     const looped = ending.video === v && isFinite(d) && d > 2 && ending.t > d - 1 && t < 1;
@@ -778,6 +779,7 @@
   let lastStep = { at: 0, top: 0 };
   let scrollBroken = false; // stop handling the wheel if scrolling had no effect
   function step(dir) {
+    partyManual();
     const feed = feedEl();
     if (!feed) return toast('The video feed wasn’t found', `no ${X.feed}`);
     // end of creator feed: continue with related
@@ -977,7 +979,7 @@
       this.last = id;
       this.lastTop = top;
       const keys = this.keysOf(id);
-      const repeat = settings.skipRepeats && forward && !first && keys.some((k) => this.places.has(k) && this.places.get(k) !== place);
+      const repeat = settings.skipRepeats && !partyHolds() && forward && !first && keys.some((k) => this.places.has(k) && this.places.get(k) !== place);
       if (repeat && this.skips < MAX_SKIPS) {
         this.skips++;
         toast(this.skips > 1 ? `Skipped ${this.skips} repeats` : 'Skipped a repeat', '', 'repeat');
@@ -1339,6 +1341,7 @@ ${ink}${clear}`;
     ['B', 'Bookmark'],
     ['R', 'Repost'],
     ['T', 'Comments'],
+    ['W', 'Watch party (extension)'],
     ['C', 'Switch Algorithmic ⇄ Creator'],
     ['P', 'Progress bar on or off'],
     ['D', 'Caption box on or off'],
@@ -1373,6 +1376,7 @@ ${ink}${clear}`;
         b: () => toggleAction('bookmark'),
         r: () => toggleAction('repost'),
         t: () => toggleComments(),
+        w: () => party.on && partySend('toggle'),
         c: () => switchFeed(urlMode() === 'creator' ? 'related' : 'creator'),
         p: toggleSeekbar,
         d: () => ui.toggleCaption(),
@@ -1381,7 +1385,7 @@ ${ink}${clear}`;
         v: close,
       };
       if (e.shiftKey) return;
-      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtcpdehv'.includes(k) ? null : actions[k];
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtwcpdehv'.includes(k) ? null : actions[k];
       if (act) stop(e, act);
     },
     true
@@ -1407,6 +1411,7 @@ ${ink}${clear}`;
     heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0112 7.3 4.3 4.3 0 0119.5 10c0 5.6-7.5 10-7.5 10z"/>',
     repost: '<path d="M4.5 9l3-3 3 3M7.5 6v9.5a2 2 0 002 2H13"/><path d="M19.5 15l-3 3-3-3M16.5 18V8.5a2 2 0 00-2-2H11"/>',
     talk: '<path d="M12 4.5c4.4 0 8 2.9 8 6.5s-3.6 6.5-8 6.5c-.9 0-1.8-.1-2.6-.4L5 19l1.1-3.6C4.8 14.2 4 12.7 4 11c0-3.6 3.6-6.5 8-6.5z" stroke-linejoin="round"/>',
+    party: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0111 0"/><circle cx="16.5" cy="8" r="2.4"/><path d="M15.5 13.6a4.6 4.6 0 015 4.4"/>',
     mark: '<path d="M7 4.5h10a.5.5 0 01.5.5v14.6l-6-4.1-5.5 4.1V5a.5.5 0 01.5-.5z" transform="translate(.5 0)"/>',
     minimize: '<path d="M14 4v6h6M10 20v-6H4"/>',
     expand: '<path d="M14 4h6v6M10 20H4v-6"/>',
@@ -1640,6 +1645,10 @@ ${ink}${clear}`;
   .act.rt[aria-pressed="true"] { color: var(--repost); }
   .act.rt[aria-pressed="true"] svg path { fill: none; }
   .act.talk, .root[data-look="minimal"] .rail .act.talk { color: var(--mark); }
+  .act.party { position: relative; }
+  .act.party[data-state="live"], .root[data-look="minimal"] .rail .act.party[data-state="live"] { color: var(--repost); }
+  .act.party[data-state="solo"], .act.party[data-state="away"] { color: #ffad1f; }
+  .act.party.unread::before { content: ""; position: absolute; top: 18%; right: 18%; width: 7px; height: 7px; border-radius: 50%; background: var(--heart); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .35); }
   .act.pop-in svg { animation: beat .45s var(--spring); }
   @keyframes beat { 30% { transform: scale(1.35); } }
 
@@ -1891,7 +1900,7 @@ ${ink}${clear}`;
 
   const ui = (() => {
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
-    let playBtn, likeBtn, markBtn, rtBtn, talkBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
+    let playBtn, likeBtn, markBtn, rtBtn, talkBtn, partyBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null]];
@@ -2367,6 +2376,8 @@ ${ink}${clear}`;
       rtBtn.onclick = () => toggleAction('repost');
       talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'false' });
       talkBtn.onclick = () => toggleComments();
+      partyBtn = iconButton('party', 'Watch party', 'Watch party   W', P.party, { class: 'ib act party', 'aria-pressed': 'false', hidden: '' });
+      partyBtn.onclick = () => partySend('toggle');
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
       prev.onclick = () => step(-1);
@@ -2396,7 +2407,7 @@ ${ink}${clear}`;
       unfold.onclick = () => toggleCollapsed(false);
 
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, markBtn, rtBtn, talkBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      rail.append(grip, seg, sep(), likeBtn, markBtn, rtBtn, talkBtn, partyBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
 
       // hide button (E), just below the rail; the controls hide into it
@@ -2572,7 +2583,7 @@ ${ink}${clear}`;
       const keys = (k) => k.split('  ').map((x) => (x === '+' ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x)));
       const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
-      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
+      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, W: P.party, C: P.related, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
@@ -2810,7 +2821,7 @@ ${ink}${clear}`;
 
     const TOAST_ICON = {
       repeat: P.repeat, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
-      related: P.related, creator: P.creator, line: P.line,
+      related: P.related, creator: P.creator, line: P.line, party: P.party,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
     // Start button placement.
@@ -3011,6 +3022,13 @@ ${ink}${clear}`;
       syncFeed,
       syncActions,
       syncComments: () => talkBtn?.setAttribute('aria-pressed', String(commentsOpen)),
+      syncParty() {
+        if (!partyBtn) return;
+        partyBtn.hidden = !party.on;
+        partyBtn.setAttribute('aria-pressed', String(party.panel));
+        partyBtn.dataset.state = party.role ? (party.status !== 'live' ? 'away' : party.role === 'peer' && !party.following ? 'solo' : 'live') : '';
+        partyBtn.classList.toggle('unread', party.unread > 0 && !party.panel);
+      },
       placeCap,
       syncTheme,
       pulse,
@@ -3066,6 +3084,200 @@ ${ink}${clear}`;
     idleTimer = setTimeout(() => ui.setIdle(true), 500);
   }, { passive: true });
 
+
+  // Watch party (extension builds only). The extension's bridge script and
+  // this page code exchange window messages. Anything on the page can read or
+  // forge those, so they carry only post ids and on/off states, never party
+  // secrets, and each side validates what it gets. The party itself (relay,
+  // invites, chat) lives in the extension. Without the bridge (userscript)
+  // none of this runs.
+  const PARTY = 'xvs-party';
+  const party = {
+    on: false, // the bridge has spoken
+    role: null, // 'host' | 'peer' | null
+    following: false,
+    status: '',
+    unread: 0,
+    panel: false,
+    look: '', // last layout sent to the bridge
+    seen: { id: null, since: 0 }, // host: the selection settling
+    sent: null, // host: last published post id
+    applied: 0, // peer: newest host revision taken
+    job: null, // peer: the open in progress
+    target: null, // peer: the post we last landed on in the viewer
+  };
+  const partyHolds = () => party.role === 'peer' && party.following;
+  function partySend(t, data = {}) {
+    window.postMessage({ [PARTY]: 1, dir: 'up', t, ...data }, location.origin);
+  }
+  const partyPost = (p) => {
+    if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !/^\d{1,20}$/.test(p.id) || typeof p.user !== 'string' || !/^\w{1,15}$/.test(p.user)) return null;
+    const m = p.media;
+    const media = m && Number.isInteger(m.index) && Number.isInteger(m.count) && m.count > 1 && m.count <= 4 && m.index >= 0 && m.index < m.count ? { index: m.index, count: m.count } : null;
+    return { id: p.id, user: p.user, media };
+  };
+  addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || e.origin !== location.origin || !d || typeof d !== 'object' || d[PARTY] !== 1 || d.dir !== 'down') return;
+    if (d.t === 'state') {
+      const was = party.role;
+      party.on = true;
+      party.role = d.role === 'host' || d.role === 'peer' ? d.role : null;
+      party.following = party.role === 'peer' && d.following === true;
+      party.status = typeof d.status === 'string' ? d.status.slice(0, 20) : '';
+      party.unread = Number.isInteger(d.unread) ? d.unread : 0;
+      party.panel = d.panel === true;
+      if (party.role !== 'host') { party.sent = null; party.seen = { id: null, since: 0 }; }
+      if (!partyHolds()) partyCancel();
+      if (was !== party.role) { party.applied = 0; party.look = ''; }
+      ui.syncParty();
+    } else if (d.t === 'open' && partyHolds() && Number.isSafeInteger(d.rev)) {
+      const post = partyPost(d.post);
+      if (post) partyOpen(d.rev, post);
+    }
+  });
+
+  // Host: publish the post on screen once it has settled. Every way of moving
+  // (wheel, keys, buttons, drag, X's own controls, skipped repeats) ends in
+  // the address's currentTweet, so that is what is watched. A post shown for
+  // less than 0.8 s, like a skipped repeat, is never published.
+  const SETTLE_MS = 800;
+  function mediaPos(id, v) {
+    const vids = X.mediaOf(getState()?.entities?.tweets?.entities?.[id]).filter((m) => m?.type === 'video' || m?.type === 'animated_gif');
+    if (vids.length < 2) return null;
+    const src = `${v?.poster ?? ''} ${v?.currentSrc ?? ''}`;
+    const index = vids.findIndex((m) => m?.id_str && src.includes(m.id_str));
+    return index >= 0 ? { index, count: vids.length } : null;
+  }
+  function partyTick() {
+    if (party.role === 'peer') return partyWatchPeer();
+    if (party.role !== 'host' || hopping()) return;
+    const id = inViewer() ? currentTweetId() : null;
+    if (id !== party.seen.id) { party.seen = { id, since: Date.now() }; return; }
+    if (!id || party.sent === id || Date.now() - party.seen.since < SETTLE_MS) return;
+    const v = currentVideo();
+    const post = currentPost();
+    if (!v || post?.id !== id) return;
+    party.sent = id;
+    partySend('sel', { post: { id, user: post.user, media: mediaPos(id, v) } });
+  }
+  // Layout for the bridge: where the panel may sit, and our look.
+  function partyLayout() {
+    const look = `${commentsOpen && live()}|${settings.look}|${settings.look === 'minimal' ? 'dark' : settings.theme}`;
+    if (look === party.look) return;
+    party.look = look;
+    const [drawer, lk, theme] = look.split('|');
+    partySend('layout', { drawer: drawer === 'true', look: lk, theme });
+  }
+
+  // Peer: moving on your own (wheel, keys, buttons, feed switch, or X's own
+  // controls) stops following; the panel offers Rejoin.
+  function partyManual() {
+    if (!partyHolds()) return;
+    party.following = false;
+    partyCancel();
+    partySend('manual');
+    ui.syncParty();
+    toast('Browsing on your own · Rejoin host in the party panel', '', 'party');
+  }
+  function partyWatchPeer() {
+    if (!partyHolds() || party.job || !party.target || hopping()) return;
+    const id = inViewer() ? currentTweetId() : null;
+    if (id && id !== party.target) partyManual();
+  }
+  function partyCancel() {
+    if (!party.job) return;
+    party.job.cancelled = true;
+    clearTimeout(party.job.timer);
+    party.job = null;
+  }
+
+  // Peer: open the host's post through this account's own X session. Tries,
+  // in order: the next or previous slide if it is that post; the viewer at
+  // that post (as switchFeed does, X loads the post itself); the plain post
+  // page. One attempt each with bounded waits; a newer selection cancels it.
+  function partyOpen(rev, post) {
+    if (rev <= party.applied) return; // stale or repeated
+    party.applied = rev;
+    partyCancel();
+    party.target = null;
+    const job = { rev, post, cancelled: false, timer: 0 };
+    party.job = job;
+    const report = (status) => {
+      if (job.cancelled) return;
+      party.job = null;
+      if (status === 'viewer') party.target = post.id;
+      partySend('opened', { rev, status });
+      if (status === 'viewer' && post.media?.index > 0) toast(`The host is on video ${post.media.index + 1} of ${post.media.count} in this post`, '', 'party');
+      else if (status === 'post') toast('Opened as a regular post: X’s viewer didn’t open it', '', 'party');
+      else if (status === 'unavailable') toast('The host’s post isn’t available to you', '', 'warn');
+    };
+    const landed = () => inViewer() && currentTweetId() === post.id && !!currentVideo();
+    // wait until ok() or ms pass, checking every 250 ms
+    const wait = (ok, ms, then) => {
+      const until = Date.now() + ms;
+      const check = () => {
+        if (job.cancelled) return;
+        if (ok()) return then(true);
+        if (Date.now() > until) return then(false);
+        job.timer = setTimeout(check, 250);
+      };
+      check();
+    };
+    // right after a reload X's store may not be up yet
+    if (!getState()) return wait(() => !!getState(), 15000, (ok) => ok && go());
+    go();
+    function go() {
+    if (landed()) return report('viewer');
+    // 1. a neighbouring slide already holds it
+    if (inViewer() && !hopping()) {
+      const feed = feedEl();
+      const cur = currentVideo();
+      const p = feed && xPager(feed);
+      const slide = p && [...feed.querySelectorAll(`a[href*="/status/${post.id}"]`)].map((a) => a.closest('[data-testid="cellInnerDiv"]') ?? a).find((n) => !n.contains(cur));
+      if (slide && cur) {
+        const dir = slide.getBoundingClientRect().top > cur.getBoundingClientRect().top ? 1 : -1;
+        try {
+          p.adjustFocusBy(dir);
+          return wait(landed, 2000, (ok) => (ok ? report('viewer') : viaViewer()));
+        } catch { /* fall through */ }
+      }
+    }
+    viaViewer();
+    }
+    // 2. the viewer at that post
+    function viaViewer() {
+      if (job.cancelled) return;
+      const state = prepare('related');
+      if (!state) return viaPost();
+      const enter = () => {
+        if (job.cancelled) return;
+        forget(state, post.id);
+        repeats.newFeed();
+        navigate(viewerUrl(post.user, post.id, 'related'), inViewer());
+        hopUntil = 0;
+        wait(landed, 8000, (ok) => (ok ? report('viewer') : viaPost()));
+      };
+      if (inViewer()) {
+        // X builds the feed once per visit: go to the post and back.
+        hopUntil = Date.now() + 1500;
+        navigate(`/${post.user}/status/${post.id}`, true);
+        job.timer = setTimeout(enter, 80);
+      } else {
+        openedHere = true;
+        enter();
+      }
+    }
+    // 3. the plain post page
+    function viaPost() {
+      if (job.cancelled) return;
+      const page = new RegExp(`^/\\w+/status/${post.id}/?$`);
+      if (!page.test(location.pathname)) navigate(`/${post.user}/status/${post.id}`, true);
+      const shown = () => !!document.querySelector(`article a[href*="/status/${post.id}"] time`);
+      wait(shown, 6000, (ok) => report(ok ? 'post' : 'unavailable'));
+    }
+  }
+
   // Main loop: show / hide the UI and restore X on exit.
   let wasInViewer = inViewer();
   let restoreTimer;
@@ -3089,6 +3301,8 @@ ${ink}${clear}`;
       captionsOff();
     }
     if (now) syncComments();
+    partyTick();
+    if (party.on) partyLayout();
     if (now && !wasInViewer) { wake(); ui.introGuide(); toggleComments(false); }
     if (wasInViewer && !now) {
       xUiGuard(false);
@@ -3127,6 +3341,7 @@ ${ink}${clear}`;
       safeTick();
     }, 250);
     if (lateFeed) reopenLateFeed();
+    partySend('hello');
   }
   if (document.body) mount();
   else addEventListener('DOMContentLoaded', mount, { once: true });

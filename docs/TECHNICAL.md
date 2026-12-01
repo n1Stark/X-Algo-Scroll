@@ -6,9 +6,12 @@
 | --- | --- |
 | `content.js` | Entire program. Extension content script: `"world": "MAIN"`, `"run_at": "document_start"`. |
 | `x-vibe-scroll.user.js` | 17-line userscript header + `content.js`. `@grant none`, `@run-at document-start`, `@inject-into page`. |
-| `manifest.json` | Firefox 142+ (MV3). Chromium 111+ manifest: PR #2. |
+| `manifest.json` | Firefox 142+ (MV3). |
+| `chromium/manifest.json` | Chromium 116+ (MV3). |
+| `party/` | Watch parties: background, bridge, panel ([PARTY.md](PARTY.md)). Extension only. |
+| `relay/` | Watch-party relay (Node). Not packaged. |
 
-No extension APIs, no permissions. Page world is required to reach X's React/Redux state.
+`content.js` uses no extension APIs. Page world is required to reach X's React/Redux state. Party code in it talks only to `party/bridge.js` and stays dormant without it (userscript).
 
 ## Release
 
@@ -16,7 +19,7 @@ No extension APIs, no permissions. Page world is required to reach X's React/Red
 tail -n +18 x-vibe-scroll.user.js | cmp - content.js
 ```
 
-Bump together: `@version`, `const VERSION`, `"version"` in `manifest.json` and `chromium/manifest.json`. Rebuild `dist/x-vibe-scroll-firefox.zip` (`manifest.json`, content.js, LICENSE, `icons/*.png`) and `dist/x-vibe-scroll-chromium.zip` (same, with `chromium/manifest.json` as `manifest.json`). Copy both to the repo root as `x-vibe-scroll-<version>-firefox.zip` / `-chromium.zip`, replacing the previous version's pair.
+Bump together: `@version`, `const VERSION`, `"version"` in `manifest.json`, `chromium/manifest.json` and `relay/package.json`. Then `scripts/build.sh`: regenerates `content.js` from the userscript, builds `dist/x-vibe-scroll-{firefox,chromium}.zip` (manifest, content.js, LICENSE, `icons/*.png`, `party/*`) and replaces the root `x-vibe-scroll-<version>-*.zip` pair.
 
 ## content.js layout
 

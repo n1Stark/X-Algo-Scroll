@@ -1,22 +1,36 @@
 {
   "manifest_version": 3,
   "name": "Vibe Scroll for X",
-  "version": "1.0.15",
-  "description": "Unlocks X's algorithmic video feed on desktop. Not affiliated with X Corp.",
+  "version": "1.0.17",
+  "description": "Unlocks X's algorithmic video feed on desktop, with private watch parties. Not affiliated with X Corp.",
   "icons": { "16": "icons/icon-16.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "permissions": ["storage"],
+  "background": { "scripts": ["party/common.js", "party/background.js"] },
+  "action": { "default_title": "Watch party", "default_icon": { "16": "icons/icon-16.png", "48": "icons/icon-48.png" } },
   "content_scripts": [
     {
       "matches": ["https://x.com/*"],
       "js": ["content.js"],
       "world": "MAIN",
       "run_at": "document_start"
+    },
+    {
+      "matches": ["https://x.com/*"],
+      "js": ["party/bridge.js"],
+      "run_at": "document_start"
     }
   ],
+  "web_accessible_resources": [
+    { "resources": ["party/panel.html"], "matches": ["https://x.com/*"] }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src wss: ws://localhost:* ws://127.0.0.1:*"
+  },
   "browser_specific_settings": {
     "gecko": {
       "id": "x-vibe-scroll@n1stark",
       "strict_min_version": "142.0",
-      "data_collection_permissions": { "required": ["none"] }
+      "data_collection_permissions": { "required": ["none"], "optional": ["browsingActivity", "personalCommunications"] }
     }
   }
 }

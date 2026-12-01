@@ -17,7 +17,7 @@ Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-br
 | Browser | Download | Load |
 | --- | --- | --- |
 | 🦊 Firefox 142+ | [firefox.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-firefox.zip) | `about:debugging` → This Firefox → *Load Temporary Add-on* → pick the zip. Gets removed on restart. |
-| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-chromium.zip) | Unzip → `chrome://extensions` → Developer mode → *Load unpacked* → pick the folder. Gets removed on restart. |
+| 🌐 Chrome / Edge / Brave 116+ | [chromium.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-chromium.zip) | Unzip → `chrome://extensions` → Developer mode → *Load unpacked* → pick the folder. Gets removed on restart. |
 
 ### ▶️ Use
 
@@ -38,8 +38,9 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 - **Skip repeats:** skips seen posts and reposted media, but never on scroll-back
 - **Controls:** sleep until the mouse is near, fold, hide (**E**), drag
 - **Power:** **Shift + X** hands the feed back to X
+- **Watch parties (extension only):** a host's videos open for up to 7 guests on their own X accounts, with party chat. Needs a relay you run ([docs/PARTY.md](docs/PARTY.md)). **W** or the toolbar button.
 - **Looks:** Glass (light or dark) or Minimal; size 60–130%
-- **Privacy:** no network requests of its own; settings stay in x.com localStorage ([privacy policy](PRIVACY.md))
+- **Privacy:** no network requests of its own outside a watch party; settings stay in x.com localStorage ([privacy policy](PRIVACY.md))
 
 ## ⌨️ Keys
 
@@ -51,6 +52,7 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 | ← / → | −5 s / +5 s |
 | L / B / R | Like / bookmark / repost |
 | T | Comments |
+| W | Watch party panel (extension) |
 | C | Algorithmic ⇄ Creator |
 | P | Progress bar |
 | D | Caption box |

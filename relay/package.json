@@ -1,0 +1,17 @@
+{
+  "name": "x-vibe-scroll-relay",
+  "version": "1.0.17",
+  "description": "WebSocket relay for Vibe Scroll for X watch parties: rooms, presence, post selection and chat, in memory.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "8.18.3"
+  }
+}

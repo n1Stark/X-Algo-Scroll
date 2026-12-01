@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.17 (2026-12-01)
+
+- **Watch parties** (extension only): a host shares the post they are watching; up to 7 guests open the same post with their own X account. Party chat with names, presence, host badge, local mute and host removal. Follow host / Browse on my own / Rejoin host. **W**, the rail's party button or the toolbar button opens the panel. See `docs/PARTY.md`.
+- Relay: `relay/` (Node 22, `ws`), rooms in memory, authoritative roles, ordered selections, snapshots for late joins and reconnects, rate and size limits. Not end-to-end encrypted.
+- Extension: `storage` permission, background script, isolated bridge script, panel page; extension CSP limits connections to `wss:` and local `ws:`. Chromium minimum 111 → 116 (WebSocket keeps the service worker alive).
+- While following a host, skip repeats and the creator-feed auto-switch are paused.
+- Content script synced with the 1.0.16 userscript (Firefox CSP nonce, comments follow look).
+- `scripts/build.sh` builds both zips; `test/party-e2e.cjs` + `relay/test` test the party.
+
 ## 1.0.16 (2026-12-01, userscript only)
 
 - Firefox: works on a normal reload, not only after a hard refresh. In the script-manager sandbox the script re-runs itself in the page through a script element, which x.com's CSP blocks without its nonce; a hard refresh let the script manager rewrite the header, a normal reload (page from X's service worker) did not. The element now carries the nonce of X's first script and is added before that script runs.

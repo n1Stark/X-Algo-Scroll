@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch party</title>
+<link rel="stylesheet" href="panel.css">
+<script src="common.js"></script>
+<script src="panel.js" defer></script>
+</head>
+<body>
+<div class="root" id="root" data-look="glass" data-theme="dark">
+  <header>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0111 0"/><circle cx="16.5" cy="8" r="2.4"/><path d="M15.5 13.6a4.6 4.6 0 015 4.4"/></svg>
+    <h1>Watch party</h1>
+    <span class="status" id="status"></span>
+    <button type="button" class="icon" id="close" aria-label="Hide the panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
+  </header>
+
+  <!-- not in a party -->
+  <section id="start" hidden>
+    <label class="field">Your display name<input id="name" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Shown to the party"></label>
+    <div class="card">
+      <h2>Host a party</h2>
+      <p class="note">Everyone in the party sees the posts you open in the viewer, and opens them with their own X account. Up to 8 people.</p>
+      <details>
+        <summary>Relay <span id="relayShown"></span></summary>
+        <label class="field">Relay address<input id="relay" autocomplete="off" spellcheck="false" placeholder="wss://relay.example"></label>
+      </details>
+      <button type="button" class="primary" id="create">Start a party</button>
+    </div>
+    <div class="card">
+      <h2>Join a party</h2>
+      <label class="field">Invite<input id="code" autocomplete="off" spellcheck="false" placeholder="xvs1.…"></label>
+      <p class="note" id="codeInfo"></p>
+      <button type="button" class="primary" id="join" disabled>Join</button>
+    </div>
+    <p class="note small">Post ids and chat go through the relay while you are in a party; nothing is sent otherwise. Chat is not end-to-end encrypted.</p>
+  </section>
+
+  <!-- in a party -->
+  <section id="live" hidden>
+    <div class="bar" id="hostBar">
+      <p class="note" id="hostNote">You’re hosting. Everyone here sees the posts you open in the viewer.</p>
+      <input id="inviteCode" readonly aria-label="Invite code" spellcheck="false">
+      <div class="row">
+        <button type="button" id="copy">Copy invite</button>
+        <button type="button" id="newInvite">New invite</button>
+        <span class="small muted" id="inviteExp"></span>
+      </div>
+    </div>
+    <div class="bar" id="peerBar">
+      <div class="seg" role="radiogroup" aria-label="Follow">
+        <button type="button" role="radio" id="follow">Follow host</button>
+        <button type="button" role="radio" id="solo">Browse on my own</button>
+      </div>
+      <p class="note" id="openNote"></p>
+    </div>
+    <details class="people" id="peopleBox">
+      <summary><span id="peopleCount"></span></summary>
+      <ul id="people"></ul>
+    </details>
+    <ol class="chat" id="chat" aria-live="polite"></ol>
+    <form id="say" autocomplete="off">
+      <input id="text" maxlength="500" placeholder="Message the party" aria-label="Message">
+    </form>
+    <div class="row foot">
+      <span class="small muted" id="relayHost"></span>
+      <button type="button" class="danger" id="leave">Leave</button>
+    </div>
+  </section>
+
+  <!-- ended -->
+  <section id="over" hidden>
+    <p id="overText"></p>
+    <button type="button" class="primary" id="dismiss">OK</button>
+  </section>
+
+  <p class="notice" id="notice" role="status"></p>
+</div>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!doctype html><html><head><script>
+// A stand-in for x.com with the X behaviour the extension relies on, per
+// account: localStorage.acct picks the feed (A or B), so two browser
+// profiles get different recommendations, like two real accounts.
+window.__INITIAL_STATE__ = { featureSwitch: { defaultConfig: { explore_relaunch_enable_immersive_web: { value: false } }, user: { config: { explore_relaunch_enable_immersive_web: { value: false } } } }, entities: { tweets: { entities: {} }, users: { entities: {} } }, urt: {} };
+</script></head><body style="margin:0;background:#000;color:#fff">
+<div id="react-root"></div>
+<script>
+const state = window.__INITIAL_STATE__;
+const root = document.getElementById('react-root');
+root['__reactContainer$abc'] = { child: { sibling: null, child: { memoizedProps: { store: { getState: () => state } } } } };
+const acct = localStorage.getItem('acct') || 'A';
+const FEEDS = { A: ['101', '102', '103', '104', '105', '106', '107', '108'], B: ['201', '202', '203', '204'] };
+// 105 repeats 102's video (same media id); 103 has two videos (the second plays); 104 is protected from account B
+const MEDIA = { '105': ['m102'], '103': ['m103a', 'm103b'] };
+const media = (id) => MEDIA[id] ?? ['m' + id];
+const hidden = (id) => (acct === 'B' && id === '104') || id === '999';
+window.__likes = {};
+window.__viewerBuilds = 0;
+function remember(id) {
+  state.entities.tweets.entities[id] = { id, user: 'u' + id, full_text: 'post ' + id, extended_entities: { media: media(id).map((m) => ({ id_str: m, type: 'video' })) } };
+  state.entities.users.entities['u' + id] = { screen_name: 'user' + id };
+}
+let dims = null; const Dimensions = { get() { if (!dims) dims = { width: screen.width }; return dims; } };
+(window.visualViewport || window).addEventListener('resize', () => { dims = { width: screen.width }; });
+const on = () => state.featureSwitch.user.config.explore_relaunch_enable_immersive_web?.value === true && state.featureSwitch.defaultConfig.explore_relaunch_enable_immersive_web?.value === true;
+let built = null; // like X: the feed is built once per visit to the viewer
+function render() {
+  const p = location.pathname;
+  const vm = p.match(/^\/\w+\/status\/(\d+)\/mediaViewer$/i);
+  if (vm) {
+    if (built) return; // still the same visit
+    if (!on()) { root.innerHTML = '<p id=nf>This page doesn’t exist</p>'; return; }
+    if (Dimensions.get().width > 500) { history.replaceState({}, '', p.replace(/\/mediaViewer$/i, '')); return render(); }
+    const first = new URLSearchParams(location.search).get('currentTweet') || vm[1];
+    // X fetches the first post itself when it isn't cached (forget() makes sure)
+    const ids = hidden(first) ? [] : [first, ...FEEDS[acct].filter((x) => x !== first)];
+    built = ids;
+    window.__viewerBuilds++;
+    ids.forEach(remember);
+    root.innerHTML = '<div data-testid="vss-scroll-view" style="height:100vh;overflow:auto;scroll-snap-type:y mandatory">' + ids.map((id) => {
+      const m = media(id);
+      return `<div data-testid="cellInnerDiv" data-id="${id}" style="height:100vh;position:relative;scroll-snap-align:start"><video poster="https://pbs.twimg.com/ext_tw_video_thumb/${m[m.length - 1]}/pu/img/a.jpg" style="width:300px;height:500px"></video>` +
+        `<div data-testid="immersive-tweet-ui-content-container-${id}"><a href="/user${id}/status/${id}">@user${id}</a><div role="button" data-testid="like" onclick="this.dataset.testid=this.dataset.testid==='like'?'unlike':'like';__likes['${id}']=this.dataset.testid==='unlike'">♡</div></div></div>`;
+    }).join('') + '</div>';
+    const feed = root.firstChild;
+    feed.__reactFiber$abc = { stateNode: feed, return: { stateNode: { adjustFocusBy(d) { const i = Math.round(feed.scrollTop / feed.clientHeight) + d; feed.scrollTo({ top: i * feed.clientHeight }); } }, return: null } };
+    const sync = () => {
+      const id = ids[Math.round(feed.scrollTop / feed.clientHeight)];
+      if (!id) return;
+      const q = new URLSearchParams(location.search); q.set('currentTweet', id);
+      history.replaceState(history.state, '', location.pathname + '?' + q);
+    };
+    feed.addEventListener('scroll', sync);
+    return;
+  }
+  built = null;
+  const sm = p.match(/^\/(\w+)\/status\/(\d+)$/);
+  if (sm && hidden(sm[2])) { root.innerHTML = '<p data-testid="error-detail">This post is unavailable.</p>'; return; }
+  if (sm) remember(sm[2]);
+  const id = sm ? sm[2] : FEEDS[acct][0];
+  root.innerHTML = `<article style="margin-top:100px"><a href="/user${id}/status/${id}"><time>1h</time></a><div data-testid="videoPlayer" style="width:400px;height:300px;background:#111"><video style="width:400px;height:300px"></video></div></article>`;
+}
+addEventListener('popstate', render);
+render();
+</script></body></html>
