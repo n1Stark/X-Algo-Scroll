@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.10
+// @version      1.0.11
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -65,7 +65,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.10'; // keep in step with @version
+  const VERSION = '1.0.11'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -2205,6 +2205,15 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
         else call.style.right = `${innerWidth - (b.left + b.width / 2 - size / 2 - 12)}px`;
         return [ring, call];
       }));
+      // help sits in the room beside the labels, never under them
+      const els = tour ? [] : [...guide.querySelectorAll('.gcall')];
+      if (!els.length) { help.style.left = help.style.maxWidth = ''; return; }
+      const calls = els.map((c) => c.getBoundingClientRect());
+      const m = 16;
+      const toRight = els[0].classList.contains('r'); // labels go right of the controls, help further right
+      const lo = toRight ? Math.max(...calls.map((c) => c.right)) + m : m;
+      const hi = toRight ? innerWidth - m : Math.min(...calls.map((c) => c.left)) - m;
+      Object.assign(help.style, { left: `${(lo + hi) / 2}px`, maxWidth: `${hi - lo}px` });
     }
     function toggle(name) {
       if (name !== 'help' && settings.tucked) toggleTucked(false);

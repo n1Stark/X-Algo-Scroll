@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.11 (2026-12-01)
+
+- Help opens beside the wheel-guide labels instead of under them, and narrows to the room left.
+
 ## 1.0.10 (2026-12-01)
 
 - Size rescaled: the new 100% is the old 165%. Steps 60–130% (60% is about the old 100%). The saved size resets to 100%.
