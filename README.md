@@ -38,7 +38,7 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 - **Skip repeats:** skips seen posts and reposted media, but never on scroll-back
 - **Controls:** sleep until the mouse is near, fold, hide (**E**), drag
 - **Power:** **Shift + X** hands the feed back to X
-- **Looks:** Glass (light or dark) or Minimal; size 75–150%
+- **Looks:** Glass (light or dark) or Minimal; size 60–130%
 - **Privacy:** no network requests of its own; settings stay in x.com localStorage
 
 ## ⌨️ Keys

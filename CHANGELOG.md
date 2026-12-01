@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.10 (2026-12-01)
+
+- Size rescaled: the new 100% is the old 165%. Steps 60–130% (60% is about the old 100%). The saved size resets to 100%.
+- Like, Bookmark, Repost and Comments icons about 40% bigger, and they now follow the Size setting.
+
 ## 1.0.9 (2026-11-30)
 
 - Click outside the comments now closes them on x.com: the viewer itself sits in X's `#layers`, so only X's popups (menus, dialogs, hover cards) without the feed are exempt.

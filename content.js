@@ -48,7 +48,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.9'; // keep in step with @version
+  const VERSION = '1.0.10'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -72,9 +72,10 @@
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const LOOKS = [['glass', 'Glass', 'See-through panels'], ['minimal', 'Minimal', 'No panels, white on video']];
-  const TEXT_SCALES = [0.75, 0.85, 1, 1.15, 1.3, 1.5];
+  const TEXT_SCALES = [0.6, 0.75, 0.85, 1, 1.15, 1.3];
+  const SIZE_BASE = 1.65; // 100% = the 1.0.9 build at 165%
   const FEEDS = ['related', 'creator'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', textScale: 1, tips: true, look: 'glass', guide: true };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
@@ -88,7 +89,7 @@
     }
     if (saved.theme === 'light' || saved.theme === 'dark') settings.theme = saved.theme;
     if (LOOKS.some(([k]) => k === saved.look)) settings.look = saved.look;
-    if (typeof saved.textScale === 'number') settings.textScale = TEXT_SCALES.find((v) => v >= saved.textScale) ?? 1.5; // 75% at least
+    if (typeof saved.size === 'number') settings.size = TEXT_SCALES.find((v) => v >= saved.size) ?? 1.3; // the old textScale is dropped: its 100% was smaller
     const cp = saved.capSpot;
     if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capSpot = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
     if (Number.isFinite(saved.capW) && saved.capW >= 180) settings.capW = saved.capW;
@@ -1529,7 +1530,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
   .ib[data-level="low"] .w2, .ib[data-level="min"] .w2, .ib[data-level="min"] .w1 { opacity: .2; }
   .ib .w1, .ib .w2 { transition: opacity .2s; }
   /* like / bookmark / repost */
-  .act svg { width: 13px; height: 13px; }
+  .act svg { width: calc(12px * var(--cs, 1)); height: calc(12px * var(--cs, 1)); }
   .act[aria-pressed="true"] svg path { fill: currentColor; }
   .act.like[aria-pressed="true"] { color: var(--heart); }
   .act.mark[aria-pressed="true"] { color: var(--mark); }
@@ -2022,8 +2023,8 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
     }
     function syncLook() {
       if (!wrap) return;
-      wrap.style.setProperty('--ts', String(settings.textScale));
-      wrap.style.setProperty('--cs', String(Math.max(0.6, settings.textScale))); // controls scale too, never below 60%
+      wrap.style.setProperty('--ts', String(settings.size * SIZE_BASE));
+      wrap.style.setProperty('--cs', String(settings.size * SIZE_BASE)); // controls scale too
       if (rail) place();
       wrap.classList.toggle('notips', !settings.tips);
       wrap.dataset.look = settings.look;
@@ -2041,10 +2042,10 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
       guideRow.setAttribute('aria-checked', String(settings.guide));
       themeRow.setAttribute('aria-checked', String(settings.theme === 'light'));
       themeRow.hidden = settings.look === 'minimal';
-      const i = TEXT_SCALES.indexOf(settings.textScale);
+      const i = TEXT_SCALES.indexOf(settings.size);
       sizeMinus.disabled = i <= 0;
       sizePlus.disabled = i >= TEXT_SCALES.length - 1;
-      sizeLabel.textContent = `${Math.round(settings.textScale * 100)}%`;
+      sizeLabel.textContent = `${Math.round(settings.size * 100)}%`;
       if (view === 'look') {
         fillList(LOOKS.map(([k, label, hint]) => choiceRow(label, settings.look === k, () => { settings.look = k; saveSettings(); syncLook(); syncPanel(); }, hint)));
         setNote('');
@@ -2168,7 +2169,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
       guideKey = key;
       const start = introUntil - shown.length * STEP; // keeps the tour's clock if the rail moves
       // all at once (help): labels keep one label height apart, so close controls never overlap
-      const gap = tour ? 0 : 30 * Math.max(0.6, settings.textScale);
+      const gap = tour ? 0 : 30 * settings.size * SIZE_BASE;
       let lastY = -Infinity;
       const ys = rects.map((b) => (lastY = Math.max(b.top + b.height / 2, lastY + gap)));
       guide.replaceChildren(...shown.flatMap(([, name, up, dn], i) => {
@@ -2383,8 +2384,8 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
         svg(P.sun), el('span', { class: 'mt' }, 'Light mode'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       themeRow.onclick = () => { settings.theme = settings.theme === 'light' ? 'dark' : 'light'; saveSettings(); syncLook(); syncPanel(); };
       const sizeStep = (d) => () => {
-        const i = clamp(TEXT_SCALES.indexOf(settings.textScale) + d, 0, TEXT_SCALES.length - 1);
-        settings.textScale = TEXT_SCALES[i];
+        const i = clamp(TEXT_SCALES.indexOf(settings.size) + d, 0, TEXT_SCALES.length - 1);
+        settings.size = TEXT_SCALES[i];
         saveSettings();
         syncLook();
         syncPanel();
