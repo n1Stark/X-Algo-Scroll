@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.14 (2026-12-01)
+
+- Reload in the feed works when the script manager injects after X has started (Firefox on a normal reload, with X served from its service-worker cache). The script now switches the feed on once X's store is up and reopens the post's feed, including when X has already sent the page back to the post. Before, only a hard refresh worked.
+- The caption box hides while the comments are open, and comes back when they close.
+- Controls 15% bigger by default (size 100% = old 115%).
+- Hardening: one failing step no longer stops the update loop (each error logged once); the controls are put back if the page drops them; keydowns without a key (autofill) and events on `window` no longer throw.
+
 ## 1.0.13 (2026-12-01)
 
 - Comments are off by default again on every visit to scroll mode; **T** or the button opens them.

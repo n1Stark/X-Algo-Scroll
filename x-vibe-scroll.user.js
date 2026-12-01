@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.13
+// @version      1.0.14
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -65,7 +65,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.13'; // keep in step with @version
+  const VERSION = '1.0.14'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -90,7 +90,7 @@
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const LOOKS = [['glass', 'Glass', 'See-through panels'], ['minimal', 'Minimal', 'No panels, white on video']];
   const TEXT_SCALES = [0.6, 0.75, 0.85, 1, 1.15, 1.3];
-  const SIZE_BASE = 1.55; // 100% = the 1.0.9 build at 155%
+  const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator'];
   const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true };
@@ -213,6 +213,10 @@
 
   // true once the feed has been opened in this tab
   let active = false;
+  // Set when this script started after X (a script manager can inject late,
+  // e.g. Firefox on a normal reload, when X comes from its service-worker
+  // cache): the feed address to reopen once X's store is up.
+  let lateFeed = null;
 
   // Reload inside the feed: intercept window.__INITIAL_STATE__ and set the
   // switches before X reads it.
@@ -221,7 +225,8 @@
       width.on();
       active = true;
       if (Object.hasOwn(window, '__INITIAL_STATE__')) {
-        warn('Loaded after X started, so F5 in the feed cannot be fixed this time. Go back and press Scroll mode.');
+        warn('Loaded after X started; reopening the feed.');
+        lateFeed = location.href;
       } else {
         let value;
         Object.defineProperty(window, '__INITIAL_STATE__', {
@@ -239,6 +244,16 @@
     } catch (e) {
       warn('Could not prepare the feed for this reload:', e.message);
     }
+  } else if (Object.hasOwn(window, '__INITIAL_STATE__')) {
+    // Started late, and X may already have sent a reload in the feed to the
+    // post: the page's own load address still says where it was.
+    try {
+      const nav = new URL(performance.getEntriesByType('navigation')[0]?.name ?? '');
+      if (nav.origin === location.origin && viewerPath.test(nav.pathname) && location.pathname === nav.pathname.replace(/\/mediaViewer\/?$/i, '')) {
+        warn('Loaded after X started; reopening the feed.');
+        lateFeed = nav.href;
+      }
+    } catch { /* no load address */ }
   }
 
   // Video quality, fallback path: hls.js loads master playlists (.m3u8) over
@@ -616,6 +631,39 @@
     }, 80);
   }
 
+  // Started late inside the feed: X built the page without our switches (it
+  // shows the post, or a viewer without the feed). Once X's store is up,
+  // switch on and go to the post and back, as switchFeed does.
+  function reopenLateFeed() {
+    const url = new URL(lateFeed);
+    lateFeed = null;
+    const q = url.searchParams;
+    const m = url.pathname.match(statusPath);
+    const fromQuery = /^\d+$/.test(q.get('currentTweet') ?? '') && /^\w{1,15}$/.test(q.get('currentTweetUser') ?? '');
+    const id = fromQuery ? q.get('currentTweet') : m?.[2];
+    const user = fromQuery ? q.get('currentTweetUser') : m?.[1];
+    if (!id || !user || !m) return;
+    const mode = q.get('mode') === 'profile' ? 'creator' : 'related';
+    let tries = 0;
+    const wait = setInterval(() => {
+      if (!getState() && ++tries < 60) return; // up to 15 s
+      clearInterval(wait);
+      if (!location.pathname.includes(`/status/${m[2]}`)) return; // moved on meanwhile
+      if (inViewer() && document.querySelector(X.feed)) return; // X managed on its own
+      const state = prepare(mode);
+      if (!state) return;
+      hopUntil = Date.now() + 1500;
+      navigate(`/${user}/status/${id}`, true);
+      setTimeout(() => {
+        forget(state, id);
+        repeats.newFeed();
+        navigate(viewerUrl(user, id, mode), true);
+        hopUntil = 0;
+        verify({ user, id });
+      }, 80);
+    }, 250);
+  }
+
   // On leaving the feed, refresh the width before X renders the new page.
   // The popstate listener below is added before X's router, so Back/Forward
   // into the feed can re-enable it in time.
@@ -644,7 +692,7 @@
         if (fs) flags.on(fs, flagsFor(urlMode()));
       } catch (e) { warn('Could not reopen the feed:', e.message); }
     }
-    queueMicrotask(tick);
+    queueMicrotask(safeTick);
   });
 
   // Inside the feed
@@ -1054,6 +1102,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
     drawerTries = 0;
     ui.syncComments();
     syncComments();
+    ui.syncCaption();
   }
   // A click outside the comments only closes them (like the menus): it goes
   // nowhere else. Our controls and X's popups (menus, dialogs, hover cards)
@@ -1279,6 +1328,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
         if (t.closest('.pop')) return; // the menu handles its own keys
         if (e.code === 'Space' || e.key === 'Enter') return; // Space / Enter activate our buttons
       }
+      if (typeof e.key !== 'string') return; // autofill and synthetic keydowns can carry no key
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const actions = {
         ArrowDown: () => step(1),
@@ -2840,9 +2890,9 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
     function syncCaption() {
       if (!capGroup) return;
       const id = currentTweetId();
-      const runs = settings.capOn && id ? postRuns(id) : [];
+      const runs = settings.capOn && !commentsOpen && id ? postRuns(id) : []; // the comments take its place
       const text = runs.map((r) => r.text).join('');
-      const key = `${id}|${settings.capOn}|${!!text}`;
+      const key = `${id}|${settings.capOn}|${commentsOpen}|${!!text}`;
       if (key === capFor) return;
       capFor = key;
       capBox.hidden = !text;
@@ -2933,7 +2983,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
       closeAll,
       nearControls: (x, y) => (settings.tucked ? nearBox(pill, x, y) : nearBox(rail, x, y) || nearBox(pill, x, y)),
       anyOpen: () => !!panel && menus().some(([pop]) => !pop.hidden),
-      owns: (n) => !!root && root.contains(n),
+      owns: (n) => !!root && n instanceof Node && root.contains(n), // events on window have no node
       nudgeStart() {
         startBtn?.classList.remove('nudge');
         void startBtn?.offsetWidth;
@@ -3026,10 +3076,22 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
     wasInViewer = now;
   }
 
+  // One failing step must not stop the loop; each error is logged once.
+  const tickErrors = new Set();
+  function safeTick() {
+    try { tick(); } catch (e) {
+      if (!tickErrors.has(e.message)) { tickErrors.add(e.message); warn('Tick failed:', e); }
+    }
+  }
   function mount() {
-    document.body.append(ui.build());
-    tick();
-    setInterval(tick, 250);
+    const host = ui.build();
+    document.body.append(host);
+    safeTick();
+    setInterval(() => {
+      if (!host.isConnected) document.body?.append(host); // put back if the page drops it
+      safeTick();
+    }, 250);
+    if (lateFeed) reopenLateFeed();
   }
   if (document.body) mount();
   else addEventListener('DOMContentLoaded', mount, { once: true });
