@@ -1,12 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a2f36"/>
-      <stop offset="1" stop-color="#0b0d10"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8B5CF6"/>
+      <stop offset=".55" stop-color="#EC4899"/>
+      <stop offset="1" stop-color="#FB923C"/>
     </linearGradient>
+    <radialGradient id="glow" cx=".28" cy=".18" r=".75">
+      <stop offset="0" stop-color="#fff" stop-opacity=".38"/>
+      <stop offset=".6" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shade" cx=".8" cy="1" r=".7">
+      <stop offset="0" stop-color="#4c0519" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#3b0764" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#F3E8FF"/>
+    </linearGradient>
+    <linearGradient id="play" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7C3AED"/>
+      <stop offset=".6" stop-color="#DB2777"/>
+      <stop offset="1" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".2"/>
+    </linearGradient>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dy="16"/>
+      <feColorMatrix values="0 0 0 0 .18  0 0 0 0 0  0 0 0 0 .3  0 0 0 .45 0"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="5"/>
+      <feOffset dy="4"/>
+      <feColorMatrix values="0 0 0 0 .3  0 0 0 0 0  0 0 0 0 .3  0 0 0 .35 0"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
   </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#g)"/>
-  <path d="M50 22l14-10 14 10" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M50 106l14 10 14-10" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M50 42.5v43a5 5 0 0 0 7.6 4.3l35-21.5a5 5 0 0 0 0-8.6l-35-21.5a5 5 0 0 0-7.6 4.3z" fill="#fff"/>
+  <!-- tile -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#shade)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#glow)"/>
+  <rect x="17.5" y="17.5" width="477" height="477" rx="110.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <!-- feed: previous and next videos peek above and below -->
+  <clipPath id="tile"><rect x="16" y="16" width="480" height="480" rx="112"/></clipPath>
+  <g clip-path="url(#tile)">
+    <rect x="136" y="-40" width="240" height="104" rx="40" fill="#fff" fill-opacity=".34"/>
+    <rect x="136" y="448" width="240" height="104" rx="40" fill="#fff" fill-opacity=".34"/>
+  </g>
+  <!-- current video -->
+  <g filter="url(#drop)">
+    <rect x="112" y="98" width="288" height="316" rx="56" fill="url(#card)"/>
+  </g>
+  <rect x="113.5" y="99.5" width="285" height="313" rx="54.5" fill="none" stroke="#fff" stroke-width="3"/>
+  <path d="M214 196.6c0-12.6 13.7-20.4 24.5-14l94.8 56.4c10.6 6.3 10.6 21.7 0 28l-94.8 56.4c-10.8 6.4-24.5-1.4-24.5-14z" fill="url(#play)"/>
+  <rect x="156" y="364" width="200" height="10" rx="5" fill="#E9D5FF"/>
+  <rect x="156" y="364" width="116" height="10" rx="5" fill="url(#play)"/>
 </svg>

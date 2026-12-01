@@ -4,7 +4,8 @@
 
 - Store readiness: the extension is listed as "Vibe Scroll for X", with "Not affiliated with X Corp." in its description.
 - Permanent Firefox add-on ID `x-vibe-scroll@n1stark` (was a placeholder).
-- Icons (16, 48, 128 px; source `icons/icon.svg`) in both manifests.
+- Icons (16, 48, 128 px; sources `icons/icon.svg`, `icons/icon-16.svg` for the 16 px size) in both manifests.
+- LICENSE names the project (Vibe Scroll for X, n1Stark) and keeps the x-scroll-mode notice (maiki74).
 - The Chromium manifest is now in the repo (`chromium/manifest.json`).
 
 ## 1.0.14 (2026-12-01)
