@@ -8,27 +8,18 @@
       <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
       <stop offset="1" stop-color="#fff" stop-opacity=".06"/>
     </linearGradient>
-    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff"/>
-      <stop offset="1" stop-color="#e7e9ea"/>
-    </linearGradient>
-    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="16"/>
-      <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .14 0"/>
-      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
     <clipPath id="tile"><rect x="16" y="16" width="480" height="480" rx="108"/></clipPath>
   </defs>
   <!-- tile -->
   <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)"/>
   <rect x="17.5" y="17.5" width="477" height="477" rx="106.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
-  <!-- previous and next videos, mirrored about the centre (256) -->
-  <g clip-path="url(#tile)">
-    <rect x="152" y="-68" width="208" height="148" rx="36" fill="#3e4144"/>
-    <rect x="152" y="432" width="208" height="148" rx="36" fill="#3e4144"/>
+  <!-- previous and next reels: same size, mirrored about y = 256 -->
+  <g clip-path="url(#tile)" fill="#5b6066" stroke="#8b9096" stroke-width="3">
+    <rect x="148" y="-28" width="216" height="140" rx="40"/>
+    <rect x="148" y="400" width="216" height="140" rx="40"/>
   </g>
-  <!-- current video, centred: 256 ± 136 x 256 ± 152 -->
-  <rect x="120" y="104" width="272" height="304" rx="56" fill="url(#card)" filter="url(#glow)"/>
-  <!-- play, optically centred (centroid at 256,256) -->
-  <path d="M226 207.6c0-10.8 11.7-17.6 21-12.2l80.4 46.4c9.4 5.4 9.4 18.9 0 24.3l-80.4 46.5c-9.3 5.4-21-1.4-21-12.2z" fill="#000"/>
+  <!-- current reel, centred on 256,256 -->
+  <rect x="132" y="136" width="248" height="240" rx="48" fill="#e7e9ea"/>
+  <!-- play: bounding box centred on 260,256 (4 px right of centre for the triangle's weight) -->
+  <path d="M217.8 221.4c0-9.4 10.2-15.3 18.3-10.6l60 34.6c8.1 4.7 8.1 16.5 0 21.2l-60 34.6c-8.1 4.7-18.3-1.2-18.3-10.6z" fill="#000"/>
 </svg>
