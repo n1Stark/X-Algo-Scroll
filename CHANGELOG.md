@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.13 (2026-12-01)
+
+- Comments are off by default again on every visit to scroll mode; **T** or the button opens them.
+
 ## 1.0.12 (2026-12-01)
 
 - Size 100% lowered to the old 155%. Text grows less than the controls (old 135%), so menus and help stay compact.

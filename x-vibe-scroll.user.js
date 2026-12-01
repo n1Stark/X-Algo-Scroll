@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.12
+// @version      1.0.13
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -65,7 +65,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.12'; // keep in step with @version
+  const VERSION = '1.0.13'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1031,7 +1031,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
   }
   // Open on every visit to scroll mode; T, the button or a click outside
   // closes it until the next visit.
-  let commentsOpen = true;
+  let commentsOpen = false;
   let drawerTries = 0;
   let drawerWas = false;
   function syncComments() {
@@ -2280,7 +2280,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
       markBtn.onclick = () => toggleAction('bookmark');
       rtBtn = iconButton('repost', 'Repost', 'Repost   R', P.repost, { class: 'ib act rt', 'aria-pressed': 'false' });
       rtBtn.onclick = () => toggleAction('repost');
-      talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'true' });
+      talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'false' });
       talkBtn.onclick = () => toggleComments();
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
@@ -3004,7 +3004,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
       captionsOff();
     }
     if (now) syncComments();
-    if (now && !wasInViewer) { wake(); ui.introGuide(); toggleComments(true); }
+    if (now && !wasInViewer) { wake(); ui.introGuide(); toggleComments(false); }
     if (wasInViewer && !now) {
       xUiGuard(false);
       // Left the feed: refresh the width now and while X re-lays out the page.
