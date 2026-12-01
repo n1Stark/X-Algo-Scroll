@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.27
+// @version      1.0.28
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.27'; // keep in step with @version
+  const VERSION = '1.0.28'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -351,7 +351,8 @@
   // Tailored feed: post -> feature record. Pure: no X, no DOM, no network.
   //
   // Input post (built by the X adapter):
-  //   { id, creator, text, hashtags: [], lang, createdAt (ms), xRank }
+  //   { id, creator, text, hashtags: [], lang, createdAt (ms), xRank,
+  //     bio (creator's profile text, optional), mentions: [] (optional) }
   // Output record:
   //   { id, creator, lang, createdAt, xRank, slots: Int32Array, tf: Float32Array }
   // Terms are hashed into DIM slots (feature hashing), so any language works
@@ -359,6 +360,8 @@
   const XVSFeatures = (() => {
     const DIM = 4096; // power of two
     const HASHTAG_WEIGHT = 2;
+    const BIO_WEIGHT = 0.25;
+    const BIO_WEIGHT_NO_CAPTION = 0.6;
     const STOP = new Set(('the and for you are with this that from have was were will just what when your they them their then than there here into over about out not but all can get got our its has had how who why too very more most some any one two new now via amp lol omg '
       + 'los las del por con para una que como pero mas este esta esto').split(' '));
     const SHORT_OK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
@@ -405,6 +408,12 @@
       const tags = new Set((post.hashtags || []).map((h) => String(h).toLowerCase()));
       for (const m of String(post.text || '').matchAll(/#([\p{L}\p{N}_]+)/gu)) tags.add(m[1].toLowerCase());
       for (const t of tags) add(`#${t}`, HASHTAG_WEIGHT);
+      // @accounts named in the post: often the topic (a team, a show, a brand)
+      for (const m of new Set((post.mentions || []).map((h) => String(h).toLowerCase()))) add(`@${m}`);
+      // The creator's bio says what they usually post: light, single words,
+      // stronger when the caption says little.
+      const bioWeight = ws.filter(Boolean).length < 3 ? BIO_WEIGHT_NO_CAPTION : BIO_WEIGHT;
+      for (const w of new Set(words(post.bio).filter(Boolean))) add(w, bioWeight);
       return tf;
     }
 
@@ -443,7 +452,8 @@
       let norm = 0;
       for (let i = 0; i < v.length; i++) {
         const idf = Math.log((c.n + 1) / (c.df[rec.slots[i]] + 1)) + 1;
-        v[i] = (1 + Math.log(rec.tf[i])) * idf;
+        const tf = rec.tf[i];
+        v[i] = (tf >= 1 ? 1 + Math.log(tf) : tf) * idf; // light terms (bio) stay below 1
         norm += v[i] * v[i];
       }
       norm = Math.sqrt(norm) || 1;
@@ -747,6 +757,8 @@
         handle: u?.core?.screen_name ?? u?.legacy?.screen_name ?? '',
         text: t.note_tweet?.note_tweet_results?.result?.text ?? l.full_text ?? '',
         hashtags: (l.entities?.hashtags ?? []).map((h) => h?.text).filter(Boolean),
+        mentions: (l.entities?.user_mentions ?? []).map((m) => m?.screen_name).filter(Boolean),
+        bio: u?.legacy?.description ?? u?.profile_bio?.description ?? '',
         lang: l.lang ?? '',
         createdAt: Date.parse(l.created_at) || 0,
         liked: !!l.favorited,
@@ -853,7 +865,11 @@
       if (!it) {
         const t = getState()?.entities?.tweets?.entities?.[id];
         if (!t) return null;
-        const src = { text: t.full_text ?? t.text ?? '', hashtags: (t.entities?.hashtags ?? []).map((h) => h?.text).filter(Boolean) };
+        const src = {
+          text: t.full_text ?? t.text ?? '', hashtags: (t.entities?.hashtags ?? []).map((h) => h?.text).filter(Boolean),
+          mentions: (t.entities?.user_mentions ?? []).map((m) => m?.screen_name).filter(Boolean),
+          bio: getState()?.entities?.users?.entities?.[t.user]?.description ?? '',
+        };
         const rec = XVSFeatures.extract({
           id, creator: t.user ?? t.user_id_str ?? '', ...src, lang: t.lang, createdAt: Date.parse(t.created_at) || 0,
         });

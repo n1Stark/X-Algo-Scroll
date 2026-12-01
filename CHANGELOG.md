@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.28 (2026-12-01, test build)
+
+- Each clip is also matched by its creator's bio (single words, weight 0.25; 0.6 when the caption has under 3 words) and by the @accounts it mentions. Live sample: bio on 87% of clips, rescues 19 of 33 caption-less ones; mentions 13%.
+- `vector()`: terms lighter than 1 keep their weight (was `1 + log(tf)`, negative below 1).
+
 ## 1.0.27 (2026-12-01, test build)
 
 - Sharper search words: hashtags, then words that are specific but shared with other posts, boosted by what your Mores have in common; search-only stop words; words as written (no stripped plural). Example: "my cat knocks the glass off the table" searched `knock OR glass OR off`, now `cat OR knocks OR glass OR table`.
