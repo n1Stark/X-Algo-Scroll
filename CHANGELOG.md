@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.15 (2026-12-01)
+
+- Store readiness: the extension is listed as "Vibe Scroll for X", with "Not affiliated with X Corp." in its description.
+- Permanent Firefox add-on ID `x-vibe-scroll@n1stark` (was a placeholder).
+- Icons (16, 48, 128 px; source `icons/icon.svg`) in both manifests.
+- The Chromium manifest is now in the repo (`chromium/manifest.json`).
+
 ## 1.0.14 (2026-12-01)
 
 - Reload in the feed works when the script manager injects after X has started (Firefox on a normal reload, with X served from its service-worker cache). The script now switches the feed on once X's store is up and reopens the post's feed, including when X has already sent the page back to the post. Before, only a hard refresh worked.
