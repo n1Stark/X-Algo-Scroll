@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.26
+// @version      1.0.27
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.26'; // keep in step with @version
+  const VERSION = '1.0.27'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -693,6 +693,8 @@
   // X is handed short pages, so it asks for the next one sooner and a press
   // shows within a few swipes; the posts held back stay in the pool.
   const SHORT_PAGE = 4;
+  // Common words that say nothing about a clip's topic, for search only.
+  const SEARCH_STOP = new Set('off like look watch video videos make made going gonna want know see way even still really much time day today got get one just never ever back down only also people thing things guy guys man woman when then this that what'.split(' '));
   const TAILORED_KEY = 'x-vibe-scroll:tailored';
   const GRAPHQL = /\/i\/api\/graphql\//;
   const FEED_PAGE = /\/graphql\/[^/]+\/ImmersiveMedia(?:\?|$)/;
@@ -707,6 +709,7 @@
       try { saved = JSON.parse(localStorage.getItem(TAILORED_KEY) || 'null'); } catch { /* storage unavailable */ }
       this.profile = XVSProfile.fromJSON(saved?.profile);
       this.seeded = new Set(Array.isArray(saved?.seeded) ? saved.seeded.map(String).slice(-1000) : []);
+      this.lessWords = Array.isArray(saved?.lessWords) ? saved.lessWords.map(String).slice(-20) : []; // kept out of searches
       this.marked = new Set(Array.isArray(saved?.marked) ? saved.marked.map(String).slice(-2000) : []); // posts marked More
       this.corpus = XVSFeatures.corpus();
       this.pool = new Map(); // post id -> { rec, result, entry, handle }
@@ -718,7 +721,7 @@
     },
     save() {
       try {
-        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-1000), marked: [...this.marked].slice(-2000) }));
+        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-1000), marked: [...this.marked].slice(-2000), lessWords: this.lessWords }));
       } catch { /* storage unavailable */ }
     },
     clear() {
@@ -862,13 +865,30 @@
       return it;
     },
     // Search words for a post: its hashtags, then its rarest words.
+    // Words that tell the topic: specific (rare overall) but shared with
+    // other posts (one-off words are often noise), boosted by what your
+    // Mores have in common; topics you pressed Less on are excluded.
+    topicWords(src, n) {
+      const slot = (w) => XVSFeatures.hash(w) & (XVSFeatures.DIM - 1);
+      let top = 0;
+      for (const v of this.profile.liked) if (v > top) top = v;
+      const score = (w) => {
+        const df = this.corpus.df[slot(w)];
+        const idf = Math.log((this.corpus.n + 1) / (df + 1)) + 1;
+        return idf * (df < 2 ? 0.5 : 1) * (1 + (top > 0 ? 2 * Math.max(0, this.profile.liked[slot(w)]) / top : 0));
+      };
+      return [...new Set(XVSFeatures.words(src.text).filter((w) => w && !SEARCH_STOP.has(w)))]
+        .map((w) => [w, score(w)]).sort((a, b) => b[1] - a[1]).slice(0, n)
+        // search with the word as written (the engine drops a plural s)
+        .map(([w]) => String(src.text).toLowerCase().match(new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\p{L}\\p{N}]?`, 'u'))?.[0] ?? w);
+    },
     query(it) {
       const src = it.src ?? {};
       const tags = (src.hashtags ?? []).slice(0, 2).map((h) => `#${h}`);
-      const idf = (w) => -this.corpus.df[XVSFeatures.hash(w) & (XVSFeatures.DIM - 1)];
-      const ws = [...new Set(XVSFeatures.words(src.text).filter(Boolean))].sort((a, b) => idf(b) - idf(a));
-      const pick = [...tags, ...ws].slice(0, 3);
-      return pick.length ? `${pick.join(' OR ')} filter:videos` : '';
+      const pick = [...tags, ...this.topicWords(src, 4 - tags.length)];
+      if (!pick.length) return '';
+      const not = this.lessWords.filter((w) => !pick.includes(w)).slice(-3).map((w) => `-${w}`);
+      return `${pick.join(' OR ')} ${[...not, 'filter:videos'].join(' ')}`;
     },
     // A like made here counts at once, as the same very weak "more", once per post.
     liked() {
@@ -898,13 +918,14 @@
         this.lastLess = null;
         XVSProfile.unhide(this.profile, prev.rec.creator);
         XVSProfile.feedback(this.profile, prev.rec, 'less-topic', this.corpus, Date.now());
+        if (prev.src) this.lessWords = [...this.lessWords, ...this.topicWords(prev.src, 2)].filter((w, i, a) => a.indexOf(w) === i).slice(-20);
         this.save();
         return toast(`Less of this topic${prev.handle ? ` · @${prev.handle} is back` : ''}`, '', 'less');
       }
       const it = this.current();
       if (!it) return toast('Couldn’t tell which video is on screen');
       XVSProfile.feedback(this.profile, it.rec, 'less-creator', this.corpus, Date.now());
-      this.lastLess = { rec: it.rec, handle: it.handle, at: Date.now() };
+      this.lastLess = { rec: it.rec, handle: it.handle, src: it.src, at: Date.now() };
       this.skipped.add(it.rec.id);
       this.save();
       ui.pulseTailored('less');

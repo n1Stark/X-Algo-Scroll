@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.27 (2026-12-01, test build)
+
+- Sharper search words: hashtags, then words that are specific but shared with other posts, boosted by what your Mores have in common; search-only stop words; words as written (no stripped plural). Example: "my cat knocks the glass off the table" searched `knock OR glass OR off`, now `cat OR knocks OR glass OR table`.
+- Topics you press Less on (the second press) add their two main words to an exclusion list (`-word` in searches, last 20 kept).
+
 ## 1.0.26 (2026-12-01, test build)
 
 - Placebo removed: More teaches the post's own topic and searches for it; likes count again (weak); data back in `x-vibe-scroll:tailored`. Console lines per page and search stay for tuning.
