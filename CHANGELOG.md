@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.21 (2026-12-01, userscript only, test build)
+
+- Tailored: a like made with the rail (button, `L`, next-button wheel) counts at once as a very weak "more", once per post. Before, only posts X sent back already liked counted.
+
 ## 1.0.20 (2026-12-01, userscript only, test build)
 
 - Tailored: More is remembered per post, like a like. The button is green whenever you are on a post you marked, after a reload too; pressing More (click or `+`) on a marked post takes it back (`more-undo` in `reco/profile.js`). Replaces 1.0.19's click-only lit state.

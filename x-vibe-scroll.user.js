@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.20
+// @version      1.0.21
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.20'; // keep in step with @version
+  const VERSION = '1.0.21'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -846,6 +846,14 @@
       }
       it.handle ||= postAuthor(id).user ?? '';
       return it;
+    },
+    // A like made here counts at once, as the same very weak "more", once per post.
+    liked() {
+      const it = this.current();
+      if (!it || this.seeded.has(it.rec.id)) return;
+      this.seeded.add(it.rec.id);
+      XVSProfile.feedback(this.profile, it.rec, 'like', this.corpus, Date.now());
+      this.save();
     },
     // More is remembered per post, like a like: pressed again it is taken back.
     more() {
@@ -1838,6 +1846,7 @@ ${ink}${clear}`;
       const was = await pressX(sel, onSel, confirm);
       if (was === null) return toast(`Couldn’t reach X’s ${kind} button`, 'no X action button for the video on screen', 'warn');
       ui.pulse(kind, !was);
+      if (kind === 'like' && !was && tailored.on()) tailored.liked();
       setTimeout(ui.syncActions, 350);
     } finally {
       pressing = false;
