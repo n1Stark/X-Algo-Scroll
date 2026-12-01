@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.16 (2026-12-01, userscript only)
+
+- Firefox: works on a normal reload, not only after a hard refresh. In the script-manager sandbox the script re-runs itself in the page through a script element, which x.com's CSP blocks without its nonce; a hard refresh let the script manager rewrite the header, a normal reload (page from X's service worker) did not. The element now carries the nonce of X's first script and is added before that script runs.
+- One console line per load (`[X Scroll Mode] started`, with late / service worker / ready state); a blocked run says so with the same details.
+- Comments panel follows the look and theme: Glass dark or light panel (text recoloured only when X's own theme would clash), Minimal with no panel and white text on a dark halo.
+
 ## 1.0.15 (2026-12-01)
 
 - Store readiness: the extension is listed as "Vibe Scroll for X", with "Not affiliated with X Corp." in its description.
