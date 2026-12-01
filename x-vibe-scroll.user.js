@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.28
+// @version      1.0.29
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.28'; // keep in step with @version
+  const VERSION = '1.0.29'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -491,6 +491,8 @@
     const EFFECT = {
       more: ['liked', 1, 0.3],
       'more-undo': ['liked', -1, -0.3], // a More taken back
+      watched: ['liked', 0.15, 0.03], // watched to the end or replayed
+      skip: ['disliked', 0.1, -0.02], // swiped away within 2 s
       like: ['liked', 0.1, 0.03], // a very weak "more"
       'less-topic': ['disliked', 1, -0.2],
       'less-creator': [null, 0, 0], // hides the creator, below
@@ -503,7 +505,7 @@
         creators: new Map(), // creator -> weight in [-1, 1]
         hidden: new Set(), // creators marked "less"
         feedbacks: 0, // more / less presses
-        likes: 0, // X likes counted as weak feedback
+        likes: 0, // weak signals: X likes, watched, skipped
         updatedAt: 0,
       };
     }
@@ -535,7 +537,7 @@
         const w = (p.creators.get(rec.creator) || 0) + creatorDelta;
         p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
       }
-      if (kind === 'like') p.likes++;
+      if (kind === 'like' || kind === 'watched' || kind === 'skip') p.likes++;
       else if (kind === 'more-undo') p.feedbacks = Math.max(0, p.feedbacks - 1);
       else p.feedbacks++;
     }
@@ -727,6 +729,7 @@
       this.recent = []; // records last put into the feed
       this.skipped = new Set();
       this.lastLess = null;
+      this.judged = new Set();
       this.served = 0; // slots filled this visit, so explore slots continue across pages
     },
     save() {
@@ -879,6 +882,35 @@
       }
       it.handle ||= postAuthor(id).user ?? '';
       return it;
+    },
+    // How you watch, as weak signals (explicit More / Less win): watched to
+    // the end or replayed = a little more; swiped away within 2 s = a little less.
+    watching: null,
+    watch() {
+      if (!this.ready || feedNow() !== 'tailored' || !inViewer()) return;
+      const id = currentTweetId();
+      const v = currentVideo();
+      const w = this.watching;
+      if (w && w.id === id) {
+        if (v && Number.isFinite(v.duration) && v.duration > 0) {
+          w.dur = v.duration;
+          if (v.currentTime < w.last - 1 && w.last > v.duration * 0.8) w.loops++;
+          w.last = v.currentTime;
+          w.max = Math.max(w.max, v.currentTime);
+        }
+        return;
+      }
+      if (w) this.judge(w);
+      this.watching = id ? { id, dur: 0, last: 0, max: 0, loops: 0 } : null;
+    },
+    judge(w) {
+      const it = this.pool.get(w.id);
+      if (!it || !w.dur || this.judged.has(w.id) || this.marked.has(w.id) || this.skipped.has(w.id) || this.lastLess?.rec.id === w.id) return;
+      const kind = w.loops || w.max >= w.dur * 0.9 ? 'watched' : w.max < 2 && w.dur > 5 ? 'skip' : null;
+      if (!kind) return;
+      this.judged.add(w.id); // once per post per visit
+      XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, Date.now());
+      this.save();
     },
     // Search words for a post: its hashtags, then its rarest words.
     // Words that tell the topic: specific (rare overall) but shared with
@@ -3860,6 +3892,7 @@ ${ink}${clear}`;
         keepXUiHidden();
         tailored.skipHidden();
       }
+      tailored.watch();
       checkCreatorEnd();
       ui.syncQuality();
       ui.syncPlay();

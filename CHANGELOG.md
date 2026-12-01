@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.29 (2026-12-01, test build)
+
+- How you watch counts, weakly and on this device: a clip watched to the end or replayed = a little more (0.15 of a More); swiped away within 2 s = a little less of its topic (0.1). Once per post per visit; a More or Less on the post wins.
+- Checked: X's own video descriptions (`post_video_description`, `grok_annotations`) are empty in the feed data (0 of 146 clips), so they're not used.
+
 ## 1.0.28 (2026-12-01, test build)
 
 - Each clip is also matched by its creator's bio (single words, weight 0.25; 0.6 when the caption has under 3 words) and by the @accounts it mentions. Live sample: bio on 87% of clips, rescues 19 of 33 caption-less ones; mentions 13%.
