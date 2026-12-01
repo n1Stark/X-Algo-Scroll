@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.22 (2026-12-01, test build: placebo check, not for release)
+
+- `PLACEBO.on`: More teaches a fixed off-topic probe (trucks, factories) instead of the post, with stronger ranking weights (liked 3, variety 0.1); likes are ignored; data in its own key `x-vibe-scroll:tailored-placebo`. Shows that the feed follows More rather than X's order. To be removed.
+
 ## 1.0.21 (2026-12-01, userscript only, test build)
 
 - Tailored: a like made with the rail (button, `L`, next-button wheel) counts at once as a very weak "more", once per post. Before, only posts X sent back already liked counted.

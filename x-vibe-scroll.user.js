@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.21
+// @version      1.0.22
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.21'; // keep in step with @version
+  const VERSION = '1.0.22'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -690,7 +690,17 @@
   // Tailored feed: X's feed pages are re-ordered on arrival by the engine
   // above, from your More / Less presses and your likes. Video posts X loads
   // elsewhere on x.com (Home, profiles) join the pool. Nothing leaves the page.
-  const TAILORED_KEY = 'x-vibe-scroll:tailored';
+  // TEST BUILD ONLY (placebo check): More teaches a fixed off-topic probe
+  // (trucks, factories) instead of the post, counts stronger, likes are
+  // ignored, and data goes to its own key. Remove before release.
+  const PLACEBO = {
+    on: true,
+    text: 'truck trucks semi truck lorry trailer diesel heavy haul big rig kenworth peterbilt mining truck factory factories manufacturing china chinese production assembly line machine machinery industrial plant',
+    hashtags: ['trucks', 'trucking', 'manufacturing', 'factory', 'madeinchina'],
+    weights: { liked: 3, disliked: 0.8, creator: 0.5, fresh: 0.1, prior: 0.05 },
+    opts: { variety: 0.1, varietyWindow: 3, capShort: [5, 1], capLong: [20, 2], exploreEvery: 5, top: 200 },
+  };
+  const TAILORED_KEY = PLACEBO.on ? 'x-vibe-scroll:tailored-placebo' : 'x-vibe-scroll:tailored';
   const GRAPHQL = /\/i\/api\/graphql\//;
   const FEED_PAGE = /\/graphql\/[^/]+\/ImmersiveMedia(?:\?|$)/;
   const POOL_MAX = 300;
@@ -758,7 +768,7 @@
       }
       if (entry) item.entry = entry;
       // posts you liked on X count as a very weak "more", once each
-      if (p.liked && !this.seeded.has(p.id)) {
+      if (p.liked && !PLACEBO.on && !this.seeded.has(p.id)) {
         this.seeded.add(p.id);
         XVSProfile.feedback(this.profile, item.rec, 'like', this.corpus, Date.now());
         this.dirty = true;
@@ -808,6 +818,7 @@
         const { order } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: page.length,
+          ...(PLACEBO.on && { weights: PLACEBO.weights, opts: PLACEBO.opts }),
         });
         for (const e of page) entries.splice(entries.indexOf(e), 1);
         order.forEach((rec, i) => {
@@ -850,7 +861,7 @@
     // A like made here counts at once, as the same very weak "more", once per post.
     liked() {
       const it = this.current();
-      if (!it || this.seeded.has(it.rec.id)) return;
+      if (!it || PLACEBO.on || this.seeded.has(it.rec.id)) return;
       this.seeded.add(it.rec.id);
       XVSProfile.feedback(this.profile, it.rec, 'like', this.corpus, Date.now());
       this.save();
@@ -860,12 +871,13 @@
       const it = this.current();
       if (!it) return toast('Couldn’t tell which video is on screen');
       const undo = this.marked.has(it.rec.id);
-      XVSProfile.feedback(this.profile, it.rec, undo ? 'more-undo' : 'more', this.corpus, Date.now());
+      const rec = PLACEBO.on ? XVSFeatures.extract({ id: 'placebo', creator: '', text: PLACEBO.text, hashtags: PLACEBO.hashtags, lang: 'en', createdAt: 0 }) : it.rec;
+      XVSProfile.feedback(this.profile, rec, undo ? 'more-undo' : 'more', this.corpus, Date.now());
       if (undo) this.marked.delete(it.rec.id);
       else this.marked.add(it.rec.id);
       this.save();
       ui.pulseTailored('more');
-      toast(undo ? 'More like this · taken back' : 'More like this', '', 'more');
+      toast(`${undo ? 'More like this · taken back' : 'More like this'}${PLACEBO.on ? ' (placebo test: trucks & factories)' : ''}`, '', 'more');
     },
     // Less hides the creator; pressed again within 6 s it means the topic instead.
     less() {
