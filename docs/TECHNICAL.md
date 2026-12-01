@@ -16,7 +16,7 @@ No extension APIs, no permissions. Page world is required to reach X's React/Red
 tail -n +18 x-vibe-scroll.user.js | cmp - content.js
 ```
 
-Bump together: `@version`, `const VERSION`, manifest `"version"`. Rebuild `dist/x-vibe-scroll-firefox.zip` (manifest, content.js, LICENSE) and `dist/x-vibe-scroll-chromium.zip` (same, manifest without `browser_specific_settings`, plus `"minimum_chrome_version": "111"`).
+Bump together: `@version`, `const VERSION`, manifest `"version"`. Rebuild `dist/x-vibe-scroll-firefox.zip` (manifest, content.js, LICENSE) and `dist/x-vibe-scroll-chromium.zip` (same, manifest without `browser_specific_settings`, plus `"minimum_chrome_version": "111"`). Copy both to the repo root as `x-vibe-scroll-<version>-firefox.zip` / `-chromium.zip`, replacing the previous version's pair.
 
 ## content.js layout
 
