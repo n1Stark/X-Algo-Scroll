@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.20 (2026-12-01, userscript only, test build)
+
+- Tailored: More is remembered per post, like a like. The button is green whenever you are on a post you marked, after a reload too; pressing More (click or `+`) on a marked post takes it back (`more-undo` in `reco/profile.js`). Replaces 1.0.19's click-only lit state.
+
 ## 1.0.19 (2026-12-01, userscript only, test build)
 
 - Tailored: clicking More keeps it green on that post (also when you come back to it); the `+` key only flashes it. Both give a short pop.

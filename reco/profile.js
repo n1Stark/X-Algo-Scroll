@@ -7,6 +7,7 @@ const XVSProfile = (() => {
   // kind: [topic vector, topic weight, creator delta]
   const EFFECT = {
     more: ['liked', 1, 0.3],
+    'more-undo': ['liked', -1, -0.3], // a More taken back
     like: ['liked', 0.1, 0.03], // a very weak "more"
     'less-topic': ['disliked', 1, -0.2],
     'less-creator': [null, 0, 0], // hides the creator, below
@@ -52,6 +53,7 @@ const XVSProfile = (() => {
       p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
     }
     if (kind === 'like') p.likes++;
+    else if (kind === 'more-undo') p.feedbacks = Math.max(0, p.feedbacks - 1);
     else p.feedbacks++;
   }
 

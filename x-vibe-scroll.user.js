@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.19
+// @version      1.0.20
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.19'; // keep in step with @version
+  const VERSION = '1.0.20'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -480,6 +480,7 @@
     // kind: [topic vector, topic weight, creator delta]
     const EFFECT = {
       more: ['liked', 1, 0.3],
+      'more-undo': ['liked', -1, -0.3], // a More taken back
       like: ['liked', 0.1, 0.03], // a very weak "more"
       'less-topic': ['disliked', 1, -0.2],
       'less-creator': [null, 0, 0], // hides the creator, below
@@ -525,6 +526,7 @@
         p.creators.set(rec.creator, Math.max(-1, Math.min(1, w)));
       }
       if (kind === 'like') p.likes++;
+      else if (kind === 'more-undo') p.feedbacks = Math.max(0, p.feedbacks - 1);
       else p.feedbacks++;
     }
 
@@ -702,6 +704,7 @@
       try { saved = JSON.parse(localStorage.getItem(TAILORED_KEY) || 'null'); } catch { /* storage unavailable */ }
       this.profile = XVSProfile.fromJSON(saved?.profile);
       this.seeded = new Set(Array.isArray(saved?.seeded) ? saved.seeded.map(String).slice(-1000) : []);
+      this.marked = new Set(Array.isArray(saved?.marked) ? saved.marked.map(String).slice(-2000) : []); // posts marked More
       this.corpus = XVSFeatures.corpus();
       this.pool = new Map(); // post id -> { rec, result, entry, handle }
       this.shown = new Set(); // ids already put into X's feed
@@ -711,7 +714,7 @@
     },
     save() {
       try {
-        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-1000) }));
+        localStorage.setItem(TAILORED_KEY, JSON.stringify({ profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-1000), marked: [...this.marked].slice(-2000) }));
       } catch { /* storage unavailable */ }
     },
     clear() {
@@ -844,15 +847,17 @@
       it.handle ||= postAuthor(id).user ?? '';
       return it;
     },
-    // A click keeps the button lit on this post; a key only flashes it.
-    more(click) {
+    // More is remembered per post, like a like: pressed again it is taken back.
+    more() {
       const it = this.current();
       if (!it) return toast('Couldn’t tell which video is on screen');
-      XVSProfile.feedback(this.profile, it.rec, 'more', this.corpus, Date.now());
-      if (click) this.picked = { id: it.rec.id, kind: 'more' };
+      const undo = this.marked.has(it.rec.id);
+      XVSProfile.feedback(this.profile, it.rec, undo ? 'more-undo' : 'more', this.corpus, Date.now());
+      if (undo) this.marked.delete(it.rec.id);
+      else this.marked.add(it.rec.id);
       this.save();
       ui.pulseTailored('more');
-      toast('More like this', '', 'more');
+      toast(undo ? 'More like this · taken back' : 'More like this', '', 'more');
     },
     // Less hides the creator; pressed again within 6 s it means the topic instead.
     less() {
@@ -2632,7 +2637,7 @@ ${ink}${clear}`;
       if (!seg) return;
       const mode = feedNow();
       if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = mode !== 'tailored'; place(); }
-      const picked = String(tailored.picked?.kind === 'more' && tailored.picked.id === currentTweetId());
+      const picked = String(mode === 'tailored' && (tailored.init(), tailored.marked.has(currentTweetId())));
       if (moreBtn.getAttribute('aria-pressed') !== picked) moreBtn.setAttribute('aria-pressed', picked);
       for (const b of seg.querySelectorAll('button')) {
         const yes = b.dataset.mode === mode;
@@ -2977,7 +2982,7 @@ ${ink}${clear}`;
       talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'false' });
       talkBtn.onclick = () => toggleComments();
       moreBtn = iconButton('more', 'More like this', 'More like this   +', P.more, { class: 'ib act more', hidden: '' });
-      moreBtn.onclick = () => tailored.more(true);
+      moreBtn.onclick = () => tailored.more();
       lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
 
