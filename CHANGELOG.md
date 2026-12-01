@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.23 (2026-12-01, test build)
+
+- Console line per feed page in Tailored (`[X Scroll Mode] Tailored page`: counts and match scores only), and why a page was skipped. For the placebo check; to be removed.
+
 ## 1.0.22 (2026-12-01, test build: placebo check, not for release)
 
 - `PLACEBO.on`: More teaches a fixed off-topic probe (trucks, factories) instead of the post, with stronger ranking weights (liked 3, variety 0.1); likes are ignored; data in its own key `x-vibe-scroll:tailored-placebo`. Shows that the feed follows More rather than X's order. To be removed.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.22
+// @version      1.0.23
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -86,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.22'; // keep in step with @version
+  const VERSION = '1.0.23'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -820,6 +820,14 @@
           now: Date.now(), pageSize: page.length, slots: page.length,
           ...(PLACEBO.on && { weights: PLACEBO.weights, opts: PLACEBO.opts }),
         });
+        // TEST BUILD: one line per page, counts only (no post text or ids)
+        const ctx = XVSRank.context(this.profile, this.corpus, Date.now(), page.length, PLACEBO.on ? PLACEBO.weights : undefined);
+        console.info('[X Scroll Mode] Tailored page', {
+          fromX: page.length, fromCache: order.filter((r) => !Number.isFinite(r.xRank)).length,
+          moved: order.filter((r, i) => r.xRank !== i).length, pool: this.pool.size,
+          presses: this.profile.feedbacks, cold: this.profile.feedbacks === 0 && !this.profile.likes,
+          match: order.map((r) => +XVSRank.score(ctx, r).liked.toFixed(2)),
+        });
         for (const e of page) entries.splice(entries.indexOf(e), 1);
         order.forEach((rec, i) => {
           const it = this.pool.get(rec.id);
@@ -918,6 +926,7 @@
     const hit = tailoredSeen.get(xhr);
     if (hit) return typeof value === 'string' ? hit.text ?? value : value;
     const isPage = FEED_PAGE.test(url) && inViewer() && urlMode() !== 'creator' && !settings.off;
+    if (FEED_PAGE.test(url) && !isPage) console.info('[X Scroll Mode] Tailored page skipped', { viewer: inViewer(), mode: urlMode(), off: !!settings.off });
     try {
       if (typeof value === 'string') {
         if (!isPage) {
