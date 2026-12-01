@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.11
+// @version      1.0.12
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -65,7 +65,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.11'; // keep in step with @version
+  const VERSION = '1.0.12'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -90,7 +90,8 @@
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const LOOKS = [['glass', 'Glass', 'See-through panels'], ['minimal', 'Minimal', 'No panels, white on video']];
   const TEXT_SCALES = [0.6, 0.75, 0.85, 1, 1.15, 1.3];
-  const SIZE_BASE = 1.65; // 100% = the 1.0.9 build at 165%
+  const SIZE_BASE = 1.55; // 100% = the 1.0.9 build at 155%
+  const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator'];
   const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true };
   try {
@@ -1441,7 +1442,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
   button:focus-visible, input:focus-visible, .seek:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   kbd {
     display: inline-block; min-width: calc(20px * var(--cs, 1)); padding: calc(1px * var(--cs, 1)) calc(6px * var(--cs, 1)); border: 0;
-    border-radius: calc(6px * var(--cs, 1)); background: var(--soft); font: 600 calc(11px * var(--cs, 1))/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    border-radius: calc(6px * var(--cs, 1)); background: var(--soft); font: 600 calc(11px * var(--ts, 1))/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
     text-align: center; color: var(--fg); white-space: pre;
   }
 
@@ -1456,7 +1457,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
     transition: opacity .18s, gap .25s var(--out), transform .2s var(--spring);
   }
   .start.on { opacity: .9; pointer-events: auto; transform: none; }
-  .start .label { max-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: calc(12px * var(--ts, 1)); font-weight: 600; transition: max-width .3s var(--out); }
+  .start .label { max-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: calc(12.5px * var(--ts, 1)); font-weight: 600; transition: max-width .3s var(--out); }
   .start kbd { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #fff; min-width: calc(18px * var(--cs, 1)); padding: 0 calc(5px * var(--cs, 1)); }
   .start.on:hover, .start.on:focus-visible { opacity: 1; gap: 7px; }
   .start:hover .label, .start:focus-visible .label { max-width: 160px; }
@@ -1576,7 +1577,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
 
   /* time */
   .time.hrs { font-size: calc(8.4px * var(--ts, 1)); letter-spacing: -.07em; }
-  .time { position: relative; display: grid; justify-items: center; gap: 0; padding: calc(1px * var(--cs, 1)) 0; font-size: calc(10.8px * var(--ts, 1)); font-weight: 700; letter-spacing: -.05em; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: inherit; }
+  .time { position: relative; display: grid; justify-items: center; gap: 0; padding: calc(1px * var(--cs, 1)) 0; font-size: calc(11px * var(--ts, 1)); font-weight: 700; letter-spacing: -.05em; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: inherit; }
   .time span:last-child { color: var(--muted); font-weight: 500; }
 
   /* progress bar */
@@ -1607,7 +1608,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
     transform: translate(4px, -50%); white-space: pre; pointer-events: none;
     padding: 3px 7px; border-radius: 7px; background: var(--card); color: var(--fg); box-shadow: var(--shadow);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
-    font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
+    font-size: calc(11px * var(--ts, 1)); font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
   }
   /* a tip with a shortcut: the text, then the key as a key cap like in the help */
   [data-key][data-tip]::after { padding-right: calc(var(--kw, 1) * 6px * var(--ts, 1) + 21px); }
@@ -1657,7 +1658,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
   .panel { width: max-content; min-width: calc(170px * var(--cs, 1)); max-width: calc(300px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)); max-height: calc(100vh - calc(24px * var(--cs, 1))); overflow: auto; }
   .menurow, .choice, .back {
     display: flex; align-items: center; gap: calc(9px * var(--cs, 1)); width: 100%; min-height: calc(30px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1));
-    border: 0; border-radius: calc(10px * var(--cs, 1)); background: transparent; cursor: pointer; text-align: left; font-size: calc(12.5px * var(--ts, 1)); font-weight: 600; color: var(--fg);
+    border: 0; border-radius: calc(10px * var(--cs, 1)); background: transparent; cursor: pointer; text-align: left; font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; color: var(--fg);
     white-space: nowrap; transition: background .12s;
   }
   .menurow:hover, .choice:hover, .back:hover, .menurow:focus-visible, .choice:focus-visible, .back:focus-visible { background: var(--hover); outline: none; }
@@ -1672,9 +1673,9 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
   .choice { justify-content: space-between; gap: calc(18px * var(--cs, 1)); font-weight: 500; min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)) 0 calc(33px * var(--cs, 1)); }
   .choice .hint { margin-left: auto; padding-left: calc(10px * var(--cs, 1)); font-size: calc(11px * var(--ts, 1)); font-weight: 500; color: var(--muted); }
   .choice svg { width: calc(15px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); flex: none; color: var(--fg); visibility: hidden; }
-  .choice[aria-checked="true"] { font-weight: 700; }
+  .choice[aria-checked="true"] { font-weight: 600; }
   .choice[aria-checked="true"] svg { visibility: visible; }
-  .note { max-width: calc(220px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(6px * var(--cs, 1)) calc(33px * var(--cs, 1)); color: var(--muted); font-size: calc(11.5px * var(--ts, 1)); white-space: normal; }
+  .note { max-width: calc(220px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(6px * var(--cs, 1)) calc(33px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); white-space: normal; }
   .switch { flex: none; width: calc(26px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); background: transparent; box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--muted); position: relative; transition: background .2s, box-shadow .2s; }
   .switch::after { content: ""; position: absolute; top: calc(2px * var(--cs, 1)); left: calc(2px * var(--cs, 1)); width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); border-radius: 50%; background: var(--muted); transition: transform .25s var(--spring), background .2s; }
   /* off: an outline; on: filled, so the state reads at a glance */
@@ -1709,25 +1710,25 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
   @keyframes gring { from { opacity: 0; transform: scale(1.5); } }
   .gcall { position: fixed; display: flex; align-items: center; gap: calc(7px * var(--cs, 1)); padding: calc(5px * var(--cs, 1)) calc(11px * var(--cs, 1)) calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); white-space: nowrap;
     background: rgba(10, 12, 14, .86); color: #ffffff; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); text-shadow: none;
-    font-size: calc(11.5px * var(--ts, 1)); font-weight: 600; animation: gin .3s var(--out) both; animation-delay: calc(var(--d) + .1s); }
+    font-size: calc(12px * var(--ts, 1)); font-weight: 500; animation: gin .3s var(--out) both; animation-delay: calc(var(--d) + .1s); }
   /* tour: one control at a time, its ring and label in and out together */
   .guide.tour :is(.gring, .gcall) { animation: gstep var(--step) var(--out) both; animation-delay: var(--d); }
   @keyframes gstep { 0% { opacity: 0; transform: scale(.92); } 12% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
-  .gcall b { font-weight: 750; }
+  .gcall b { font-weight: 700; }
   .gcall svg { width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); flex: none; }
 
   .gcall .up, .gcall .dn { color: rgba(255, 255, 255, .8); }
   @keyframes gin { from { opacity: 0; transform: translateX(var(--gx, 6px)); } }
   @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
   .help header { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(30px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); }
-  .help h2 { margin: 0; font-size: calc(13.5px * var(--ts, 1)); font-weight: 700; }
+  .help h2 { margin: 0; font-size: calc(14px * var(--ts, 1)); font-weight: 700; }
   .help .ver { font-size: calc(11px * var(--ts, 1)); color: var(--muted); }
   .help .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 calc(6px * var(--cs, 1)); }
   @media (max-width: 720px) { .help .cols { grid-template-columns: 1fr; } }
   .help .row svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); flex: none; color: var(--muted); }
   .help .row > span:first-of-type { flex: 1; }
-  .help .row { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); border-radius: calc(10px * var(--cs, 1)); font-size: calc(12px * var(--ts, 1)); font-weight: 600; }
-  .help .row > span:last-child { flex: 0 1 auto; min-width: 0; color: var(--muted); font-weight: 500; text-align: right; }
+  .help .row { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); border-radius: calc(10px * var(--cs, 1)); font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; }
+  .help .row > span:last-child { flex: 0 1 auto; min-width: 0; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: right; }
   .help .row kbd { margin-left: calc(3px * var(--cs, 1)); }
   .help .row .plus { margin: 0 calc(1px * var(--cs, 1)) 0 calc(4px * var(--cs, 1)); font-weight: 600; }
   .help .foot { margin: calc(4px * var(--cs, 1)) 0 calc(2px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: center; }
@@ -1772,7 +1773,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
   .capgroup.full .captext { height: auto !important; max-height: 70vh !important; }
   .capbox { cursor: pointer; }
   .captext { cursor: pointer; }
-  .captext b { font-weight: 800; }
+  .captext b { font-weight: 700; }
   .captext i { font-style: italic; }
   .captext .emo { font-family: "Twemoji Mozilla", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-style: normal; font-weight: 400; }
   .captext.long {
@@ -1787,7 +1788,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
   .toast {
     position: fixed; z-index: 2147483647; left: 0; top: 0; display: flex; align-items: center; gap: calc(7px * var(--cs, 1));
     max-width: min(300px, calc(100vw - calc(32px * var(--cs, 1)))); padding: calc(6px * var(--cs, 1)) calc(11px * var(--cs, 1)) calc(6px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1));
-    background: var(--card); color: var(--fg); box-shadow: var(--shadow); font-size: calc(12px * var(--ts, 1)); font-weight: 600; white-space: nowrap;
+    background: var(--card); color: var(--fg); box-shadow: var(--shadow); font-size: calc(12.5px * var(--ts, 1)); font-weight: 600; white-space: nowrap;
     -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
     animation: chip .28s var(--spring); pointer-events: none;
   }
@@ -2040,7 +2041,7 @@ ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent
     }
     function syncLook() {
       if (!wrap) return;
-      wrap.style.setProperty('--ts', String(settings.size * SIZE_BASE));
+      wrap.style.setProperty('--ts', String(settings.size * TEXT_BASE));
       wrap.style.setProperty('--cs', String(settings.size * SIZE_BASE)); // controls scale too
       if (rail) place();
       wrap.classList.toggle('notips', !settings.tips);
