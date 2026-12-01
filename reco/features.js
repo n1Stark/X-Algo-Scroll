@@ -1,0 +1,123 @@
+// Tailored feed: post -> feature record. Pure: no X, no DOM, no network.
+//
+// Input post (built by the X adapter):
+//   { id, creator, text, hashtags: [], lang, createdAt (ms), xRank }
+// Output record:
+//   { id, creator, lang, createdAt, xRank, slots: Int32Array, tf: Float32Array }
+// Terms are hashed into DIM slots (feature hashing), so any language works
+// with no dictionary. Weights become TF-IDF at scoring time (see vector()).
+const XVSFeatures = (() => {
+  const DIM = 4096; // power of two
+  const HASHTAG_WEIGHT = 2;
+  const STOP = new Set(('the and for you are with this that from have was were will just what when your they them their then than there here into over about out not but all can get got our its has had how who why too very more most some any one two new now via amp lol omg '
+    + 'los las del por con para una que como pero mas este esta esto').split(' '));
+  const SHORT_OK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+  const segmenter = typeof Intl?.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'word' }) : null;
+
+  // FNV-1a, 32 bit.
+  function hash(s) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return h >>> 0;
+  }
+  const slotOf = (term) => hash(term) & (DIM - 1);
+
+  function words(text) {
+    const clean = String(text || '').normalize('NFKC').toLowerCase()
+      .replace(/https?:\/\/\S+/g, ' ')
+      .replace(/[@#][\p{L}\p{N}_]+/gu, ' ');
+    const raw = segmenter
+      ? Array.from(segmenter.segment(clean)).filter((s) => s.isWordLike).map((s) => s.segment)
+      : clean.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const out = [];
+    for (let w of raw) {
+      if (/^\p{N}+$/u.test(w) || STOP.has(w)) { out.push(null); continue; }
+      if (w.length < (SHORT_OK.test(w) ? 2 : 3)) { out.push(null); continue; }
+      if (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1); // plural
+      out.push(w);
+    }
+    return out; // null marks a break, so pairs never span a dropped word
+  }
+
+  // Terms with counts: words, adjacent word pairs, hashtags.
+  function terms(post) {
+    const tf = new Map();
+    const add = (t, n = 1) => tf.set(t, (tf.get(t) || 0) + n);
+    const ws = words(post.text);
+    for (let i = 0; i < ws.length; i++) {
+      if (!ws[i]) continue;
+      add(ws[i]);
+      if (ws[i + 1]) add(`${ws[i]} ${ws[i + 1]}`);
+    }
+    const tags = new Set((post.hashtags || []).map((h) => String(h).toLowerCase()));
+    for (const m of String(post.text || '').matchAll(/#([\p{L}\p{N}_]+)/gu)) tags.add(m[1].toLowerCase());
+    for (const t of tags) add(`#${t}`, HASHTAG_WEIGHT);
+    return tf;
+  }
+
+  function extract(post) {
+    const bySlot = new Map();
+    for (const [t, n] of terms(post)) {
+      const s = slotOf(t);
+      bySlot.set(s, (bySlot.get(s) || 0) + n);
+    }
+    const slots = Int32Array.from([...bySlot.keys()].sort((a, b) => a - b));
+    const tf = Float32Array.from(slots, (s) => bySlot.get(s));
+    return {
+      id: String(post.id),
+      creator: String(post.creator ?? ''),
+      lang: post.lang || '',
+      createdAt: +post.createdAt || 0,
+      xRank: Number.isFinite(post.xRank) ? post.xRank : Infinity,
+      slots,
+      tf,
+    };
+  }
+
+  // Document frequencies for IDF, over every post seen.
+  function corpus() {
+    return { n: 0, df: new Uint32Array(DIM) };
+  }
+  function addToCorpus(c, rec) {
+    c.n++;
+    for (const s of rec.slots) c.df[s]++;
+  }
+
+  // TF-IDF weights, L2-normalised, cached on the record per corpus size.
+  function vector(rec, c) {
+    if (rec._vecN === c.n) return rec._vec;
+    const v = new Float32Array(rec.slots.length);
+    let norm = 0;
+    for (let i = 0; i < v.length; i++) {
+      const idf = Math.log((c.n + 1) / (c.df[rec.slots[i]] + 1)) + 1;
+      v[i] = (1 + Math.log(rec.tf[i])) * idf;
+      norm += v[i] * v[i];
+    }
+    norm = Math.sqrt(norm) || 1;
+    for (let i = 0; i < v.length; i++) v[i] /= norm;
+    rec._vec = v;
+    rec._vecN = c.n;
+    return v;
+  }
+
+  // Cosine between two records (both vectors are unit length).
+  function similarity(a, b, c) {
+    const va = vector(a, c);
+    const vb = vector(b, c);
+    let i = 0;
+    let j = 0;
+    let dot = 0;
+    while (i < a.slots.length && j < b.slots.length) {
+      if (a.slots[i] === b.slots[j]) dot += va[i++] * vb[j++];
+      else if (a.slots[i] < b.slots[j]) i++;
+      else j++;
+    }
+    return dot;
+  }
+
+  return { DIM, hash, words, terms, extract, corpus, addToCorpus, vector, similarity };
+})();
+if (typeof module !== 'undefined') module.exports = XVSFeatures;
