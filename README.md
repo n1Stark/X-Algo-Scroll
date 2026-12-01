@@ -4,15 +4,15 @@ Unlocks X's algorithmic video feed on Web Browsers (Desktop). The feed is in x.c
 
 ## 📦 Install
 
-For simplicity, i recommend the Userscript. Userscript doesn't have to be re-added after restart neither.
+For simplicity, i recommend the userscript. userscript doesn't have to be re-added after restart neither.
 
 ### 1. Userscript (recommended)
-A userscript is a bunch of code running on a browser add-on like [Tampermonkey](https://www.tampermonkey.net/) etc. . It installs in one click and auto-updates.
+A userscript is a bunch of code running on a browser add-on like [Tampermonkey](https://www.tampermonkey.net/) etc. install one and just press install below.
 
-Already have a userscript add-on? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
+You have a userscript add-on? **[⚡ Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
 Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
 
-### 2. Extension (manual updates)
+### 2. Extension (not recommended)
 
 | Browser | Download | Load |
 | --- | --- | --- |
