@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.14
+// @version      1.0.16
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -21,16 +21,37 @@
   'use strict';
 
   // In a script-manager sandbox (Firefox), re-run this function in the page.
+  // x.com's CSP runs inline scripts only with its nonce. On a hard refresh the
+  // script manager can rewrite that header; on a normal reload X's service
+  // worker serves the page, the header stays, and a script without the nonce
+  // is blocked. So the element carries the nonce of X's own scripts: wait for
+  // the first one (the parser runs observers before it runs that script).
   if (window.wrappedJSObject && window.wrappedJSObject !== window) {
-    const s = document.createElement('script');
-    s.textContent = `(${xvs})();`;
-    (document.head || document.documentElement || document).appendChild(s);
-    s.remove();
-    if (!window.wrappedJSObject?.__xvsRan) console.warn('[X Scroll Mode] Blocked by the page.');
+    let mo;
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      mo?.disconnect();
+      const s = document.createElement('script');
+      s.nonce = document.querySelector('script[nonce]')?.nonce ?? '';
+      s.textContent = `(${xvs})();`;
+      (document.head || document.documentElement || document).appendChild(s);
+      s.remove();
+      if (!window.wrappedJSObject?.__xvsRan) console.warn('[X Scroll Mode] Blocked by the page.', { nonce: !!s.nonce, sw: !!navigator.serviceWorker?.controller });
+    };
+    if (document.querySelector('script[nonce]')) run();
+    else {
+      mo = new MutationObserver(() => document.querySelector('script[nonce]') && run());
+      mo.observe(document, { childList: true, subtree: true });
+      document.addEventListener('DOMContentLoaded', run, { once: true });
+    }
     return;
   }
   if (window.__xvsRan) return;
   window.__xvsRan = true;
+  // One line per load, so a failing reload can be told apart from a working one.
+  console.info('[X Scroll Mode] started', { late: Object.hasOwn(window, '__INITIAL_STATE__'), sw: !!navigator.serviceWorker?.controller, page: document.readyState });
 
   // Names taken from X's code. Check here first when X changes.
   const X = {
@@ -65,7 +86,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.14'; // keep in step with @version
+  const VERSION = '1.0.16'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1069,11 +1090,25 @@
     return null;
   }
   const drawerStyle = document.createElement('style');
+  // Follows our look and theme: Glass as a dark or light panel, Minimal with
+  // no panel and white text on a dark halo, like the rest of the controls.
+  // X's own colours stay unless they would clash with the panel.
   function paintDrawer() {
-    const bg = getComputedStyle(document.body).backgroundColor || 'rgb(0, 0, 0)';
-    const css = `${X.drawer} { position: fixed !important; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: color-mix(in srgb, ${bg} 70%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 6px 22px rgba(0, 0, 0, .3); }
+    const minimal = settings.look === 'minimal';
+    const light = !minimal && settings.theme === 'light';
+    const rgb = (getComputedStyle(document.body).backgroundColor.match(/\d+/g) ?? [0, 0, 0]).map(Number);
+    const xLight = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 > 128;
+    const panel = minimal ? 'background: transparent; box-shadow: none;'
+      : light ? 'background: rgba(255, 255, 255, .7); -webkit-backdrop-filter: blur(26px) saturate(1.8) brightness(1.08); backdrop-filter: blur(26px) saturate(1.8) brightness(1.08); box-shadow: 0 6px 22px rgba(15, 20, 25, .12);'
+        : 'background: rgba(16, 18, 22, .6); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 6px 22px rgba(0, 0, 0, .3);';
+    const ink = minimal ? `${X.drawer} * { color: #ffffff !important; border-color: rgba(255, 255, 255, .3) !important; text-shadow: 0 0 1px rgba(0, 0, 0, .9), 0 1px 3px rgba(0, 0, 0, .65); }
+${X.drawer} svg { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)); }`
+      : light !== xLight ? `${X.drawer} * { color: ${light ? '#0f1419' : '#e7e9ea'} !important; border-color: ${light ? 'rgba(15, 20, 25, .1)' : 'rgba(255, 255, 255, .1)'} !important; }` : '';
+    const clear = minimal || light !== xLight ? `\n${X.drawer} div:not([role="button"]) { background-color: transparent !important; }` : '';
+    const css = `${X.drawer} { position: fixed !important; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; ${panel} }
 ${X.drawer} > * { flex: 1 1 auto; width: 100% !important; min-height: 0; background: transparent !important; border: 0 !important; }
-${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent !important; }`;
+${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent !important; }
+${ink}${clear}`;
     if (drawerStyle.textContent !== css) drawerStyle.textContent = css;
     if (!drawerStyle.isConnected) document.documentElement.append(drawerStyle);
   }
