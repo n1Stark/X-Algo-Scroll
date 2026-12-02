@@ -13,13 +13,14 @@ Tailored is a third feed beside Algorithmic and Creator: a session-based persona
 
 ## Modules (`reco/`)
 
-Pure functions: no X, no DOM, no storage, no network. Loaded in order features → profile → rank → compose; each also works as a Node module.
+Pure functions: no X, no DOM, no storage, no network. Loaded in order features → profile → infer → rank → compose; each also works as a Node module.
 
 | File | Job |
 | --- | --- |
 | `features.js` | Post → record: words (`Intl.Segmenter`, any script), adjacent word pairs, hashtags ×2, bio and @mentions (light), video form tokens, hashed into 4,096 slots. TF-IDF at scoring time, L2-normalised; cosine similarity |
+| `infer.js` | Creator and Community topic from the pool: mean content vector (words, hashtags, mentions; no bio, form or social context) of the group's other clips. Needs ≥ 2 clips matching your taste (cosine ≥ 0.1) and ≥ 2 (creator) / 3 (Community) clips; confidence n / (n + 2). Related Communities and their search words |
 | `profile.js` | Session ledger: one bounded entry per post (below), rebuilt into a session layer and a recent-intent layer. JSON save/load with validation |
-| `rank.js` | `1·match(session) + 1·match(recent) − 0.8·match(disliked) + 0.5·creator + 0.6·(1 − age)·freshness + 0.05·X rank + 0.1·(quality − 0.5) + 0.15·buzz + 0.1·follows + 0.25·len·length`; freshness halves every 24 h after 6 h; buzz = engagement per hour (likes + 2 reposts + 3 replies), log-scaled 0..1; age / len = the Filter sliders; `match(L) = L·x / (‖L‖ + 1)`; hidden creator = −∞ |
+| `rank.js` | `1·match(session) + 1·match(recent) − 0.8·match(disliked) + 0.5·creator + 0.6·(1 − age)·freshness + 0.05·X rank + 0.1·(quality − 0.5) + 0.15·buzz + 0.1·follows + 0.25·len·length`; freshness halves every 24 h after 6 h; buzz = engagement per hour (likes + 2 reposts + 3 replies), log-scaled 0..1; age / len = the Filter sliders; `match(L) = L·x / (‖L‖ + 1)`; hidden creator = −∞. A clip with nothing written matches at 0.5. Inferred: creator = min(0.3, conf·max(0, m_creator − direct)), community = min(0.1, 0.5·conf·max(0, m_community − max(direct, m_creator))); none when the clip matches a Less word or the group leans to one. Follows and Community are not terms |
 | `compose.js` | Greedy slots: score − 0.2 × max similarity to the last 3 picks; ≤1 post per creator in 5 slots, ≤2 in 20; every 6th slot is X's own next pick; every 6th slot (offset 3) ranks by the session layer alone; never repeats; best 200 candidates only. No evidence yet → X's page in X's order, caps only |
 | `watch.js` | Playback samples → qualified seconds → `watched` / `skip` / unknown |
 | `discover.js` | Search queue: which query to fetch next, limits, backoff, stale results |
@@ -87,6 +88,7 @@ Candidates: X's feed pages, video posts X loads elsewhere on x.com this visit, a
 - HTTP 429: no search until X's `x-rate-limit-reset` (or `retry-after`), at least 15 min. Other errors: back off 1, 2, 4 … 30 min; a 4xx retires that query. A failed search setup (X's script not found) backs off the same way instead of re-downloading X's script each time.
 - Super Like undone or tag removed: its query is dropped, the running request aborted, late results discarded.
 - A query whose pages bring nothing new twice is retired: scarcity is not answered with more requests.
+- Related Communities: after each feed page, the best Community whose clips mostly match your taste (≥ 3 clips, ≥ 2 on your topic) is searched once per session for up to 3 words that several of its clips share and you like (owner `community:<id>`, support 0.5, so your own searches go first). X's search has no Community filter we rely on; a Community timeline request is not used.
 - Scarcity vs ranking: each page logs (debug only) how many candidates in the pool are close matches (cosine ≥ 0.3) and how many were served. Few in the pool = scarcity; many in the pool but few served = ranking.
 
 Diagnostics are off by default: `localStorage['x-vibe-scroll:debug'] = '1'` prints counts only (no text, ids or queries).
@@ -152,6 +154,21 @@ Traces (intended / 1.0.37 / 1.0.38): seek to the end (unknown / watched / unknow
 1.0.38 scores each candidate twice (blended and session-only slots) and rebuilds the two layers when the ledger changes; the cost is under a millisecond per page.
 
 Optimisation history (profiled with `--cpu-prof`): first version p95 13.9 ms (Node) / 15.9 ms (Chromium), most time in `compose` (array copies, per-candidate cap slices, string-keyed maps). Typed arrays, per-slot creator counts and a rolling similarity window: p95 6.5–8.1 ms. Best-200 cut: p95 5.6–7.5 → 2.7–3.5 ms on the same bench. Firefox numbers come with the live build (Phase 2).
+
+### Weak captions (`node eval/infer.js <1.0.47 reco folder>`)
+
+Synthetic worlds, 6 topics, 4,000 clips, a 300-clip pool as in the userscript, 12 pages, 8 seeds; the viewer reacts to what a clip is, whatever its caption says. Pool = relevant clips that entered the pool (weak caption); served = relevant share of slots 25–144; weak = weak-caption relevant clips served; look-alikes = off-topic clips served from a mixed creator, a matching bio or a Community with one good clip.
+
+| World | 1.0.47 pool / served / weak / look-alikes | 1.0.48 (rank + Community search) |
+| --- | --- | --- |
+| Good captions | 104 (0) / 0.594 / 0 / 3.0 | 104 (0) / 0.584 / 0 / 2.8 |
+| Vague captions | 133 (76) / 0.573 / 49.1 / 13.6 | 139 (77) / 0.586 / 49.5 / 13.3 |
+| No captions | 108 (46) / 0.577 / 37.3 / 16.0 | 110 (46) / 0.578 / 32.9 / 14.6 |
+| Mixed-topic creators | 129 (59) / 0.636 / 38.6 / 18.5 | 128 (59) / 0.611 / 32.9 / 18.5 |
+| Communities with off-topic posts | 118 (55) / 0.571 / 41.1 / 19.4 | 127 (56) / 0.579 / 36.5 / 16.1 |
+
+- Pool: Community searches add 2.6–5.6 relevant clips per session where Communities exist, of which 2.6–3.9 are served. They find captioned clips only: a text search cannot find a clip with no words.
+- Ranker: relevant share served is unchanged within noise (±0.02 between seeds). Creator topic lifts captionless clips of focused creators (unit tests) but stays below clips whose own caption matches, so it mostly reorders the tail. Halving bio-only matches serves 4–6 fewer weak-caption relevant clips and up to 4 fewer look-alikes: a bio counts less than what a creator's clips show, as intended, at a small recall cost in worlds where bios are honest.
 
 ## Limits
 

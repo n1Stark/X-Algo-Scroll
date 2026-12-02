@@ -400,10 +400,105 @@ test('buzz: engagement per hour, 0..1, fresh and busy beats old and busy', () =>
   assert.ok(fresh > old && fresh <= 1 && old >= 0, `${fresh} ${old}`);
   assert.strictEqual(F.buzz({ createdAt: now }, now), 0);
 });
-test('people you follow and Communities become learnable tokens', () => {
+test('social context is scored on its own, never as a term (no double counting)', () => {
   const a = F.terms({ text: 'x', follows: true, community: '123' });
-  assert.ok(a.has('~follows') && a.has('~community:123'));
-  assert.ok(!F.terms({ text: 'x' }).has('~follows'));
+  assert.ok(![...a.keys()].some((t) => t.startsWith('~follows') || t.startsWith('~community')));
+  const r = F.extract({ id: 1, text: 'carburetor rebuild', bio: 'vintage bikes', community: '123', follows: true });
+  assert.strictEqual(r.community, '123');
+  assert.ok(r.follows);
+  assert.ok(r.cslots.length < r.slots.length, 'bio stays out of the content vector');
+});
+
+// Inferred topic: a liked topic, creators and communities with weak captions.
+function inferWorld() {
+  const c = F.corpus();
+  const recs = [];
+  const mk = (id, text, creator, community = '', extra = {}) => {
+    const r = F.extract({ id, creator, text, community, createdAt: 0, ...extra });
+    F.addToCorpus(c, r);
+    recs.push(r);
+    return r;
+  };
+  const liked = mk('l', 'carburetor rebuild vintage tank chrome', 'seed');
+  // a restorer: three clips about restoration, one with no caption
+  mk('r1', 'carburetor rebuild rust', 'restorer'); mk('r2', 'vintage tank chrome polish', 'restorer'); mk('r3', 'rebuild carburetor frame', 'restorer');
+  const quiet = mk('r4', '🔥', 'restorer');
+  // a mixed creator: one restoration clip among four about cooking
+  mk('m1', 'carburetor rebuild', 'mixed'); mk('m2', 'pasta garlic sauce', 'mixed'); mk('m3', 'onion curry oven', 'mixed'); mk('m4', 'dough bake butter', 'mixed');
+  const mixedQuiet = mk('m5', '😂', 'mixed');
+  // a bio that says restoration, posts about cats
+  mk('b1', 'kitten nap', 'bio', '', { bio: 'carburetor rebuild vintage' }); mk('b2', 'cat purr', 'bio', '', { bio: 'carburetor rebuild vintage' });
+  const bioQuiet = mk('b3', '👀', 'bio', '', { bio: 'carburetor rebuild vintage' });
+  // a community mostly about restoration, and one about football with one good clip
+  ['c1', 'c2', 'c3'].forEach((id, i) => mk(id, ['chrome tank polish', 'rust carburetor', 'vintage frame rebuild'][i], `u${id}`, 'garage'));
+  const commQuiet = mk('c4', '💯', 'uc4', 'garage');
+  mk('f0', 'carburetor rebuild vintage', 'uf0', 'football');
+  ['f1', 'f2', 'f3', 'f4'].forEach((id, i) => mk(id, ['goal striker penalty', 'league match keeper', 'derby assist pitch', 'stadium tackle team'][i], `u${id}`, 'football'));
+  const footQuiet = mk('f5', '🔥🔥', 'uf5', 'football');
+  const p = P.create();
+  P.feedback(p, liked, 'more', c);
+  return { c, recs, p, quiet, mixedQuiet, bioQuiet, commQuiet, footQuiet };
+}
+test('inferred topic: several on-topic clips by a creator lift their captionless clip; a bio or one post does not', () => {
+  const R = E.rank;
+  const w = inferWorld();
+  const ctx = R.context(w.p, w.c, 0, 12, undefined, undefined, E.infer.build(w.recs, w.c));
+  const s = (r) => R.score(ctx, r);
+  assert.ok(s(w.quiet).creatorTopic > 0.1, `focused ${s(w.quiet).creatorTopic}`);
+  assert.ok(s(w.mixedQuiet).creatorTopic < s(w.quiet).creatorTopic / 3, `mixed ${s(w.mixedQuiet).creatorTopic}`);
+  assert.strictEqual(s(w.bioQuiet).creatorTopic, 0, 'a matching bio alone infers nothing');
+  assert.ok(s(w.quiet).creatorTopic <= R.WEIGHTS.creatorCap);
+});
+test('inferred topic: a community counts only when many of its clips match, never one good clip', () => {
+  const R = E.rank;
+  const w = inferWorld();
+  const groups = E.infer.build(w.recs, w.c);
+  const ctx = R.context(w.p, w.c, 0, 12, undefined, undefined, groups);
+  assert.ok(R.score(ctx, w.commQuiet).communityTopic > 0.02);
+  assert.ok(R.score(ctx, w.footQuiet).communityTopic < R.score(ctx, w.commQuiet).communityTopic / 3);
+  assert.ok(R.score(ctx, w.commQuiet).communityTopic <= R.WEIGHTS.communityCap);
+  const rel = E.infer.related(groups, ctx.dots).map(([id]) => id);
+  assert.strictEqual(rel[0], 'garage');
+});
+test('inferred topic: adds only what the caption lacks (no double counting)', () => {
+  const R = E.rank;
+  const w = inferWorld();
+  const ctx = R.context(w.p, w.c, 0, 12, undefined, undefined, E.infer.build(w.recs, w.c));
+  const good = w.recs.find((r) => r.id === 'r2'); // its caption already matches
+  const g = R.score(ctx, good);
+  assert.ok(g.direct > 0.3 && g.creatorTopic < 0.05, `${g.direct} ${g.creatorTopic}`);
+});
+test('inferred topic: Less topics, hidden creators and no groups stay authoritative', () => {
+  const R = E.rank;
+  const w = inferWorld();
+  const groups = E.infer.build(w.recs, w.c);
+  // a Less on the same topic: nothing is inferred
+  const q = P.create();
+  P.feedback(q, w.recs[0], 'more', w.c);
+  P.feedback(q, w.recs.find((r) => r.id === 'r1'), 'less-topic', w.c);
+  const sq = R.score(R.context(q, w.c, 0, 12, undefined, undefined, groups), w.quiet);
+  assert.strictEqual(sq.creatorTopic, 0);
+  // hidden: still never shown
+  P.feedback(w.p, w.quiet, 'less-creator', w.c);
+  assert.strictEqual(R.score(R.context(w.p, w.c, 0, 12, undefined, undefined, groups), w.quiet).total, -Infinity);
+  // without groups the score is as before
+  const p2 = P.create();
+  P.feedback(p2, w.recs[0], 'more', w.c);
+  assert.strictEqual(R.score(R.context(p2, w.c, 0, 12), w.quiet).creatorTopic, 0);
+});
+test('visual tags: suggestions in the content vector, lighter than a written word, never Taste words', () => {
+  const t = F.content({ text: '', visual: [['motorcycle', 0.9]] });
+  assert.ok(t.get('motorcycle') > 0 && t.get('motorcycle') < 1);
+  assert.ok(!F.content({ text: '', visual: [['motorcycle', 0]] }).size);
+});
+test('related community search words: shared by several clips and led by words you like', () => {
+  const c = F.corpus();
+  const liked = new Float32Array(F.DIM);
+  liked[F.hash('carburetor') & (F.DIM - 1)] = 0.5;
+  const words = E.infer.queryWords(['carburetor rebuild', 'old carburetor', 'pasta night', 'pasta garlic'], liked);
+  assert.deepStrictEqual(words, ['carburetor']);
+  assert.deepStrictEqual(E.infer.queryWords(['pasta night', 'pasta garlic'], liked), []);
+  void c;
 });
 test('Filter preferences: Age moves freshness, Length favours short or long clips', () => {
   const R = E.rank;

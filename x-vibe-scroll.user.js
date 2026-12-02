@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.47
+// @version      1.0.48
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.47'; // keep in step with @version
+  const VERSION = '1.0.48'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -357,9 +357,16 @@
   //     bio (creator's profile text, optional), mentions: [] (optional),
   //     form: { dur (ms), w, h } (optional, the video's length and size),
   //     follows (you follow the creator), community (id of the X Community it
-  //     was posted in), likes / reposts / replies / views (counts, optional) }
+  //     was posted in), likes / reposts / replies / views (counts, optional),
+  //     visual: [[word, confidence 0..1]] (optional, suggested tags from the
+  //     video's own picture; the extension's prototype, never your Taste tags) }
   // Output record:
-  //   { id, creator, lang, createdAt, xRank, quality, buzz, follows, dur, slots: Int32Array, tf: Float32Array }
+  //   { id, creator, community, lang, createdAt, xRank, quality, buzz, follows, dur,
+  //     slots: Int32Array, tf: Float32Array,      every term (what the clip says, bio, form)
+  //     cslots: Int32Array, ctf: Float32Array,   what the clip itself says (reco/infer.js)
+  //     said }                                   false: nothing written (no words, hashtags, mentions)
+  // Social context (follows, community) is not a term: it is scored on its own
+  // (rank.js, infer.js), so it is never counted twice.
   // Terms are hashed into DIM slots (feature hashing), so any language works
   // with no dictionary. Weights become TF-IDF at scoring time (see vector()).
   const XVSFeatures = (() => {
@@ -368,6 +375,7 @@
     const BIO_WEIGHT = 0.25;
     const BIO_WEIGHT_NO_CAPTION = 0.6;
     const FORM_WEIGHT = 0.3;
+    const VISUAL_WEIGHT = 0.5; // a suggested tag is weaker than a written word
     // Quality from the video's short side: sd < 720 <= hd < 1080 <= fhd.
     const quality = (f) => { const s = Math.min(f.w, f.h); return s >= 1080 ? 'fhd' : s >= 720 ? 'hd' : 'sd'; };
     const QUALITY_SCORE = { fhd: 1, hd: 0.7, sd: 0.2 };
@@ -404,8 +412,9 @@
       return out; // null marks a break, so pairs never span a dropped word
     }
 
-    // Terms with counts: words, adjacent word pairs, hashtags.
-    function terms(post) {
+    // What the clip itself says, with counts: words, adjacent word pairs,
+    // hashtags, @mentions, suggested visual tags.
+    function content(post) {
       const tf = new Map();
       const add = (t, n = 1) => tf.set(t, (tf.get(t) || 0) + n);
       const ws = words(post.text);
@@ -419,6 +428,18 @@
       for (const t of tags) add(`#${t}`, HASHTAG_WEIGHT);
       // @accounts named in the post: often the topic (a team, a show, a brand)
       for (const m of new Set((post.mentions || []).map((h) => String(h).toLowerCase()))) add(`@${m}`);
+      for (const [w, conf] of post.visual || []) {
+        const v = words(w).filter(Boolean)[0];
+        if (v && conf > 0) add(v, VISUAL_WEIGHT * Math.min(1, conf));
+      }
+      return tf;
+    }
+
+    // Every term: the clip's content, the creator's bio, the video's form.
+    function terms(post) {
+      const tf = content(post);
+      const add = (t, n = 1) => tf.set(t, (tf.get(t) || 0) + n);
+      const ws = words(post.text);
       // The creator's bio says what they usually post: light, single words,
       // stronger when the caption says little.
       const bioWeight = ws.filter(Boolean).length < 3 ? BIO_WEIGHT_NO_CAPTION : BIO_WEIGHT;
@@ -431,9 +452,6 @@
         add(`~shape:${r < 0.8 ? 'tall' : r <= 1.25 ? 'square' : 'wide'}`, FORM_WEIGHT);
         add(`~q:${quality(f)}`, FORM_WEIGHT);
       }
-      // Social context, learned like a topic: people you follow, a Community.
-      if (post.follows) add('~follows', FORM_WEIGHT);
-      if (post.community) add(`~community:${post.community}`);
       return tf;
     }
 
@@ -446,17 +464,24 @@
       return Math.min(1, Math.log10(1 + n / hours) / 3.3);
     }
 
-    function extract(post) {
+    function hashed(tf) {
       const bySlot = new Map();
-      for (const [t, n] of terms(post)) {
+      for (const [t, n] of tf) {
         const s = slotOf(t);
         bySlot.set(s, (bySlot.get(s) || 0) + n);
       }
       const slots = Int32Array.from([...bySlot.keys()].sort((a, b) => a - b));
-      const tf = Float32Array.from(slots, (s) => bySlot.get(s));
+      return [slots, Float32Array.from(slots, (s) => bySlot.get(s))];
+    }
+
+    function extract(post) {
+      const [slots, tf] = hashed(terms(post));
+      const [cslots, ctf] = hashed(content(post));
+      const said = content({ ...post, visual: null }).size > 0; // written: caption words, hashtags, mentions
       return {
         id: String(post.id),
         creator: String(post.creator ?? ''),
+        community: post.community ? String(post.community) : '',
         lang: post.lang || '',
         createdAt: +post.createdAt || 0,
         xRank: Number.isFinite(post.xRank) ? post.xRank : Infinity,
@@ -466,6 +491,9 @@
         dur: +post.form?.dur || 0,
         slots,
         tf,
+        cslots,
+        ctf,
+        said,
       };
     }
 
@@ -479,20 +507,24 @@
     }
 
     // TF-IDF weights, L2-normalised, cached on the record per corpus size.
-    function vector(rec, c) {
-      if (rec._vecN === c.n) return rec._vec;
-      const v = new Float32Array(rec.slots.length);
+    // part 'c': the content terms only (cslots / ctf).
+    function vector(rec, c, part) {
+      const key = part === 'c' ? '_cvec' : '_vec';
+      if (rec[`${key}N`] === c.n) return rec[key];
+      const slots = part === 'c' ? rec.cslots || [] : rec.slots;
+      const tfs = part === 'c' ? rec.ctf : rec.tf;
+      const v = new Float32Array(slots.length);
       let norm = 0;
       for (let i = 0; i < v.length; i++) {
-        const idf = Math.log((c.n + 1) / (c.df[rec.slots[i]] + 1)) + 1;
-        const tf = rec.tf[i];
+        const idf = Math.log((c.n + 1) / (c.df[slots[i]] + 1)) + 1;
+        const tf = tfs[i];
         v[i] = (tf >= 1 ? 1 + Math.log(tf) : tf) * idf; // light terms (bio) stay below 1
         norm += v[i] * v[i];
       }
       norm = Math.sqrt(norm) || 1;
       for (let i = 0; i < v.length; i++) v[i] /= norm;
-      rec._vec = v;
-      rec._vecN = c.n;
+      rec[key] = v;
+      rec[`${key}N`] = c.n;
       return v;
     }
 
@@ -511,7 +543,7 @@
       return dot;
     }
 
-    return { DIM, hash, words, terms, buzz, extract, corpus, addToCorpus, vector, similarity };
+    return { DIM, hash, words, content, terms, buzz, extract, corpus, addToCorpus, vector, similarity };
   })();
 
   // Tailored feed: what you like in this session, as a ledger of posts. Pure.
@@ -718,21 +750,148 @@
     return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
   })();
 
+  // Tailored feed: what a clip is probably about when its caption says little,
+  // from the other clips around it. Pure: no X, no DOM, no network.
+  //
+  // Two groups, built from the posts in the pool (what the clips themselves
+  // say: words, hashtags, mentions; never the bio, form or social context):
+  //   creator   = the creator's other clips;
+  //   community = the other clips posted in the same X Community.
+  // A group's topic is the mean of its clips' content vectors, leaving the
+  // scored clip out, so it grows with the share of clips about your topic. At
+  // least two clips must be about it (cosine >= onTopic with what you like):
+  // one good clip among unrelated ones gives nothing, a mixed creator gives
+  // little, and a bio alone gives nothing (it is not content).
+  // Confidence n / (n + K) grows with the clips seen.
+  // rank.js turns these into two capped scores, kept apart from the clip's own
+  // topic match (see there).
+  const XVSInfer = (() => {
+    const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
+    const OPTS = { minCreator: 2, minCommunity: 3, k: 2, agree: 2, onTopic: 0.1 };
+
+    // recs: pool records; hidden: creators you hid (left out of community topics).
+    function build(recs, corpus, hidden = new Set()) {
+      const creators = new Map();
+      const communities = new Map();
+      const put = (map, key, r, v) => {
+        let g = map.get(key);
+        if (!g) map.set(key, (g = { sum: new Map(), n: 0, ids: new Set(), recs: [] }));
+        for (let i = 0; i < v.length; i++) g.sum.set(r.cslots[i], (g.sum.get(r.cslots[i]) || 0) + v[i]);
+        g.n++;
+        g.ids.add(r.id);
+        g.recs.push(r);
+      };
+      for (const r of recs) {
+        if (!r.cslots?.length) continue; // nothing written: says nothing about its group
+        const v = F.vector(r, corpus, 'c');
+        if (r.creator) put(creators, r.creator, r, v);
+        if (r.community && !hidden.has(r.creator)) put(communities, r.community, r, v);
+      }
+      return { corpus, creators, communities };
+    }
+
+    // Per context: each group's dot with your liked / recent / disliked layers,
+    // and which of its clips are about what you like.
+    function prepare(groups, layers, nLiked) {
+      const dots = new Map();
+      dots.hit = new Set();
+      for (const map of [groups.creators, groups.communities]) {
+        for (const g of map.values()) {
+          const d = [0, 0, 0, 0]; // liked, recent, disliked, clips on your topic
+          for (const [s, x] of g.sum) { d[0] += layers[0][s] * x; d[1] += layers[1][s] * x; d[2] += layers[2][s] * x; }
+          if (nLiked) {
+            for (const r of g.recs) {
+              const v = F.vector(r, groups.corpus, 'c');
+              let dot = 0;
+              for (let i = 0; i < v.length; i++) dot += layers[0][r.cslots[i]] * v[i];
+              if (dot / nLiked >= OPTS.onTopic) { d[3]++; dots.hit.add(r.id); }
+            }
+          }
+          dots.set(g, d);
+        }
+      }
+      return dots;
+    }
+
+    // A group's mean dot with each layer, without rec. null under min clips.
+    function mean(groups, dots, g, rec, layers, min) {
+      if (!g) return null;
+      const own = g.ids.has(rec.id);
+      const n = g.n - (own ? 1 : 0);
+      if (n < min) return null;
+      const d = dots.get(g).slice();
+      const agree = d[3] - (own && dots.hit.has(rec.id) ? 1 : 0);
+      if (agree < OPTS.agree) return null;
+      if (own) {
+        const v = F.vector(rec, groups.corpus, 'c');
+        for (let i = 0; i < v.length; i++) for (let j = 0; j < 3; j++) d[j] -= layers[j][rec.cslots[i]] * v[i];
+      }
+      return { liked: d[0] / n, recent: d[1] / n, disliked: d[2] / n, conf: n / (n + OPTS.k), n, agree };
+    }
+
+    // Related communities: their topic matches what you like. Returns
+    // [[id, match]] best first (match: the liked layer's mean dot, 0..1).
+    function related(groups, dots, min = 0.05) {
+      const out = [];
+      for (const [id, g] of groups.communities) {
+        const [l, , dis, agree] = dots.get(g);
+        if (g.n < OPTS.minCommunity || agree < OPTS.agree) continue;
+        const m = (l / g.n) * (g.n / (g.n + OPTS.k));
+        if (m >= min && dis < l / 2) out.push([id, m]);
+      }
+      return out.sort((a, b) => b[1] - a[1]);
+    }
+
+    // Search words for a related community: words that several of its clips
+    // share, led by the ones you like. Only when at least one is a word you
+    // like, so the search stays on your topic, not the whole community's.
+    function queryWords(texts, liked, n = 3, exclude = new Set()) {
+      const count = new Map();
+      for (const t of texts) for (const w of new Set(F.words(t).filter(Boolean))) if (!exclude.has(w)) count.set(w, (count.get(w) || 0) + 1);
+      const slot = (w) => F.hash(w) & (F.DIM - 1);
+      const scored = [...count].filter(([, c]) => c >= 2).map(([w, c]) => [w, c * (1 + 4 * Math.max(0, liked[slot(w)])), liked[slot(w)] > 0]);
+      scored.sort((a, b) => b[1] - a[1]);
+      return scored.slice(0, n).filter((x) => x[2]).map((x) => x[0]);
+    }
+
+    return { OPTS, build, prepare, mean, related, queryWords };
+  })();
+
   // Tailored feed: one score per candidate. Pure.
   //   score = 1.0 match(session) + 1.0 match(recent) - 0.8 match(disliked)
   //         + 0.5 creator + fresh x freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
   //         + 0.15 buzz (engagement per hour) + 0.1 you follow the creator
   //         + 0.25 len x clip length fit
+  //         + creator topic + community topic (inferred, below)
   // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
   // len: the clip length preference (-1 short .. 0 any .. 1 long).
   // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
   // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
   // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
   // full-strength topic. Hidden creators get -Infinity and are never shown.
+  //
+  // A clip with nothing written (no caption words, hashtags or mentions)
+  // matches at half its strength: only its creator's bio and its form speak.
+  //
+  // Inferred topic (infer.js), for clips whose caption says little. Three
+  // scores are kept apart:
+  //   direct    = the clip's own match (the first two terms above);
+  //   creator   = the same match on the mean of the creator's other clips;
+  //   community = the same on the mean of the community's other clips.
+  // Each inferred score only adds what the clip's own match lacks, so a word
+  // or hashtag that already matched is not counted again:
+  //   creator   = min(0.3, conf x max(0, match - direct))
+  //   community = min(0.1, 0.5 x conf x max(0, match - max(direct, creator match)))
+  // Nothing is inferred for a clip that matches a Less topic, or from a group
+  // whose clips lean towards one; hidden creators stay hidden.
   const XVSRank = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
     const P = typeof XVSProfile !== 'undefined' ? XVSProfile : require('./profile.js');
-    const WEIGHTS = { liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 0.25, shrink: 1 };
+    const I = typeof XVSInfer !== 'undefined' ? XVSInfer : require('./infer.js');
+    const WEIGHTS = {
+      liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 0.25, shrink: 1,
+      creatorTopic: 1, creatorCap: 0.3, communityTopic: 0.5, communityCap: 0.1, unsaid: 0.5,
+    };
     const PREFS = { age: 0.5, len: 0 };
     const HOUR = 36e5;
 
@@ -746,20 +905,36 @@
     const prior = (xRank, pageSize) => (Number.isFinite(xRank) && pageSize > 1 ? 1 - Math.min(xRank, pageSize - 1) / (pageSize - 1) : 0);
 
     // Precompute what does not depend on the candidate.
-    function context(profile, corpus, now, pageSize, weights = WEIGHTS, prefs = PREFS) {
+    // groups: infer.build() over the pool (optional; none = no inferred topic).
+    function context(profile, corpus, now, pageSize, weights = WEIGHTS, prefs = PREFS, groups = null) {
       const v = P.view(profile);
       const w = { ...WEIGHTS, ...weights };
       const pr = { ...PREFS, ...prefs };
       w.fresh *= 1 - Math.max(0, Math.min(1, pr.age));
       w.lenPref = Math.max(-1, Math.min(1, pr.len)) * w.len;
-      return { profile, v, corpus, now, pageSize, w, nLiked: norm(v.liked), nRecent: norm(v.recent), nDisliked: norm(v.disliked) };
+      const layers = [v.liked, v.recent, v.disliked];
+      const nLiked = norm(v.liked);
+      const dots = groups ? I.prepare(groups, layers, nLiked) : null;
+      return { profile, v, corpus, now, pageSize, w, groups, dots, layers, nLiked, nRecent: norm(v.recent), nDisliked: norm(v.disliked) };
+    }
+
+    // A group's topic match on the same scale as the clip's own (0 when unsure).
+    function groupMatch(ctx, g, rec, min) {
+      const m = I.mean(ctx.groups, ctx.dots, g, rec, ctx.layers, min);
+      if (!m) return 0;
+      const w = ctx.w;
+      const liked = ctx.nLiked ? m.liked / (ctx.nLiked + w.shrink) : 0;
+      const recent = ctx.nRecent ? m.recent / (ctx.nRecent + w.shrink) : 0;
+      const disliked = ctx.nDisliked ? m.disliked / (ctx.nDisliked + w.shrink) : 0;
+      if (disliked > 0 && disliked >= liked / 2) return 0; // the group leans to a Less topic
+      return m.conf * (w.liked * liked + w.recent * recent);
     }
 
     // total: blended score; session: the same with the session layer standing
     // in for recent intent (used for slots kept for earlier interests).
     function score(ctx, rec) {
       const p = ctx.profile;
-      if (p.hidden.has(rec.creator)) return { total: -Infinity, session: -Infinity, liked: 0, recent: 0, disliked: 0, sim: 0 };
+      if (p.hidden.has(rec.creator)) return { total: -Infinity, session: -Infinity, liked: 0, recent: 0, disliked: 0, sim: 0, direct: 0, creatorTopic: 0, communityTopic: 0 };
       const v = F.vector(rec, ctx.corpus);
       const L = ctx.v.liked;
       const R = ctx.v.recent;
@@ -774,8 +949,11 @@
         dd += D[s] * v[i];
       }
       const w = ctx.w;
-      const liked = ctx.nLiked ? dl / (ctx.nLiked + w.shrink) : 0;
-      const recent = ctx.nRecent ? dr / (ctx.nRecent + w.shrink) : 0;
+      // A clip that says nothing itself matches only through the creator's bio
+      // and its form: what the creator usually posts, not what this clip is.
+      const said = rec.said === false ? w.unsaid : 1;
+      const liked = ctx.nLiked ? (said * dl) / (ctx.nLiked + w.shrink) : 0;
+      const recent = ctx.nRecent ? (said * dr) / (ctx.nRecent + w.shrink) : 0;
       const disliked = ctx.nDisliked ? dd / (ctx.nDisliked + w.shrink) : 0;
       const base = -w.disliked * disliked
         + w.creator * (ctx.v.creators.get(rec.creator) || 0)
@@ -785,15 +963,27 @@
         + (w.buzz || 0) * (rec.buzz || 0)
         + (w.follows || 0) * (rec.follows ? 1 : 0)
         + (w.lenPref || 0) * lengthOf(rec.dur);
+      const direct = w.liked * liked + w.recent * recent;
+      let creatorTopic = 0;
+      let communityTopic = 0;
+      if (ctx.groups && !(disliked > 0)) { // a Less topic match: nothing inferred
+        const cm = groupMatch(ctx, ctx.groups.creators.get(rec.creator), rec, I.OPTS.minCreator);
+        creatorTopic = Math.min(w.creatorCap, w.creatorTopic * Math.max(0, cm - direct));
+        if (rec.community) {
+          const mm = groupMatch(ctx, ctx.groups.communities.get(rec.community), rec, I.OPTS.minCommunity);
+          communityTopic = Math.min(w.communityCap, w.communityTopic * Math.max(0, mm - Math.max(direct, cm)));
+        }
+      }
+      const inferred = creatorTopic + communityTopic;
       return {
-        total: base + w.liked * liked + w.recent * recent,
-        session: base + (w.liked + w.recent) * liked,
-        liked, recent, disliked,
+        total: base + direct + inferred,
+        session: base + (w.liked + w.recent) * liked + inferred,
+        liked, recent, disliked, direct, creatorTopic, communityTopic,
         sim: ctx.nLiked ? dl / ctx.nLiked : 0, // plain cosine, for diagnostics
       };
     }
 
-    return { WEIGHTS, PREFS, freshness, lengthOf, prior, context, score };
+    return { WEIGHTS, PREFS, freshness, lengthOf, prior, context, groupMatch, score };
   })();
 
   // Tailored feed: choose the next slots from scored candidates. Pure.
@@ -819,8 +1009,8 @@
     }
 
     // candidates: records (new page + cache); returns { order: [rec], explore: [bool], cold }
-    function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights, prefs, offset = 0 }) {
-      const ctx = R.context(profile, corpus, now, pageSize, weights, prefs);
+    function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights, prefs, groups = null, offset = 0 }) {
+      const ctx = R.context(profile, corpus, now, pageSize, weights, prefs, groups);
       const cold = profile.feedbacks === 0 && !profile.likes;
       let cand = candidates.filter((r) => !shown.has(r.id) && !profile.hidden.has(r.creator));
       if (cold) cand = cand.filter((r) => Number.isFinite(r.xRank)); // X's own page only
@@ -1209,6 +1399,7 @@
       this.served = 0; // slots filled this visit, so explore slots continue across pages
       this.stats = { pages: 0, relevantInPool: 0, relevantServed: 0 };
       this.why = new Map(); // post id -> 'x' (X's pick) | 'ranked'
+      this.communities = new Set(); // related Communities already searched this session
       if (old) this.save();
     },
     // ----- Saved choices, shared by every x.com tab -----
@@ -1354,7 +1545,7 @@
         item = { rec, result, entry: null, handle: p.handle, src: { text: p.text, hashtags: p.hashtags } };
         this.pool.set(p.id, item);
         if (this.pool.size > POOL_MAX) this.pool.delete(this.pool.keys().next().value);
-      }
+      } else if (entry) { this.pool.delete(p.id); this.pool.set(p.id, item); } // on this page again: newest, so the page's own adds never evict it
       if (entry) item.entry = entry;
       // posts you already liked, bookmarked or reposted on X count, once per session
       for (const [on, kind] of [[p.liked, 'like'], [p.bookmarked, 'bookmark'], [p.reposted, 'repost']]) {
@@ -1409,11 +1600,14 @@
         for (const item of this.pool.values()) item.rec.xRank = Infinity;
         page.forEach((e, i) => { this.pool.get(e.entryId.slice(6)).rec.xRank = i; });
         const candidates = [...this.pool.values()].filter((it) => !this.shown.has(it.rec.id)).map((it) => it.rec);
+        // what creators and Communities usually post, from their clips in the pool (reco/infer.js)
+        const groups = XVSInfer.build([...this.pool.values()].map((it) => it.rec), this.corpus, this.profile.hidden);
         const { order, explore } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
-          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { len: this.prefs.len, age: this.prefs.age },
+          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { len: this.prefs.len, age: this.prefs.age }, groups,
         });
+        this.searchCommunity(groups);
         order.forEach((r, i) => this.why.set(r.id, explore?.[i] ? 'x' : 'ranked'));
         if (this.why.size > 600) this.why = new Map([...this.why].slice(-300));
         // Scarcity vs ranking: how many close matches the pool held, and how
@@ -1599,6 +1793,21 @@
       XVSProfile.unhide(this.profile, id);
       delete this.hiddenNames[id];
       this.save();
+    },
+    // A Community whose clips are mostly about what you like: search for the
+    // words its clips share with your taste (X's search has no Community
+    // filter we can rely on), once per Community per session, behind your own
+    // searches in the queue. Only the Community's topic counts, never one clip.
+    searchCommunity(groups) {
+      const ctx = XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, undefined, groups);
+      const id = XVSInfer.related(groups, ctx.dots).map(([c]) => c).find((c) => !this.communities.has(c));
+      if (!id) return;
+      const texts = [...this.pool.values()].filter((it) => it.rec.community === id).map((it) => it.src.text);
+      const words = XVSInfer.queryWords(texts, ctx.v.liked, 3, new Set(this.lessWords)).filter((w) => !SEARCH_STOP.has(w));
+      if (!words.length) return;
+      this.communities.add(id);
+      const not = this.lessWords.slice(-3).map((w) => `-${w}`);
+      xSearch.forTopic(`${words.join(' OR ')} ${[...not, 'filter:videos'].join(' ')}`, `community:${id}`, false, 0.5);
     },
     searchTop() {
       this.init();
@@ -1835,7 +2044,7 @@
       try { localStorage.setItem(GATE_KEY, JSON.stringify({ last: Number.isFinite(this.d.last) ? this.d.last : null, blockedUntil: this.d.blockedUntil })); } catch { /* storage unavailable */ }
     },
     // A supported topic: owner = the post or tag that supports it.
-    forTopic(query, owner, byUser) { if (query) { this.gateIn(); this.run(XVSDiscover.add(this.d, { query, owner: owner ?? query, byUser: !!byUser }, Date.now())); } },
+    forTopic(query, owner, byUser, support = 1) { if (query) { this.gateIn(); this.run(XVSDiscover.add(this.d, { query, owner: owner ?? query, byUser: !!byUser, support }, Date.now())); } },
     // A new feed page arrived: maybe fetch more for one queued topic.
     refill() { this.gateIn(); this.run(XVSDiscover.next(this.d, Date.now())); },
     // Support taken back (Super Like undone, tag removed).
@@ -2866,6 +3075,11 @@ ${ink}${clear}`;
   }, true);
   // In the comments, x.com links and posts open in a new tab, so the feed
   // stays. Buttons, the reply box and other sites' links stay X's.
+  // Selecting text opens nothing, so it can be copied: a drag that selects
+  // is ignored, and a plain click waits a beat in case it becomes a
+  // double or triple click (which selects words).
+  const selecting = () => { const s = getSelection(); return !!s && !s.isCollapsed && !!String(s).trim(); };
+  let openTimer = 0;
   addEventListener('click', (e) => {
     const t = origin(e);
     if (!live() || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !inDrawer(t) || typing(t)) return;
@@ -2877,7 +3091,10 @@ ${ink}${clear}`;
     if (!a || new URL(a.href).origin !== location.origin) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    window.open(a.href, '_blank', 'noopener');
+    clearTimeout(openTimer);
+    if (selecting() || e.detail > 1) return;
+    const href = a.href;
+    openTimer = setTimeout(() => { if (!selecting()) window.open(href, '_blank', 'noopener'); }, 250);
   }, true);
   // Keeps X's UI invisible while it is shown for a press.
   const STEALTH = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; transition: none !important; }';
@@ -3270,7 +3487,8 @@ ${ink}${clear}`;
   }
   .rail, .pill { min-width: calc(30px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(3px * var(--cs, 1)); } /* wide enough for the time */
   .rail { gap: calc(1px * var(--cs, 1)); }
-  .rail.folded :is(.seg, .seg + .sep, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
+  .rail.folded :is(.seg, .taste[hidden] + .sep, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
+  .rail > .taste { margin-top: calc(2px * var(--cs, 1)); } /* with the feed switch: a control for the whole Tailored feed */
   .rail.tucked { visibility: hidden; }
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
   .dragging { transition: none !important; cursor: grabbing; }
@@ -4510,7 +4728,8 @@ ${ink}${clear}`;
       unfold.onclick = () => toggleCollapsed(false);
 
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, tasteBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      // Taste tunes the whole Tailored feed: it sits with the feed switch, not with the clip's actions
+      rail.append(grip, seg, tasteBtn, sep(), likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
 
       // hide button (E), just below the rail; the controls hide into it
