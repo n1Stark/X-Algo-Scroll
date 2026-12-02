@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.54 (2026-12-02, test build)
+
+- Clip length is now a set of lengths to pick, several at once: Any, < 30 s, 30–60 s, 1–3 min, 3–10 min, 10–30 min, 30+ min (X videos can run for hours). Clips outside the picked lengths are left out; clips X gives no length for stay; when none of the picked lengths is left, the nearest lengths come first so the feed never stalls. The 1.0.51–1.0.53 slider carries over (Short only → under 1 min, Long only → 30 s and up).
+
 ## 1.0.53 (2026-12-02, test build)
 
 - A tag's pop has a move button: a More of tag goes to Less of (thumbs down), a Less of word goes to More of (thumbs up).

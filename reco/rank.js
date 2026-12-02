@@ -2,11 +2,12 @@
 //   score = 1.0 match(session) + 1.0 match(recent) - 0.8 match(disliked)
 //         + 0.5 creator + fresh x freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
 //         + 0.15 buzz (engagement per hour) + 0.1 you follow the creator
-//         + 1.0 len x clip length fit (heavy: a length choice outweighs most extras)
+//         - 0.5 len x band distance (only matters when no clip of your lengths is left)
 //         + creator topic + community topic (inferred, below)
 // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
-// len: the clip length preference (-1 short .. 0 any .. 1 long). At -1 / 1
-// fitsLength() also leaves the other length out (see there).
+// bands: the Clip length choice, a bitmask over BANDS (0 = any length).
+// Clips outside the chosen bands are left out (fitsLength); when none of the
+// chosen length is left, the nearest bands come first (lengthFit).
 // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
 // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
 // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
@@ -31,23 +32,30 @@ const XVSRank = (() => {
   const P = typeof XVSProfile !== 'undefined' ? XVSProfile : require('./profile.js');
   const I = typeof XVSInfer !== 'undefined' ? XVSInfer : require('./infer.js');
   const WEIGHTS = {
-    liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 1, shrink: 1,
+    liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 0.5, shrink: 1,
     creatorTopic: 1, creatorCap: 0.3, communityTopic: 0.5, communityCap: 0.1, unsaid: 0.5,
   };
-  const PREFS = { age: 0.5, len: 0 };
+  const PREFS = { age: 0.5, bands: 0 };
   const HOUR = 36e5;
 
   const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };
 
   // 1 under 6 hours old, then halves every 24 hours.
   const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (24 * HOUR)));
-  // -1 for a clip under 15 s .. 1 for 3 min and more (0 at about 50 s); 0 unknown.
-  const lengthOf = (dur) => (dur > 0 ? Math.max(-1, Math.min(1, Math.log2(dur / 5e4) / 1.8)) : 0);
-  // "Short clips only" (len -1) leaves out clips over 90 s; "Long clips only"
-  // (len 1) leaves out clips under 30 s. Unknown length stays; in between
-  // (-0.5 .. 0.5) nothing is left out, only reordered.
-  const LEN_CUT = { short: 9e4, long: 3e4 };
-  const fitsLength = (dur, len) => !(dur > 0) || (len <= -1 ? dur <= LEN_CUT.short : len >= 1 ? dur >= LEN_CUT.long : true);
+  // Clip length bands (ms, upper bounds): under 30 s, 30-60 s, 1-3 min,
+  // 3-10 min, 10-30 min, 30 min and more (X allows hours-long videos).
+  const BANDS = [3e4, 6e4, 18e4, 6e5, 18e5, Infinity];
+  const bandOf = (dur) => BANDS.findIndex((b) => dur < b);
+  // In a chosen band, or of unknown length (kept: X didn't say).
+  const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(bands & (1 << bandOf(dur)));
+  // 0 in a chosen band; -1 per band away, at most -2.
+  const lengthFit = (dur, bands) => {
+    if (!bands || !(dur > 0)) return 0;
+    const b = bandOf(dur);
+    let d = Infinity;
+    for (let i = 0; i < BANDS.length; i++) if (bands & (1 << i)) d = Math.min(d, Math.abs(i - b));
+    return -Math.min(2, d);
+  };
   // 1 for X's first pick of a page, falling to 0 at the end; 0 for cached posts.
   const prior = (xRank, pageSize) => (Number.isFinite(xRank) && pageSize > 1 ? 1 - Math.min(xRank, pageSize - 1) / (pageSize - 1) : 0);
 
@@ -58,7 +66,7 @@ const XVSRank = (() => {
     const w = { ...WEIGHTS, ...weights };
     const pr = { ...PREFS, ...prefs };
     w.fresh *= 1 - Math.max(0, Math.min(1, pr.age));
-    w.lenPref = Math.max(-1, Math.min(1, pr.len)) * w.len;
+    w.bands = pr.bands | 0;
     const layers = [v.liked, v.recent, v.disliked];
     const nLiked = norm(v.liked);
     const dots = groups ? I.prepare(groups, layers, nLiked) : null;
@@ -109,7 +117,7 @@ const XVSRank = (() => {
       + (w.quality || 0) * ((rec.quality ?? 0.5) - 0.5) // sharper video, a small lift
       + (w.buzz || 0) * (rec.buzz || 0)
       + (w.follows || 0) * (rec.follows ? 1 : 0)
-      + (w.lenPref || 0) * lengthOf(rec.dur);
+      + w.len * lengthFit(rec.dur, w.bands);
     const direct = w.liked * liked + w.recent * recent;
     let creatorTopic = 0;
     let communityTopic = 0;
@@ -130,6 +138,6 @@ const XVSRank = (() => {
     };
   }
 
-  return { WEIGHTS, PREFS, LEN_CUT, freshness, lengthOf, fitsLength, prior, context, groupMatch, score };
+  return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, lengthFit, prior, context, groupMatch, score };
 })();
 if (typeof module !== 'undefined') module.exports = XVSRank;

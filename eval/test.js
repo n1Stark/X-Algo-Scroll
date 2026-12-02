@@ -500,7 +500,7 @@ test('related community search words: shared by several clips and led by words y
   assert.deepStrictEqual(E.infer.queryWords(['pasta night', 'pasta garlic'], liked), []);
   void c;
 });
-test('Filter preferences: Age moves freshness, Length favours short or long clips', () => {
+test('Filter preferences: Age moves freshness, Length bands order clips outside them', () => {
   const R = E.rank;
   const { c, recs } = world();
   const p = P.create();
@@ -513,9 +513,9 @@ test('Filter preferences: Age moves freshness, Length favours short or long clip
   assert.ok(Math.abs(s({ age: 1 }, base) - s({ age: 1 }, old)) < 1e-9);
   const short = { ...base, dur: 8e3 };
   const long = { ...base, dur: 240e3 };
-  assert.ok(s({ len: -1 }, short) > s({ len: -1 }, long));
-  assert.ok(s({ len: 1 }, long) > s({ len: 1 }, short));
-  assert.ok(Math.abs(s({ len: 0 }, short) - s({ len: 0 }, long)) < 1e-9);
+  assert.ok(s({ bands: 0b1 }, short) > s({ bands: 0b1 }, long)); // under 30 s
+  assert.ok(s({ bands: 0b1000 }, long) > s({ bands: 0b1000 }, short)); // 3-10 min
+  assert.ok(Math.abs(s({ bands: 0 }, short) - s({ bands: 0 }, long)) < 1e-9);
 });
 test('Less words take a 1-10 strength like More tags', () => {
   const c = F.corpus();
@@ -528,17 +528,16 @@ test('Less words take a 1-10 strength like More tags', () => {
   assert.ok(at(10) > at(5) && at(5) > at(1) && at(1) > 0, `${at(1)} ${at(5)} ${at(10)}`);
 });
 
-test('Short / Long clips only leave the other length out; the middle stops only reorder', () => {
-  const { fitsLength } = E.rank;
-  assert.deepStrictEqual([10e3, 45e3, 120e3, 0].map((d) => fitsLength(d, 1)), [false, true, true, true]); // Long only: under 30 s out, unknown stays
-  assert.deepStrictEqual([10e3, 45e3, 120e3, 0].map((d) => fitsLength(d, -1)), [true, true, false, true]); // Short only: over 90 s out
-  assert.ok([-0.5, 0, 0.5].every((len) => [10e3, 300e3].every((d) => fitsLength(d, len))));
-  // the length choice now outweighs a small topic edge
+test('Clip length bands: chosen lengths only, unknown kept, nearest band first when none fit', () => {
+  const { fitsLength, lengthFit, bandOf } = E.rank;
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 300e3, 900e3, 3600e3].map(bandOf), [0, 1, 2, 3, 4, 5]);
+  const mid = 0b001100; // 1-3 min and 3-10 min
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 300e3, 900e3, 3600e3, 0].map((d) => fitsLength(d, mid)), [false, false, true, true, false, false, true]);
+  assert.ok([10e3, 3600e3].every((d) => fitsLength(d, 0))); // any
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 900e3, 3600e3, 0].map((d) => lengthFit(d, mid)), [-2, -1, -0, -1, -2, 0]);
   const c = E.features.corpus();
   const p = E.profile.create();
   const rec = (id, dur) => E.features.extract({ id, creator: id, text: 'restoring an old motorcycle engine', form: { dur } }, c);
-  const s = rec('s', 12e3);
-  const l = rec('l', 200e3);
-  const ctx = E.rank.context(p, c, 1, 12, undefined, { len: 0.5, age: 1 });
-  assert.ok(E.rank.score(ctx, l).total - E.rank.score(ctx, s).total >= 0.9);
+  const ctx = E.rank.context(p, c, 1, 12, undefined, { bands: 0b100000, age: 1 }); // 30 min +
+  assert.ok(E.rank.score(ctx, rec('a', 900e3)).total > E.rank.score(ctx, rec('b', 10e3)).total); // nearer first
 });

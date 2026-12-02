@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.53
+// @version      1.0.54
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.53'; // keep in step with @version
+  const VERSION = '1.0.54'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -863,11 +863,12 @@
   //   score = 1.0 match(session) + 1.0 match(recent) - 0.8 match(disliked)
   //         + 0.5 creator + fresh x freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
   //         + 0.15 buzz (engagement per hour) + 0.1 you follow the creator
-  //         + 1.0 len x clip length fit (heavy: a length choice outweighs most extras)
+  //         - 0.5 len x band distance (only matters when no clip of your lengths is left)
   //         + creator topic + community topic (inferred, below)
   // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
-  // len: the clip length preference (-1 short .. 0 any .. 1 long). At -1 / 1
-  // fitsLength() also leaves the other length out (see there).
+  // bands: the Clip length choice, a bitmask over BANDS (0 = any length).
+  // Clips outside the chosen bands are left out (fitsLength); when none of the
+  // chosen length is left, the nearest bands come first (lengthFit).
   // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
   // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
   // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
@@ -892,23 +893,30 @@
     const P = typeof XVSProfile !== 'undefined' ? XVSProfile : require('./profile.js');
     const I = typeof XVSInfer !== 'undefined' ? XVSInfer : require('./infer.js');
     const WEIGHTS = {
-      liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 1, shrink: 1,
+      liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 0.5, shrink: 1,
       creatorTopic: 1, creatorCap: 0.3, communityTopic: 0.5, communityCap: 0.1, unsaid: 0.5,
     };
-    const PREFS = { age: 0.5, len: 0 };
+    const PREFS = { age: 0.5, bands: 0 };
     const HOUR = 36e5;
 
     const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };
 
     // 1 under 6 hours old, then halves every 24 hours.
     const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (24 * HOUR)));
-    // -1 for a clip under 15 s .. 1 for 3 min and more (0 at about 50 s); 0 unknown.
-    const lengthOf = (dur) => (dur > 0 ? Math.max(-1, Math.min(1, Math.log2(dur / 5e4) / 1.8)) : 0);
-    // "Short clips only" (len -1) leaves out clips over 90 s; "Long clips only"
-    // (len 1) leaves out clips under 30 s. Unknown length stays; in between
-    // (-0.5 .. 0.5) nothing is left out, only reordered.
-    const LEN_CUT = { short: 9e4, long: 3e4 };
-    const fitsLength = (dur, len) => !(dur > 0) || (len <= -1 ? dur <= LEN_CUT.short : len >= 1 ? dur >= LEN_CUT.long : true);
+    // Clip length bands (ms, upper bounds): under 30 s, 30-60 s, 1-3 min,
+    // 3-10 min, 10-30 min, 30 min and more (X allows hours-long videos).
+    const BANDS = [3e4, 6e4, 18e4, 6e5, 18e5, Infinity];
+    const bandOf = (dur) => BANDS.findIndex((b) => dur < b);
+    // In a chosen band, or of unknown length (kept: X didn't say).
+    const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(bands & (1 << bandOf(dur)));
+    // 0 in a chosen band; -1 per band away, at most -2.
+    const lengthFit = (dur, bands) => {
+      if (!bands || !(dur > 0)) return 0;
+      const b = bandOf(dur);
+      let d = Infinity;
+      for (let i = 0; i < BANDS.length; i++) if (bands & (1 << i)) d = Math.min(d, Math.abs(i - b));
+      return -Math.min(2, d);
+    };
     // 1 for X's first pick of a page, falling to 0 at the end; 0 for cached posts.
     const prior = (xRank, pageSize) => (Number.isFinite(xRank) && pageSize > 1 ? 1 - Math.min(xRank, pageSize - 1) / (pageSize - 1) : 0);
 
@@ -919,7 +927,7 @@
       const w = { ...WEIGHTS, ...weights };
       const pr = { ...PREFS, ...prefs };
       w.fresh *= 1 - Math.max(0, Math.min(1, pr.age));
-      w.lenPref = Math.max(-1, Math.min(1, pr.len)) * w.len;
+      w.bands = pr.bands | 0;
       const layers = [v.liked, v.recent, v.disliked];
       const nLiked = norm(v.liked);
       const dots = groups ? I.prepare(groups, layers, nLiked) : null;
@@ -970,7 +978,7 @@
         + (w.quality || 0) * ((rec.quality ?? 0.5) - 0.5) // sharper video, a small lift
         + (w.buzz || 0) * (rec.buzz || 0)
         + (w.follows || 0) * (rec.follows ? 1 : 0)
-        + (w.lenPref || 0) * lengthOf(rec.dur);
+        + w.len * lengthFit(rec.dur, w.bands);
       const direct = w.liked * liked + w.recent * recent;
       let creatorTopic = 0;
       let communityTopic = 0;
@@ -991,7 +999,7 @@
       };
     }
 
-    return { WEIGHTS, PREFS, LEN_CUT, freshness, lengthOf, fitsLength, prior, context, groupMatch, score };
+    return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, lengthFit, prior, context, groupMatch, score };
   })();
 
   // Tailored feed: choose the next slots from scored candidates. Pure.
@@ -1332,7 +1340,8 @@
       hidden,
       hiddenNames: Object.fromEntries(Object.entries(names).filter(([id, h]) => hidden.includes(id) && /^\w{1,15}$/.test(h))),
       explore: unit(o?.explore ?? OLD_MIX[o?.mix], 0, 1, 0.5), // Familiar <-> New
-      len: unit(o?.len, -1, 1, 0), // clip length: short -1 .. any 0 .. long 1
+      // clip length: a bitmask over XVSRank.BANDS, 0 = any (1.0.47-1.0.53 saved len -1..1)
+      bands: Number.isInteger(o?.bands) && o.bands >= 0 && o.bands < 64 ? o.bands : ({ '-1': 0b11, 1: 0b111110 })[o?.len] ?? 0,
       age: unit(o?.age, 0, 1, 0.5), // fresh 0 .. any time 1
     };
   };
@@ -1356,7 +1365,7 @@
     return savedShape({
       typed: list('typed', 40), lessWords: list('lessWords', 20), hidden: list('hidden', 500), locked: list('locked', 60),
       levels: map('levels'), lessLevels: map('lessLevels'), hiddenNames: map('hiddenNames'),
-      ...Object.fromEntries(['explore', 'len', 'age'].map((k) => [k, mine[k] !== base[k] ? mine[k] : theirs[k]])),
+      ...Object.fromEntries(['explore', 'bands', 'age'].map((k) => [k, mine[k] !== base[k] ? mine[k] : theirs[k]])),
     });
   }
   // A post's video length and size, for the engine's form tokens.
@@ -1398,7 +1407,7 @@
       this.locked = [...choices.locked];
       for (const c of choices.hidden) this.profile.hidden.add(c);
       this.hiddenNames = { ...choices.hiddenNames }; // creator id -> @handle
-      this.prefs = { explore: choices.explore, len: choices.len, age: choices.age };
+      this.prefs = { explore: choices.explore, bands: choices.bands, age: choices.age };
       this.corpus = XVSFeatures.corpus();
       for (const w of this.typed) XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, seed: true, words: [w] });
       this.applyLevels();
@@ -1448,14 +1457,14 @@
       this.lessLevels = new Map(Object.entries(c.lessLevels));
       this.locked = [...c.locked];
       this.hiddenNames = { ...c.hiddenNames };
-      this.prefs = { explore: c.explore, len: c.len, age: c.age };
+      this.prefs = { explore: c.explore, bands: c.bands, age: c.age };
       this.applyLevels();
     },
     // Familiar <-> New, Length, Age (Taste console).
     setPref(k, v) {
       this.init();
       this.prefs = savedShape({ ...this.prefs, [k]: v });
-      this.prefs = { explore: this.prefs.explore, len: this.prefs.len, age: this.prefs.age };
+      this.prefs = { explore: this.prefs.explore, bands: this.prefs.bands, age: this.prefs.age };
       this.save();
     },
     // Start this tab's session over now; saved choices stay.
@@ -1475,7 +1484,7 @@
       const hits = [...new Set(this.tagWords(it?.src).map((w) => w.replace(/^#/, '')))].filter((w) => mine.has(w)).slice(0, 3);
       if (hits.length) return hits;
       if (why === 'ranked' && it && this.groups) {
-        const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { len: this.prefs.len, age: this.prefs.age }, this.groups), it.rec);
+        const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { bands: this.prefs.bands, age: this.prefs.age }, this.groups), it.rec);
         if (s.creatorTopic > s.direct && s.creatorTopic >= s.communityTopic) return 'This creator often posts what you like';
         if (s.communityTopic > s.direct) return 'Its Community often posts what you like';
       }
@@ -1633,9 +1642,9 @@
         for (const item of this.pool.values()) item.rec.xRank = Infinity;
         page.forEach((e, i) => { this.pool.get(e.entryId.slice(6)).rec.xRank = i; });
         const servable = [...this.pool.values()].filter((it) => this.servable(it)).map((it) => it.rec);
-        // Short / Long clips only: the other length is left out; if nothing of
-        // the length you chose is left, the closest lengths come first instead.
-        const fit = servable.filter((r) => XVSRank.fitsLength(r.dur, this.prefs.len));
+        // Clip length: clips outside the lengths you chose are left out; if
+        // none of those lengths is left, the nearest lengths come first instead.
+        const fit = servable.filter((r) => XVSRank.fitsLength(r.dur, this.prefs.bands));
         const candidates = fit.length ? fit : servable;
         if (!candidates.length) continue; // nothing new to serve: X's page stays as it is (an empty page would stop X paging)
         // what creators and Communities usually post, from their clips in the pool (reco/infer.js)
@@ -1643,7 +1652,7 @@
         const { order, explore } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
-          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { len: this.prefs.len, age: this.prefs.age }, groups,
+          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { bands: this.prefs.bands, age: this.prefs.age }, groups,
         });
         this.searchCommunity(groups);
         order.forEach((r, i) => this.why.set(r.id, explore?.[i] ? 'x' : 'ranked'));
@@ -4458,11 +4467,23 @@ ${ink}${clear}`;
         const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
         go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
         const days = Math.round(7 + 83 * pr.age ** 2);
+        // Clip length: pick any lengths (several at once); none = any length
+        const LENS = ['< 30 s', '30–60 s', '1–3 min', '3–10 min', '10–30 min', '30+ min'];
+        const lenChip = (name, on, onClick) => {
+          const b = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(on) }, svg(P.check), el('span', { class: 'ct' }, name));
+          b.onclick = () => { onClick(); redraw(); refocus(`.tlens .chip[data-n="${b.dataset.n}"]`); };
+          return b;
+        };
+        const lens = el('div', { class: 'chips tlens', role: 'group', 'aria-label': 'Clip length' },
+          ...[['any', 'Any', !pr.bands, 0], ...LENS.map((name, i) => [String(i), name, !!(pr.bands & (1 << i)), pr.bands ^ (1 << i)])]
+            .map(([n, name, on, next]) => { const c = lenChip(name, on, () => tailored.setPref('bands', next)); c.dataset.n = n; return c; }));
+        const picked = LENS.filter((_, i) => pr.bands & (1 << i));
+        const lenHint = picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left` : 'Any length';
         tastePop.replaceChildren(
           tab,
           el('div', { class: 'grp' }, 'Clip length'),
-          ...range('Clip length', ['Short', 'Long'], pr.len, [-1, -0.5, 0, 0.5, 1],
-            (v) => ({ '-1': 'Short clips only (under 1½ min)', '-0.5': 'Shorter clips first', 0: 'Any length', 0.5: 'Longer clips first', 1: 'Long clips only (30 s and up)' })[v], (v) => tailored.setPref('len', v), true),
+          lens,
+          el('div', { class: 'tnone tlenhint' }, lenHint),
           el('div', { class: 'grp' }, 'Age'),
           ...range('Age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
             (v) => `${v < 0.5 ? 'Newest first' : v === 0.5 ? 'Newer first' : v < 1 ? 'Age matters little' : 'Any age'} · searches the last ${Math.round(7 + 83 * v ** 2)} days`, (v) => tailored.setPref('age', v)),
