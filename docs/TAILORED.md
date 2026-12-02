@@ -19,7 +19,7 @@ Pure functions: no X, no DOM, no storage, no network. Loaded in order features �
 | --- | --- |
 | `features.js` | Post → record: words (`Intl.Segmenter`, any script), adjacent word pairs, hashtags ×2, bio and @mentions (light), video form tokens, hashed into 4,096 slots. TF-IDF at scoring time, L2-normalised; cosine similarity |
 | `profile.js` | Session ledger: one bounded entry per post (below), rebuilt into a session layer and a recent-intent layer. JSON save/load with validation |
-| `rank.js` | `1·match(session) + 1·match(recent) − 0.8·match(disliked) + 0.5·creator + 0.15·freshness + 0.05·X rank + 0.1·(quality − 0.5)`; `match(L) = L·x / (‖L‖ + 1)`; hidden creator = −∞ |
+| `rank.js` | `1·match(session) + 1·match(recent) − 0.8·match(disliked) + 0.5·creator + 0.6·(1 − age)·freshness + 0.05·X rank + 0.1·(quality − 0.5) + 0.15·buzz + 0.1·follows + 0.25·len·length`; freshness halves every 24 h after 6 h; buzz = engagement per hour (likes + 2 reposts + 3 replies), log-scaled 0..1; age / len = the Filter sliders; `match(L) = L·x / (‖L‖ + 1)`; hidden creator = −∞ |
 | `compose.js` | Greedy slots: score − 0.2 × max similarity to the last 3 picks; ≤1 post per creator in 5 slots, ≤2 in 20; every 6th slot is X's own next pick; every 6th slot (offset 3) ranks by the session layer alone; never repeats; best 200 candidates only. No evidence yet → X's page in X's order, caps only |
 | `watch.js` | Playback samples → qualified seconds → `watched` / `skip` / unknown |
 | `discover.js` | Search queue: which query to fetch next, limits, backoff, stale results |
@@ -36,12 +36,13 @@ Every post you react to has one ledger entry. Several actions on one post are co
 | Like (button, L, wheel, or already liked on X) | passive | 0.35 | 0.1 |
 | Bookmark | passive | 0.5 | 0.15 |
 | Repost | passive | 0.6 | 0.2 |
+| Reply you posted (X's CreateTweet answer) | passive | 0.6 | 0.25 |
 | Watched (qualified, below) | passive | 0.1 × length factor | 0.03 |
 | Quick skip after playing | passive | −0.1, only if nothing positive | −0.02 |
-| Comments opened, profile opened from them | curiosity | ≤ 0.05 | 0 |
+| Comments opened, profile opened from them | curiosity | ≤ 0.1 | 0 |
 | Creator's profile opened | curiosity | ≤ 0.05 | 0.1 |
 
-Passive amounts combine as `1 − Π(1 − aᵢ)`, capped at 0.5 (creator 0.15); curiosity adds at most 0.05 inside that cap. The same action twice counts once. Example: like + bookmark + repost + comments + profile on one post = 0.5, half a Super Like.
+Passive amounts combine as `1 − Π(1 − aᵢ)`, capped at 0.5 (creator 0.15); curiosity adds at most 0.1 inside that cap. The same action twice counts once. Example: like + bookmark + repost + comments + profile on one post = 0.5, half a Super Like.
 
 ### Two timescales, confidence
 
@@ -68,7 +69,11 @@ Sampled every 250 ms. Qualified seconds = media time that advanced while the cli
 
 **Several tabs.** Each tab has its own session ledger (a duplicated tab starts with a copy). Saved choices (typed tags and their strengths, Less words, hidden creators, Mix) are shared: every save merges this tab's changes since it last read them into what is stored now, and other tabs take the change on at once (`storage` event), so tabs never erase each other's edits. Search spacing and X's waits are shared too (`localStorage['x-vibe-scroll:search-gate']`), so two Tailored tabs don't search twice as often; each tab keeps its own queue. "Clear Tailored data" removes the saved choices, the shared search timing and this tab's session; the other tabs see the saved choices go and drop their sessions too.
 
-**Mix** (Taste console): Focus = X's own pick every 12th slot, light variety; Balanced = every 6th (default); Explore = every 3rd, stronger variety.
+**Familiar ↔ New** (Taste console, Steer, 5 stops): X's own pick every 12th, 9th, 6th (default), 5th or 3rd slot; variety 0.1 … 0.2 … 0.35. 1.0.44–1.0.46 Mix carries over (Focus = Familiar end, Explore = New end).
+
+**Filter** (Taste console): Clip length (short ↔ long, 5 stops) adds `0.25·len·length`, length = −1 under 15 s … 0 at about 50 s … 1 at 3 min; Age (fresh ↔ any time) sets the freshness weight `0.6·(1 − age)` and how far back searches look (7 … 28 … 90 days). More discovery (Algorithmic / Creator): posts served in this feed are left out of X's next pages; posts served in an earlier feed of this tab move to the end of the page. Tailored never re-serves a clip in a session.
+
+**Social context:** posts from people you follow carry the token `~follows`, posts in an X Community `~community:<id>`; both are learned like topics and `follows` adds 0.1. Who else follows a creator and which Communities you joined are not in X's post data, so they are not used.
 
 Firefox can restore `sessionStorage` with a restored session; the 6 h limit bounds that. 1.0.37's lasting profile is not loaded: on first start 1.0.38 keeps only its typed tags, Less words and hidden creators. Posts you liked on X count again in a new session when they appear (X's own flags).
 
@@ -77,7 +82,8 @@ Firefox can restore `sessionStorage` with a restored session; the 6 h limit boun
 Candidates: X's feed pages, video posts X loads elsewhere on x.com this visit, and X's video search (`SearchTimeline`, product `Media`, your session, same request X's search page makes) for supported topics:
 
 - Queue of up to 4 queries: a Super Liked post's topic, a typed tag, "Search my top tags". A new query runs at once when limits allow, else waits its turn. Next pages go to the query with the fewest pages per unit of support, so earlier interests keep receiving candidates.
-- Limits (unchanged): one request at a time; 15 s between searches (3 s when you ask); the same words once per 10 min; next pages after more than a minute, for 30 min.
+- Limits: one request at a time; 15 s between searches (3 s when you ask); the same words once per 10 min; next pages every 30 s at most (each feed page asks for one), for 30 min.
+- Each request adds `since:<date>` (7 to 90 days by the Age slider) and `-from:` for up to 3 hidden creators. "Search my top tags" also queues the same words with `filter:follows` (people you follow); X retires it if it brings nothing.
 - HTTP 429: no search until X's `x-rate-limit-reset` (or `retry-after`), at least 15 min. Other errors: back off 1, 2, 4 … 30 min; a 4xx retires that query. A failed search setup (X's script not found) backs off the same way instead of re-downloading X's script each time.
 - Super Like undone or tag removed: its query is dropped, the running request aborted, late results discarded.
 - A query whose pages bring nothing new twice is retired: scarcity is not answered with more requests.

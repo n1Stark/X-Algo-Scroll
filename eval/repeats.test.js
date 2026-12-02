@@ -44,3 +44,14 @@ test('a new feed starts clean', () => {
   r.newFeed();
   assert.deepStrictEqual(ids(r.filterPage(page(tweet(2), tweet(4)))), ['tweet-2', 'tweet-4', 'cursor-bottom-1']);
 });
+
+test('More discovery: clips from an earlier feed in this tab move to the end, not out', () => {
+  const r = make();
+  r.filterPage(page(tweet(2), tweet(3)));
+  r.newFeed(); // a new feed in the same tab
+  const p = r.filterPage(page(tweet(3), tweet(4), tweet(5)));
+  const es = p.data.timeline.instructions[0].entries.filter((e) => e.entryId.startsWith('tweet'));
+  const order = [...es].sort((x, y) => (BigInt(y.sortIndex) > BigInt(x.sortIndex) ? 1 : -1)).map((e) => e.entryId);
+  assert.deepStrictEqual(order, ['tweet-4', 'tweet-5', 'tweet-3']);
+  assert.strictEqual(es.length, 3);
+});

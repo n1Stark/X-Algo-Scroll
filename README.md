@@ -2,7 +2,7 @@
 
 Unlocks X's algorithmic video feed on desktop, with an extensive toolkit for a clean viewer and controls. The feed is in x.com's own web app but is switched off for desktop almost all the time. This script enables it and adds a compact control rail, plus an on-device Tailored feed.
 
-**State:** userscript 1.0.46, Firefox first (tested live), Chromium browsers work too. The extension zips are at 1.0.15 and lag behind (no Tailored feed yet).
+**State:** userscript 1.0.47, Firefox first (tested live), Chromium browsers work too. The extension zips are at 1.0.15 and lag behind (no Tailored feed yet).
 
 ## 📦 Install
 
@@ -31,15 +31,15 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 
 - **Algorithmic feed:** X's own next-video feed for the starting post
 - **Creator feed:** the author's videos, then Algorithmic (**C** switches)
-- **Tailored feed:** X's feed re-ranked on this device toward your taste, with clips found by X's own video search. Learns from Super Like / Less (**+** / **−**), likes, bookmarks, reposts and what you watch to the end. What it learns stays in the tab (gone when the tab closes); typed tags, Less words, hidden creators and Mix are saved and shared by your x.com tabs. Details: [docs/TAILORED.md](docs/TAILORED.md)
-- **Taste console** (tag button, Tailored): Mix (Focus / Balanced / Explore), why this clip is playing, More of tags with a 1–10 strength bar, Less of words, hidden creators, tags from the current video, live searches, Start over. Settings → Clear Tailored data wipes it all in every tab.
+- **Tailored feed:** X's feed re-ranked on this device toward your taste, with clips found by X's own video search. Learns from Super Like / Less (**+** / **−**), likes, bookmarks, reposts, your replies and what you watch to the end; ranks fresh, fast-rising clips and people you follow higher. What it learns stays in the tab (gone when the tab closes); typed tags, Less words, hidden creators and Mix are saved and shared by your x.com tabs. Details: [docs/TAILORED.md](docs/TAILORED.md)
+- **Taste console** (tag button, Tailored): **Steer** = why this clip is playing, Familiar ↔ New, More of tags (strength 1–10 under the tag), tags from this video; **Filter** = clip length, age, Less of words, hidden creators, More discovery, live searches. Start over. Settings → Clear Tailored data wipes it all in every tab.
 - **Navigation:** wheel (1 flick = 1 video), drag, **↑ / ↓**
 - **Wheel on controls:** play = speed, next = like + move, time = ±1 s, speaker = ±1%
 - **Caption box:** full post text, bold/italic, emoji, #tag and @user links. Fold, pin, move, resize.
 - **Like / bookmark / repost:** **L** / **B** / **R**, through X's own buttons; the button shows the new state at once. Repost is a plain repost (no quote); pressing again undoes it. Reposts are public. In Tailored, a small + on the heart means "a bit more like this".
 - **Comments:** X's own comment drawer, built into the viewer but switched off by X, as a glass panel on the right. Off by default: **T** or the blue button opens it; **T**, the button or a click outside closes it. It follows each swipe; posts and x.com links in it open in a new tab.
 - **Quality and speed:** Auto, Best or fixed height; 0.5×–2×
-- **Skip repeats:** posts and reposted media already served are left out of X's next pages before they play; never on scroll-back
+- **More discovery:** posts and reposted media already served in this feed are left out of X's next pages; ones from an earlier feed move to the end; scroll-back still replays
 - **Controls:** sleep until the mouse is near, fold, hide (**E**), drag
 - **Power:** **Shift + X** hands the feed back to X
 - **Looks:** Glass (light or dark) or Minimal; size 60–130%; our own tooltips (switchable), no looping animations. Rules for contributors: [DESIGN.md](DESIGN.md)

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'x-vibe-scroll.user.js'), 'utf8');
-const a = src.indexOf('  const MIXES = ');
+const a = src.indexOf('  const exploreOpts = ');
 const b = src.indexOf('\n  }\n', src.indexOf('  function mergeSaved(')) + 4;
 const clean = src.match(/^ {2}const cleanList = .*$/m)[0];
 const { savedShape, mergeSaved } = new Function(`${clean}\n${src.slice(a, b)}\nreturn { savedShape, mergeSaved };`)();
@@ -30,13 +30,18 @@ test('removals in either tab win over stale copies', () => {
   assert.deepStrictEqual(m.hidden, ['1']);
 });
 
-test('strengths and mix: the tab that changed it wins; others untouched', () => {
-  const base = S({ typed: ['cats', 'dogs'], levels: { cats: 5 }, mix: 'balanced' });
-  const mine = S({ typed: ['cats', 'dogs'], levels: { cats: 9 }, mix: 'balanced' });
-  const theirs = S({ typed: ['cats', 'dogs'], levels: { cats: 5, dogs: 2 }, mix: 'explore' });
+test('strengths and preferences: the tab that changed it wins; others untouched', () => {
+  const base = S({ typed: ['cats', 'dogs'], levels: { cats: 5 }, explore: 0.5, len: 0 });
+  const mine = S({ typed: ['cats', 'dogs'], levels: { cats: 9 }, explore: 0.5, len: -1 });
+  const theirs = S({ typed: ['cats', 'dogs'], levels: { cats: 5, dogs: 2 }, explore: 1, len: 0 });
   const m = mergeSaved(base, mine, theirs);
   assert.deepStrictEqual(m.levels, { cats: 9, dogs: 2 });
-  assert.strictEqual(m.mix, 'explore');
+  assert.strictEqual(m.explore, 1);
+  assert.strictEqual(m.len, -1);
+});
+
+test('the 1.0.44-1.0.46 Mix word carries over as Familiar <-> New', () => {
+  assert.deepStrictEqual(['focus', 'balanced', 'explore'].map((mix) => savedShape({ mix }).explore), [0, 0.5, 1]);
 });
 
 test('a clear in another tab empties this one too', () => {
@@ -45,6 +50,6 @@ test('a clear in another tab empties this one too', () => {
 });
 
 test('junk in storage is cleaned', () => {
-  const s = savedShape({ typed: ['ok', 7, ''], levels: { ok: 99 }, mix: 'wild', hiddenNames: { x: 'bad name!' }, hidden: ['x'] });
-  assert.deepStrictEqual([s.typed, s.levels, s.mix, s.hiddenNames], [['ok'], {}, 'balanced', {}]);
+  const s = savedShape({ typed: ['ok', 7, ''], levels: { ok: 99 }, mix: 'wild', explore: 'x', len: 9, age: null, hiddenNames: { x: 'bad name!' }, hidden: ['x'] });
+  assert.deepStrictEqual([s.typed, s.levels, s.explore, s.len, s.age, s.hiddenNames], [['ok'], {}, 0.5, 1, 0.5, {}]);
 });
