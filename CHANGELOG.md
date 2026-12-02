@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.42 (2026-12-02, test build)
+
+Design system and stability pass over 1.0.39–1.0.41. No ranking-weight changes.
+
+- Design system: [DESIGN.md](DESIGN.md) (principles, tokens, component rules) and [AGENTS.md](AGENTS.md) for every agent. All colours, glass, shadows and motion now come from one `TOKENS` object (Glass dark/light, Minimal, Minimal bar); the CSS token block and the comments drawer are generated from it. `eval/design.test.js` fails on colour literals outside `TOKENS`, looping animations, native `title` tooltips, font sizes that ignore Size, and `@version` / `VERSION` drift. Rendering unchanged except Minimal's parked power-button halo (same halo as the rail).
+- Taste box back to the compact look: sized to its content (max 236 px × size), pill chips, no title header. More chips keep the 1–10 strength with a small − level + inside the chip (faint until hovered). Searches and suggestions are pills with icon buttons; search chips hide `-word` exclusions.
+- Like + is a small badge on the heart's corner (only in Tailored, on a liked post, until used) instead of a "+" row that shifted the rail.
+- Fix: Like + never counted (its once-per-post key collided with Like's).
+- Fix: Like / Bookmark / Repost state falls back to X's button when X's store has no flag for the post (1.0.41 showed it as off).
+- Fix: a repost confirmed after a quick swipe no longer leaves X's repost menu open; no "couldn't reach" toast for a post you already left.
+
 ## 1.0.41 (local userscript test build)
 
 - Restore normal rail idle behavior and read each post’s own X action flags.

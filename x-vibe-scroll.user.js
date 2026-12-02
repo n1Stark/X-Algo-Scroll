@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.41
+// @version      1.0.42
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.41'; // keep in step with @version
+  const VERSION = '1.0.42'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1483,7 +1483,7 @@
     },
     // First time for this kind on this post this session?
     mark(kind, id) {
-      const key = `${kind[0]}${kind[1]}:${id}`;
+      const key = `${kind === 'like-plus' ? 'lp' : kind.slice(0, 2)}:${id}`; // two letters per kind ('like' and 'like-plus' must differ)
       if (this.seeded.has(key)) return false;
       this.seeded.add(key);
       return true;
@@ -2425,6 +2425,74 @@
     }
     return null;
   }
+  // ----- Design tokens: the ONLY place colours, glass, shadows and motion are
+  // defined (see DESIGN.md). Component CSS below uses var(--name) only; the
+  // comments drawer (outside our shadow root) reads the same values from here.
+  // eval/design.test.js fails the build on a colour literal anywhere else.
+  const TOKENS = {
+    // same in every look and theme
+    base: {
+      heart: '#f91880', mark: '#1d9bf0', repost: '#00ba7c', warn: '#ffad1f',
+      ink: '#0f1419', // X's near-black
+      'on-video': '#ffffff', // white straight on the video (parked power button, guide)
+      halo: 'drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .6))',
+      'halo-soft': 'drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 2px rgba(0, 0, 0, .5))',
+      'halo-thin': 'drop-shadow(0 0 1px rgba(0, 0, 0, .9))',
+      'halo-text': '0 0 1px rgba(0, 0, 0, .9), 0 1px 3px rgba(0, 0, 0, .65)',
+      'hero-shadow': '0 calc(2px * var(--cs, 1)) calc(8px * var(--cs, 1)) rgba(0, 0, 0, .18)',
+      'start-bg': 'rgba(15, 20, 25, .62)', 'start-fg': '#ffffff',
+      'start-shadow': '0 2px 10px rgba(0, 0, 0, .25), 0 0 0 1px rgba(255, 255, 255, .1)',
+      'start-glass': 'blur(12px)', 'start-key': 'rgba(255, 255, 255, .12)', 'start-key-line': 'rgba(255, 255, 255, .18)',
+      'power-ring': 'rgba(255, 255, 255, .35)',
+      'toast-glass': 'blur(16px) saturate(1.4)',
+      'seek-track': 'rgba(255, 255, 255, .16)', 'seek-buffer': 'rgba(255, 255, 255, .22)', 'seek-fill': '#f5f7f8',
+      'seek-knob': '#ffffff', 'seek-knob-shadow': '0 1px 4px rgba(0, 0, 0, .4)',
+      // wheel guide: one high-contrast style on every look
+      'guide-ring': '#ffffff', 'guide-ring-shadow': '0 0 0 1px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .35)',
+      'guide-bg': 'rgba(10, 12, 14, .86)', 'guide-fg': '#ffffff', 'guide-muted': 'rgba(255, 255, 255, .8)', 'guide-shadow': '0 4px 14px rgba(0, 0, 0, .35)',
+      // Taste tags: acid gradient by strength (HSL parts, used as hsl(var(--x) / alpha))
+      'acid-lime': '95 100% 55%', 'acid-cyan': '175 100% 55%', 'acid-mint': '160 100% 55%', 'acid-ring': '150 100% 55%',
+      'acid-magenta': '300 100% 70%', 'acid-magenta-glow': '300 100% 62%',
+      'on-acid': '#071208', 'on-acid-muted': 'rgba(7, 18, 8, .6)',
+      spring: 'cubic-bezier(.34, 1.56, .64, 1)', out: 'cubic-bezier(.2, .8, .2, 1)',
+    },
+    // Glass, dark (default)
+    dark: {
+      card: 'rgba(16, 18, 22, .6)', capcard: 'rgba(16, 18, 22, .5)', solid: '#16181c',
+      line: 'rgba(255, 255, 255, .08)', fg: '#ffffff', muted: '#c3cad1', soft: 'rgba(255, 255, 255, .08)',
+      hover: 'rgba(255, 255, 255, .1)', press: 'rgba(255, 255, 255, .16)', thumb: 'rgba(255, 255, 255, .18)',
+      hero: '#f5f7f8', 'hero-fg': '#0f1419',
+      shadow: '0 6px 22px rgba(0, 0, 0, .3)', glass: 'blur(18px) saturate(1.4)',
+      'seg-thumb-shadow': '0 calc(1px * var(--cs, 1)) calc(4px * var(--cs, 1)) rgba(0, 0, 0, .16)',
+      'switch-knob-on': '#0f1419',
+      'drawer-ink': '#e7e9ea', 'drawer-line': 'rgba(255, 255, 255, .1)',
+    },
+    // Glass, light
+    light: {
+      card: 'rgba(255, 255, 255, .7)', capcard: 'rgba(255, 255, 255, .66)', solid: '#ffffff',
+      glass: 'blur(26px) saturate(1.8) brightness(1.08)',
+      line: 'rgba(15, 20, 25, .08)', fg: '#000000', muted: '#262c33', soft: '#f1f3f4',
+      hover: 'rgba(15, 20, 25, .06)', press: 'rgba(15, 20, 25, .12)', thumb: '#ffffff',
+      hero: '#0f1419', 'hero-fg': '#ffffff', shadow: '0 6px 22px rgba(15, 20, 25, .12)',
+      // the chosen feed is a dark chip, easy to read on a bright video
+      'seg-bg': 'rgba(0, 0, 0, .1)', 'seg-thumb': '#0f1419', 'seg-thumb-shadow': 'none', 'seg-on': '#ffffff',
+      'switch-knob-on': '#ffffff',
+      'drawer-ink': '#0f1419', 'drawer-line': 'rgba(15, 20, 25, .1)',
+    },
+    // Minimal: no panels; everything white with a dark halo (always dark)
+    minimal: {
+      card: 'rgba(0, 0, 0, .4)', capcard: 'transparent', glass: 'none', shadow: 'none',
+      fg: '#ffffff', muted: 'rgba(255, 255, 255, .86)', line: 'rgba(255, 255, 255, .3)', soft: 'rgba(0, 0, 0, .32)',
+      hover: 'rgba(255, 255, 255, .14)', press: 'rgba(255, 255, 255, .22)', thumb: '#ffffff', hero: '#ffffff', 'hero-fg': '#000000',
+      menu: 'rgba(0, 0, 0, .74)', 'tip-bg': 'transparent', keycap: 'rgba(255, 255, 255, .2)', 'tag-bg': 'rgba(255, 255, 255, .18)',
+    },
+    // Minimal rail and folded bar: no panel at all, the halo carries each icon
+    minimalBar: {
+      fg: '#ffffff', muted: 'rgba(255, 255, 255, .88)', line: 'rgba(255, 255, 255, .35)', hover: 'rgba(0, 0, 0, .28)', press: 'rgba(0, 0, 0, .4)',
+      hero: '#ffffff', 'hero-fg': '#000000', soft: 'rgba(0, 0, 0, .32)', thumb: '#ffffff', 'seg-thumb': '#ffffff', 'seg-on': '#000000',
+    },
+  };
+  const tokenCss = (map) => Object.entries(map).map(([k, v]) => `--${k}: ${v};`).join('\n    ');
   const drawerStyle = document.createElement('style');
   // Follows our look and theme: Glass as a dark or light panel, Minimal with
   // no panel and white text on a dark halo, like the rest of the controls.
@@ -2434,12 +2502,13 @@
     const light = !minimal && settings.theme === 'light';
     const rgb = (getComputedStyle(document.body).backgroundColor.match(/\d+/g) ?? [0, 0, 0]).map(Number);
     const xLight = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 > 128;
+    const B = TOKENS.base;
+    const T = light ? TOKENS.light : TOKENS.dark;
     const panel = minimal ? 'background: transparent; box-shadow: none;'
-      : light ? 'background: rgba(255, 255, 255, .7); -webkit-backdrop-filter: blur(26px) saturate(1.8) brightness(1.08); backdrop-filter: blur(26px) saturate(1.8) brightness(1.08); box-shadow: 0 6px 22px rgba(15, 20, 25, .12);'
-        : 'background: rgba(16, 18, 22, .6); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 6px 22px rgba(0, 0, 0, .3);';
-    const ink = minimal ? `${X.drawer} * { color: #ffffff !important; border-color: rgba(255, 255, 255, .3) !important; text-shadow: 0 0 1px rgba(0, 0, 0, .9), 0 1px 3px rgba(0, 0, 0, .65); }
-${X.drawer} svg { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)); }`
-      : light !== xLight ? `${X.drawer} * { color: ${light ? '#0f1419' : '#e7e9ea'} !important; border-color: ${light ? 'rgba(15, 20, 25, .1)' : 'rgba(255, 255, 255, .1)'} !important; }` : '';
+      : `background: ${T.card}; -webkit-backdrop-filter: ${T.glass}; backdrop-filter: ${T.glass}; box-shadow: ${T.shadow};`;
+    const ink = minimal ? `${X.drawer} * { color: ${TOKENS.minimal.fg} !important; border-color: ${TOKENS.minimal.line} !important; text-shadow: ${B['halo-text']}; }
+${X.drawer} svg { filter: ${B['halo-thin']}; }`
+      : light !== xLight ? `${X.drawer} * { color: ${T['drawer-ink']} !important; border-color: ${T['drawer-line']} !important; }` : '';
     const clear = minimal || light !== xLight ? `\n${X.drawer} div:not([role="button"]) { background-color: transparent !important; }` : '';
     const css = `${X.drawer} { position: fixed !important; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; ${panel} }
 ${X.drawer} > * { flex: 1 1 auto; width: 100% !important; min-height: 0; background: transparent !important; border: 0 !important; }
@@ -2556,7 +2625,8 @@ ${ink}${clear}`;
       b.click();
       let c = document.querySelector(confirm);
       for (let i = 0; !c && i < 15; i++) { await later(40); c = document.querySelector(confirm); }
-      if (currentTweetId() !== id) c = null;
+      // the menu belongs to the post you pressed for, even if you swiped on
+      // meanwhile: finish it, never leave X's menu open
       c?.click();
       setTimeout(() => menuEl.remove(), 300);
       return c ? was : null;
@@ -2580,17 +2650,18 @@ ${ink}${clear}`;
     const id = currentTweetId();
     const t = id && getState()?.entities?.tweets?.entities?.[id];
     // The viewer can still show the previous slide while its URL updates.
-    // Account flags on the current post take priority over visible controls.
+    // Account flags on the current post take priority over visible controls;
+    // the button is read only when X's store has no flag for the post.
     const like = id && xButton(X.like);
     const mark = id && xButton(X.bookmark);
     const rt = id && xButton(X.repost);
     return {
       canLike: !!like || !!t,
-      liked: t?.favorited ?? t?.legacy?.favorited ?? false,
+      liked: t?.favorited ?? t?.legacy?.favorited ?? (like ? like.dataset.testid === X.liked : false),
       canMark: !!mark || !!t,
-      marked: t?.bookmarked ?? t?.legacy?.bookmarked ?? false,
+      marked: t?.bookmarked ?? t?.legacy?.bookmarked ?? (mark ? mark.dataset.testid === X.bookmarked : false),
       canRepost: !!rt || !!t,
-      reposted: t?.retweeted ?? t?.legacy?.retweeted ?? false,
+      reposted: t?.retweeted ?? t?.legacy?.retweeted ?? (rt ? rt.dataset.testid === X.reposted : false),
     };
   }
   let pressing = false;
@@ -2602,8 +2673,8 @@ ${ink}${clear}`;
       const id = currentTweetId();
       if (!id) return;
       const was = await pressX(sel, onSel, confirm, id);
+      if (currentTweetId() !== id) return; // you moved on: nothing to report
       if (was === null) return toast(`Couldn’t reach X’s ${kind} button`, 'no X action button for the video on screen', 'warn');
-      if (currentTweetId() !== id) return;
       ui.pulse(kind, !was);
       if (!was && tailored.on()) tailored.acted(kind); // like, bookmark, repost
       setTimeout(ui.syncActions, 350);
@@ -2780,6 +2851,9 @@ ${ink}${clear}`;
     creator: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 20a7.2 7.2 0 0114.4 0"/>',
     tailored: '<path d="M4.5 7h9M17.5 7h2M4.5 17h3M11.5 17h8"/><circle cx="15.5" cy="7" r="2"/><circle cx="9.5" cy="17" r="2"/>',
     more: '<path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
     taste: '<path d="M3.5 12.3V4.5a1 1 0 011-1h7.8l8.2 8.2a1 1 0 010 1.4l-7.4 7.4a1 1 0 01-1.4 0z" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.4"/>',
     less: '<g transform="rotate(180 12 12)"><path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/></g>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
@@ -2829,68 +2903,32 @@ ${ink}${clear}`;
   const CSS = `
   :host { all: initial; }
   * { box-sizing: border-box; }
+  /* tokens:start (generated from TOKENS; edit the values there) */
   .root {
-    --card: rgba(16, 18, 22, .6);
-    --capcard: rgba(16, 18, 22, .5);
-    --solid: #16181c;
-    --line: rgba(255, 255, 255, .08);
-    --fg: #ffffff;
-    --muted: #c3cad1;
-    --soft: rgba(255, 255, 255, .08);
-    --hover: rgba(255, 255, 255, .1);
-    --press: rgba(255, 255, 255, .16);
-    --thumb: rgba(255, 255, 255, .18);
-    --hero: #f5f7f8;
-    --hero-fg: #0f1419;
-    --shadow: 0 6px 22px rgba(0, 0, 0, .3);
-    --glass: blur(18px) saturate(1.4);
-    --heart: #f91880;
-    --mark: #1d9bf0;
-    --repost: #00ba7c;
-    --spring: cubic-bezier(.34, 1.56, .64, 1);
-    --out: cubic-bezier(.2, .8, .2, 1);
+    ${tokenCss({ ...TOKENS.base, ...TOKENS.dark })}
     font: 500 calc(13px * var(--ts, 1))/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
     color: var(--fg);
     -webkit-font-smoothing: antialiased;
   }
   .root[data-theme="light"] {
-    --card: rgba(255, 255, 255, .7);
-    --capcard: rgba(255, 255, 255, .66);
-    --glass: blur(26px) saturate(1.8) brightness(1.08);
-    --solid: #ffffff;
-    --line: rgba(15, 20, 25, .08);
-    --fg: #000000;
-    --muted: #262c33;
-    --soft: #f1f3f4;
-    --hover: rgba(15, 20, 25, .06);
-    --press: rgba(15, 20, 25, .12);
-    --thumb: #ffffff;
-    --hero: #0f1419;
-    --hero-fg: #ffffff;
-    --shadow: 0 6px 22px rgba(15, 20, 25, .12);
+    ${tokenCss(TOKENS.light)}
   }
   /* looks: Glass puts everything on see-through panels. Minimal drops the
      panels: like a video player, everything is white with a dark halo so it
      reads on any frame, and menus sit on a light shade without blur.
      Minimal is always white, so light mode only changes Glass. */
   .root[data-look="minimal"] {
-    --card: rgba(0, 0, 0, .4); --capcard: transparent; --glass: none; --shadow: none;
-    --fg: #ffffff; --muted: rgba(255, 255, 255, .86); --line: rgba(255, 255, 255, .3); --soft: rgba(0, 0, 0, .32);
-    --hover: rgba(255, 255, 255, .14); --press: rgba(255, 255, 255, .22); --thumb: #ffffff; --hero: #ffffff; --hero-fg: #000000;
-    text-shadow: 0 0 1px rgba(0, 0, 0, .9), 0 1px 3px rgba(0, 0, 0, .65);
+    ${tokenCss(TOKENS.minimal)}
+    text-shadow: var(--halo-text);
   }
-  .root[data-look="minimal"] :is(.pop, .help, .capbox, .toast) svg { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
-  .root[data-look="minimal"] :is(.pop, .help) { background: rgba(0, 0, 0, .74); }
-  .root[data-look="minimal"] [data-tip]::after { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .root[data-look="minimal"] .ib.hero { text-shadow: none; }
   .root[data-look="minimal"] :is(.rail, .pill) {
-    --fg: #ffffff; --muted: rgba(255, 255, 255, .88); --line: rgba(255, 255, 255, .35); --hover: rgba(0, 0, 0, .28); --press: rgba(0, 0, 0, .4);
-    --hero: #ffffff; --hero-fg: #000000; --soft: rgba(0, 0, 0, .32); --thumb: #ffffff;
-    color: #ffffff; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    ${tokenCss(TOKENS.minimalBar)}
   }
-  .root[data-look="minimal"] :is(.rail, .pill) > * { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .6)); }
-  .root[data-look="minimal"] .seg .thumb { background: #ffffff !important; }
-  .root[data-look="minimal"] .seg button[aria-checked="true"] { color: #000000 !important; }
+  /* tokens:end */
+  .root[data-look="minimal"] :is(.pop, .help, .capbox, .toast) svg { filter: var(--halo-soft); }
+  .root[data-look="minimal"] .ib.hero { text-shadow: none; }
+  .root[data-look="minimal"] :is(.rail, .pill) { color: var(--fg); background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .root[data-look="minimal"] :is(.rail, .pill) > * { filter: var(--halo); }
   [hidden] { display: none !important; }
   button { font: inherit; color: inherit; margin: 0; }
   svg { width: 16px; height: 16px; display: block; }
@@ -2906,14 +2944,14 @@ ${ink}${clear}`;
     position: fixed; right: 0; top: 0; z-index: 2147483646;
     display: flex; align-items: center; height: 32px; padding: 0 8px; gap: 0;
     border: 0; border-radius: 999px; cursor: pointer;
-    background: rgba(15, 20, 25, .62); color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .25), 0 0 0 1px rgba(255, 255, 255, .1);
-    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    background: var(--start-bg); color: var(--start-fg); box-shadow: var(--start-shadow);
+    -webkit-backdrop-filter: var(--start-glass); backdrop-filter: var(--start-glass);
     opacity: 0; pointer-events: none; transform: scale(.92);
     transition: opacity .18s, gap .25s var(--out), transform .2s var(--spring);
   }
   .start.on { opacity: .9; pointer-events: auto; transform: none; }
   .start .label { max-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: calc(12.5px * var(--ts, 1)); font-weight: 600; transition: max-width .3s var(--out); }
-  .start kbd { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #fff; min-width: calc(18px * var(--cs, 1)); padding: 0 calc(5px * var(--cs, 1)); }
+  .start kbd { background: var(--start-key); border-color: var(--start-key-line); color: var(--start-fg); min-width: calc(18px * var(--cs, 1)); padding: 0 calc(5px * var(--cs, 1)); }
   .start.on:hover, .start.on:focus-visible { opacity: 1; gap: 7px; }
   .start:hover .label, .start:focus-visible .label { max-width: 160px; }
   .start:active { transform: scale(.94); }
@@ -2968,11 +3006,11 @@ ${ink}${clear}`;
   .off #tuck, .off .capgroup, .off .seek { display: none !important; }
   .off .pill { left: auto !important; right: calc(12px * var(--cs, 1)); top: calc(12px * var(--cs, 1)) !important; }
   .off .pill:not(:hover):not(:focus-within):not(.dragging) { opacity: 1; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .off .pill:not(:hover) #power { opacity: 0; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); color: #ffffff; }
+  .off .pill:not(:hover) #power { opacity: 0; filter: var(--halo); color: var(--on-video); }
   .off .pill.near:not(:hover) #power { opacity: .35; }
   .off .pill.blink:not(:hover) #power { animation: standby .9s ease-in-out 4; }
   @keyframes standby { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
-  .off .pill:hover { box-shadow: var(--shadow), 0 0 0 calc(2px * var(--cs, 1)) rgba(255, 255, 255, .35); }
+  .off .pill:hover { box-shadow: var(--shadow), 0 0 0 calc(2px * var(--cs, 1)) var(--power-ring); }
   .off .pill [data-tip]:hover::after { transition-delay: 0s; }
   .sep { width: calc(10px * var(--cs, 1)); height: calc(1px * var(--cs, 1)); margin: calc(2px * var(--cs, 1)) 0; background: var(--line); flex: none; }
   .grip { width: calc(12px * var(--cs, 1)); height: calc(6px * var(--cs, 1)); flex: none; background: radial-gradient(circle, var(--muted) calc(1px * var(--cs, 1)), transparent calc(1.5px * var(--cs, 1))) 0 50% / calc(5.33px * var(--cs, 1)) calc(4px * var(--cs, 1)) repeat-x; opacity: .7; }
@@ -2991,7 +3029,7 @@ ${ink}${clear}`;
   .ib.small, .folded :is(#prev, #next, #vol) { color: var(--muted); }
   .ib.small:hover, .folded :is(#prev, #next, #vol):hover { color: var(--fg); }
   .ib.small svg, .folded :is(#prev, #next, #vol) svg { width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); }
-  .ib.hero { background: var(--hero); color: var(--hero-fg); margin: calc(1px * var(--cs, 1)) 0; box-shadow: 0 calc(2px * var(--cs, 1)) calc(8px * var(--cs, 1)) rgba(0, 0, 0, .18); }
+  .ib.hero { background: var(--hero); color: var(--hero-fg); margin: calc(1px * var(--cs, 1)) 0; box-shadow: var(--hero-shadow); }
   .ib.hero svg { width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); }
   .ib.hero:hover { background: var(--hero); transform: scale(1.06); }
   .ib svg { transition: transform .3s var(--spring); }
@@ -3017,7 +3055,15 @@ ${ink}${clear}`;
     border-radius: 50%; background: var(--repost); opacity: 0; pointer-events: none;
   }
   .act.less .dot { background: var(--heart); }
-  .tastebox { width: min(calc(306px * var(--cs, 1)), 92vw); max-height: 75vh; overflow-y: auto; padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)); }
+  /* Like + (Tailored, liked post): a small badge on the heart's corner, out of the rail's flow */
+  .rail > .boost {
+    position: absolute; width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%;
+    display: grid; place-items: center; background: var(--heart); color: var(--on-video); cursor: pointer; transition: transform .2s var(--spring);
+  }
+  .rail > .boost svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); stroke-width: 3; }
+  .rail > .boost:hover { transform: scale(1.2); }
+  .rail.folded > .boost { display: none; }
+  .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)); }
   .chips { display: flex; flex-wrap: wrap; gap: calc(4px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)); }
   .chip {
     display: inline-flex; align-items: center; gap: calc(2px * var(--cs, 1)); max-width: 100%; padding: calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(8px * var(--cs, 1));
@@ -3027,26 +3073,29 @@ ${ink}${clear}`;
   /* More tags: the stronger, the more acid. Weak ones fade out; the strongest
      is a full lime, cyan, magenta gradient with a glow. --s = strength 0..1 */
   .chip.more {
-    --c: hsl(150 100% 55% / calc(.35 + .65 * var(--s, 1)));
+    --c: hsl(var(--acid-ring) / calc(.35 + .65 * var(--s, 1)));
     opacity: calc(.4 + .6 * var(--s, 1));
     background:
       linear-gradient(100deg,
-        hsl(95 100% 55% / calc(var(--s, 1) * var(--s, 1))),
-        hsl(175 100% 55% / calc(var(--s, 1) * var(--s, 1) * .9)) 55%,
+        hsl(var(--acid-lime) / calc(var(--s, 1) * var(--s, 1))),
+        hsl(var(--acid-cyan) / calc(var(--s, 1) * var(--s, 1) * .9)) 55%,
         hsl(calc(175 + 125 * var(--s, 1)) 100% 62% / calc(var(--s, 1) * var(--s, 1) * var(--s, 1)))),
       var(--hover);
-    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(160 100% 55% / calc(.55 * var(--s, 1) * var(--s, 1)));
+    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(var(--acid-mint) / calc(.55 * var(--s, 1) * var(--s, 1)));
   }
-  .chip.more.hot { color: #071208; font-weight: 650; }
-  .chip.more.hot .x { color: rgba(7, 18, 8, .6); }
-  .chip.more.max { font-weight: 750; box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(300 100% 70%), 0 0 calc(14px * var(--cs, 1)) hsl(300 100% 62% / .55), 0 0 calc(6px * var(--cs, 1)) hsl(95 100% 55% / .5); }
-  .tastebox .morelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 5px; }
-  .morelist .chip { display: grid; grid-template-columns: 1fr auto 1fr; border-radius: 6px; opacity: 1; padding: 4px; }
-  .morelist .ct { grid-column: 1 / 3; padding-left: 3px; }
-  .morelist .x { justify-self: end; }
-  .morelist button { color: inherit; background: transparent; border: 0; cursor: pointer; min-width: 22px; }
-  .morelist button:disabled { opacity: .4; }
-  .tastebox .tastehead { padding: 8px 9px; font-weight: 700; color: var(--fg); }
+  .chip.more.hot { color: var(--on-acid); font-weight: 650; }
+  .chip.more.hot .x { color: var(--on-acid-muted); }
+  .chip.more.max { font-weight: 750; box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(var(--acid-magenta)), 0 0 calc(14px * var(--cs, 1)) hsl(var(--acid-magenta-glow) / .55), 0 0 calc(6px * var(--cs, 1)) hsl(var(--acid-lime) / .5); }
+  /* compact like every popup: sized to its content, never wider than 236 px × size (.panel sets max-content) */
+  .panel.tastebox { max-width: calc(236px * var(--cs, 1)); }
+  /* strength 1..10 inside a More chip: − level + (faint until the chip is hovered or focused) */
+  .chip .lv { display: inline-flex; align-items: center; flex: none; margin-left: calc(2px * var(--cs, 1)); }
+  .chip .lv b { min-width: calc(12px * var(--cs, 1)); text-align: center; font-size: calc(10px * var(--ts, 1)); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chip .lv .x { width: calc(13px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); opacity: .45; transition: opacity .15s; }
+  .chip:is(:hover, :focus-within) .lv .x:not(:disabled) { opacity: 1; }
+  .chip .x:disabled { opacity: .3; cursor: default; background: transparent; }
+  .chip .x svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); margin: auto; }
+  .chip.q { --c: var(--line); }
   .chip.fresh { animation: pop .35s var(--spring); }
   .chip.less { --c: var(--heart); }
   .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3072,21 +3121,18 @@ ${ink}${clear}`;
   @keyframes beat { 30% { transform: scale(1.35); } }
 
   /* feed switch */
-  .seg { position: relative; display: flex; flex-direction: column; gap: calc(1px * var(--cs, 1)); padding: calc(1px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); background: var(--soft); cursor: default; flex: none; }
+  .seg { position: relative; display: flex; flex-direction: column; gap: calc(1px * var(--cs, 1)); padding: calc(1px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); background: var(--seg-bg, var(--soft)); cursor: default; flex: none; }
   .seg .thumb {
-    position: absolute; left: calc(1px * var(--cs, 1)); right: calc(1px * var(--cs, 1)); top: calc(1px * var(--cs, 1)); height: 0; border-radius: calc(999px * var(--cs, 1)); background: var(--thumb);
-    box-shadow: 0 calc(1px * var(--cs, 1)) calc(4px * var(--cs, 1)) rgba(0, 0, 0, .16); transition: top .3s var(--spring);
+    position: absolute; left: calc(1px * var(--cs, 1)); right: calc(1px * var(--cs, 1)); top: calc(1px * var(--cs, 1)); height: 0; border-radius: calc(999px * var(--cs, 1)); background: var(--seg-thumb, var(--thumb));
+    box-shadow: var(--seg-thumb-shadow); transition: top .3s var(--spring);
   }
   .seg button {
     position: relative; display: grid; place-items: center; width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); padding: 0; border: 0; border-radius: calc(999px * var(--cs, 1));
     background: transparent; color: var(--muted); cursor: pointer; transition: color .2s;
   }
   .seg button svg { width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); }
-  .seg button[aria-checked="true"], .seg button:hover { color: var(--fg); }
-  /* light mode: the chosen feed is a dark chip, easy to read on a bright video */
-  .root[data-theme="light"] .seg { background: rgba(0, 0, 0, .1); }
-  .root[data-theme="light"] .seg .thumb { background: #0f1419; box-shadow: none; }
-  .root[data-theme="light"] .seg button[aria-checked="true"] { color: #ffffff; }
+  .seg button:hover { color: var(--fg); }
+  .seg button[aria-checked="true"] { color: var(--seg-on, var(--fg)); }
 
   /* time */
   .time.hrs { font-size: calc(8.4px * var(--ts, 1)); letter-spacing: -.07em; }
@@ -3098,14 +3144,14 @@ ${ink}${clear}`;
     position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; height: 16px;
     display: flex; align-items: flex-end; cursor: pointer; touch-action: none;
   }
-  .track { position: relative; width: 100%; height: 3px; background: rgba(255, 255, 255, .16); transition: height .18s var(--out); }
+  .track { position: relative; width: 100%; height: 3px; background: var(--seek-track); transition: height .18s var(--out); }
   .seek:hover .track, .seek.dragging .track, .seek:focus-visible .track { height: 6px; }
   .buffered, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
-  .buffered { background: rgba(255, 255, 255, .22); }
-  .fill { background: #f5f7f8; }
+  .buffered { background: var(--seek-buffer); }
+  .fill { background: var(--seek-fill); }
   .knob {
     position: absolute; top: 50%; left: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
-    background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); transform: scale(0); transition: transform .18s var(--spring);
+    background: var(--seek-knob); box-shadow: var(--seek-knob-shadow); transform: scale(0); transition: transform .18s var(--spring);
   }
   .seek:hover .knob, .seek.dragging .knob, .seek:focus-visible .knob { transform: scale(1); }
   .hovertime {
@@ -3119,7 +3165,7 @@ ${ink}${clear}`;
   [data-tip]::after {
     content: attr(data-tip); position: absolute; right: calc(100% + 12px); top: 50%;
     transform: translate(4px, -50%); white-space: pre; pointer-events: none;
-    padding: 3px 7px; border-radius: 7px; background: var(--card); color: var(--fg); box-shadow: var(--shadow);
+    padding: 3px 7px; border-radius: 7px; background: var(--tip-bg, var(--card)); color: var(--fg); box-shadow: var(--shadow);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     font-size: calc(11px * var(--ts, 1)); font-weight: 600; opacity: 0; transition: opacity .12s, transform .2s var(--out); z-index: 2;
   }
@@ -3128,13 +3174,12 @@ ${ink}${clear}`;
   .left [data-key][data-tip]::after { padding-right: 7px; padding-left: calc(var(--kw, 1) * 6px * var(--ts, 1) + 21px); }
   [data-key]::before {
     content: attr(data-key); position: absolute; top: 50%; right: calc(100% + 17px); z-index: 3; pointer-events: none;
-    width: calc(var(--kw, 1) * 6px * var(--ts, 1) + 8px); border-radius: 5px; background: var(--soft); color: var(--fg); text-align: center; white-space: pre;
+    width: calc(var(--kw, 1) * 6px * var(--ts, 1) + 8px); border-radius: 5px; background: var(--keycap, var(--soft)); color: var(--fg); text-align: center; white-space: pre;
     font: 600 calc(10px * var(--ts, 1))/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
     opacity: 0; transform: translate(4px, -50%); transition: opacity .12s, transform .2s var(--out);
   }
   .left [data-key]::before { right: auto; left: calc(100% + 17px); transform: translate(-4px, -50%); }
   [data-key]:hover::before, [data-key]:focus-visible::before { opacity: 1; transform: translate(0, -50%); transition-delay: .45s; }
-  .root[data-look="minimal"] [data-key]::before { background: rgba(255, 255, 255, .2); }
   [aria-expanded="true"]::before, .dragging [data-key]::before, .toasting [data-key]::before, .notips [data-key]::before, .capgroup [data-key]::before { display: none; }
   .capgroup [data-key][data-tip]::after { padding: 3px 7px; }
   /* the parked power button sits top right: its tip always opens to the left */
@@ -3155,7 +3200,7 @@ ${ink}${clear}`;
   /* menus */
   .pop {
     position: fixed; z-index: 2147483647; left: 0; top: 0;
-    border-radius: calc(16px * var(--cs, 1)); background: var(--card); box-shadow: var(--shadow);
+    border-radius: calc(16px * var(--cs, 1)); background: var(--menu, var(--card)); box-shadow: var(--shadow);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     animation: pop .22s var(--spring);
   }
@@ -3193,8 +3238,7 @@ ${ink}${clear}`;
   .switch::after { content: ""; position: absolute; top: calc(2px * var(--cs, 1)); left: calc(2px * var(--cs, 1)); width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); border-radius: 50%; background: var(--muted); transition: transform .25s var(--spring), background .2s; }
   /* off: an outline; on: filled, so the state reads at a glance */
   [aria-checked="true"] > .switch { background: var(--fg); box-shadow: none; }
-  [aria-checked="true"] > .switch::after { background: #ffffff; }
-  .root[data-theme="dark"] [aria-checked="true"] > .switch::after { background: #0f1419; }
+  [aria-checked="true"] > .switch::after { background: var(--switch-knob-on); }
   [aria-checked="true"] > .switch::after { transform: translateX(11px); }
 
   /* help */
@@ -3209,7 +3253,7 @@ ${ink}${clear}`;
     position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: calc(680px * var(--cs, 1)); max-width: calc(100vw - calc(32px * var(--cs, 1)));
     max-height: calc(100vh - calc(32px * var(--cs, 1))); overflow: auto; scrollbar-width: none;
     transform: translate(-50%, -50%); padding: calc(4px * var(--cs, 1)); border-radius: calc(16px * var(--cs, 1));
-    background: var(--card); box-shadow: var(--shadow);
+    background: var(--menu, var(--card)); box-shadow: var(--shadow);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     animation: fade .2s var(--out);
   }
@@ -3218,11 +3262,11 @@ ${ink}${clear}`;
   /* the same on every look and theme: white ring and a dark label, readable on any frame */
   .guide { transition: opacity .35s var(--out); }
   .guide.ending { opacity: 0; }
-  .gring { position: fixed; border-radius: 50%; border: calc(1.5px * var(--cs, 1)) solid #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .35);
+  .gring { position: fixed; border-radius: 50%; border: calc(1.5px * var(--cs, 1)) solid var(--guide-ring); box-shadow: var(--guide-ring-shadow);
     animation: gring .35s var(--spring) both; animation-delay: var(--d); }
   @keyframes gring { from { opacity: 0; transform: scale(1.5); } }
   .gcall { position: fixed; display: flex; align-items: center; gap: calc(7px * var(--cs, 1)); padding: calc(5px * var(--cs, 1)) calc(11px * var(--cs, 1)) calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1)); white-space: nowrap;
-    background: rgba(10, 12, 14, .86); color: #ffffff; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); text-shadow: none;
+    background: var(--guide-bg); color: var(--guide-fg); box-shadow: var(--guide-shadow); text-shadow: none;
     font-size: calc(12px * var(--ts, 1)); font-weight: 500; animation: gin .3s var(--out) both; animation-delay: calc(var(--d) + .1s); }
   /* tour: one control at a time, its ring and label in and out together */
   .guide.tour :is(.gring, .gcall) { animation: gstep var(--step) var(--out) both; animation-delay: var(--d); }
@@ -3230,7 +3274,7 @@ ${ink}${clear}`;
   .gcall b { font-weight: 700; }
   .gcall svg { width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); flex: none; }
 
-  .gcall .up, .gcall .dn { color: rgba(255, 255, 255, .8); }
+  .gcall .up, .gcall .dn { color: var(--guide-muted); }
   @keyframes gin { from { opacity: 0; transform: translateX(var(--gx, 6px)); } }
   @keyframes fade { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
   .help header { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(30px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); }
@@ -3263,9 +3307,8 @@ ${ink}${clear}`;
   .capgroup[style*="--caph"] .captext { height: var(--caph); max-height: none; }
   .caphead { display: flex; align-items: center; gap: 2px; height: calc(32px * var(--cs, 1)); padding: 2px 10px 0 4px; flex: none; cursor: grab; touch-action: none; user-select: none; }
   .capav { width: calc(22px * var(--cs, 1)); height: calc(22px * var(--cs, 1)); margin-left: 4px; border-radius: 50%; flex: none; object-fit: cover; background: var(--soft); }
-  .capuser { flex: 0 1 auto; min-width: 0; margin-left: 6px; padding: calc(1px * var(--cs, 1)) calc(7px * var(--cs, 1)); border-radius: calc(6px * var(--cs, 1)); background: var(--soft); font-size: calc(12.5px * var(--ts, 1)); font-weight: 700; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; transition: background .15s; }
+  .capuser { flex: 0 1 auto; min-width: 0; margin-left: 6px; padding: calc(1px * var(--cs, 1)) calc(7px * var(--cs, 1)); border-radius: calc(6px * var(--cs, 1)); background: var(--tag-bg, var(--soft)); font-size: calc(12.5px * var(--ts, 1)); font-weight: 700; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; transition: background .15s; }
   .capuser:hover { background: var(--press); }
-  .root[data-look="minimal"] .capuser { background: rgba(255, 255, 255, .18); }
   /* resize grip in the lower right corner */
   .capbox { position: relative; }
   .capgrip { position: absolute; right: 2px; bottom: 2px; width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); color: var(--muted); opacity: 0; cursor: nwse-resize; transition: opacity .15s; }
@@ -3290,8 +3333,8 @@ ${ink}${clear}`;
   .captext i { font-style: italic; }
   .captext .emo { font-family: "Twemoji Mozilla", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-style: normal; font-weight: 400; }
   .captext.long {
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+    -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent);
+    mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent);
   }
   .captext::-webkit-scrollbar { display: none; }
   .captext a { color: var(--mark); text-decoration: none; border-radius: 4px; }
@@ -3302,12 +3345,12 @@ ${ink}${clear}`;
     position: fixed; z-index: 2147483647; left: 0; top: 0; display: flex; align-items: center; gap: calc(7px * var(--cs, 1));
     max-width: min(300px, calc(100vw - calc(32px * var(--cs, 1)))); padding: calc(6px * var(--cs, 1)) calc(11px * var(--cs, 1)) calc(6px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: calc(999px * var(--cs, 1));
     background: var(--card); color: var(--fg); box-shadow: var(--shadow); font-size: calc(12.5px * var(--ts, 1)); font-weight: 600; white-space: nowrap;
-    -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
+    -webkit-backdrop-filter: var(--toast-glass); backdrop-filter: var(--toast-glass);
     animation: chip .28s var(--spring); pointer-events: none;
   }
   .toast.out { opacity: 0; transform: scale(.96); transition: opacity .25s, transform .25s; }
   .toast svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); flex: none; }
-  .toast .warn { color: #ffad1f; }
+  .toast .warn { color: var(--warn); }
   .toast span { overflow: hidden; text-overflow: ellipsis; }
   @keyframes chip { from { opacity: 0; transform: translateX(6px) scale(.96); } }
   .left .toast { animation-name: chipl; }
@@ -3479,9 +3522,12 @@ ${ink}${clear}`;
     function syncActions() {
       if (!likeBtn || !inViewer()) return;
       const a = actionState();
-      const boostVisible = a.liked && feedNow() === 'tailored';
-      boostLikeBtn.hidden = !boostVisible;
-      boostLikeBtn.disabled = !!tailored.profile?.posts.get(currentTweetId())?.ev['like-plus'];
+      const used = !!tailored.profile?.posts.get(currentTweetId())?.ev['like-plus'];
+      boostLikeBtn.hidden = !(a.liked && feedNow() === 'tailored' && !used);
+      if (!boostLikeBtn.hidden) {
+        boostLikeBtn.style.left = `${likeBtn.offsetLeft + likeBtn.offsetWidth - boostLikeBtn.offsetWidth * 0.85}px`;
+        boostLikeBtn.style.top = `${likeBtn.offsetTop - boostLikeBtn.offsetHeight * 0.3}px`;
+      }
       const key = JSON.stringify(a);
       if (key === lastActions) return;
       lastActions = key;
@@ -3547,22 +3593,24 @@ ${ink}${clear}`;
         return input;
       };
       const top = tailored.topTags(32);
-      
-      const more = el('div', { class: 'chips morelist' }, ...top.map(([w, v]) => {
+      const iconX = (icon, label, onClick, disabled) => {
+        const b = el('button', { type: 'button', class: 'x', 'aria-label': label }, svg(icon));
+        b.disabled = !!disabled;
+        b.onclick = (e) => { e.stopPropagation(); onClick(); };
+        return b;
+      };
+      // − and + keep focus on the same control after the box redraws
+      const refocus = (label) => [...tastePop.querySelectorAll('button')].find((b) => !b.disabled && b.getAttribute('aria-label') === label)?.focus({ preventScroll: true });
+      const more = el('div', { class: 'chips' }, ...top.map(([w, v]) => {
         const level = tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
         const c = chip(w, 'more', level / 10, () => tailored.removeMore(w));
-        if (level >= 6) c.classList.add('hot');
-        for (const delta of [-1, 1]) {
-          const btn = el('button', { type: 'button', 'aria-label': (delta < 0 ? 'Decrease ' : 'Increase ') + w }, delta < 0 ? '−' : '+');
-          btn.disabled = level + delta < 1 || level + delta > 10;
-          btn.onclick = () => {
-            tailored.adjustTag(w, level + delta);
-            redraw();
-            Array.from(tastePop.querySelectorAll('button')).find(b => !b.disabled && b.getAttribute('aria-label') === btn.getAttribute('aria-label'))?.focus();
-          };
-          if (delta > 0) c.append(el('span', {}, level + '/10'));
-          c.append(btn);
-        }
+        if (level >= 6) c.classList.add('hot'); // bright enough for dark text
+        if (level === 10) c.classList.add('max');
+        const step = (d) => {
+          const label = `${d < 0 ? 'Less' : 'More'} ${w}`;
+          return iconX(d < 0 ? P.minus : P.plus, label, () => { tailored.adjustTag(w, level + d); redraw(); refocus(label); }, level + d < 1 || level + d > 10);
+        };
+        c.insertBefore(el('span', { class: 'lv', role: 'group', 'aria-label': `${w} strength ${level} of 10` }, step(-1), el('b', {}, String(level)), step(1)), c.lastChild);
         if (live && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
         return c;
       }));
@@ -3571,26 +3619,17 @@ ${ink}${clear}`;
       const hidden = [...tailored.profile.hidden];
       const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', undefined, () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
       const queries = xSearch.queries();
-      const searches = el('div', { class: 'chips' }, ...queries.map(query => {
-        const label = query.replace(/\s*filter:videos$/, '');
-        const minus = el('button', { type: 'button', class: 'x', 'aria-label': 'Remove search ' + label }, '−');
-        minus.onclick = () => { xSearch.removeQuery(query); redraw(); };
-        return el('span', { class: 'chip' }, el('span', { class: 'ct' }, label), minus);
-      }));
+      const words = (q) => q.replace(/\s*filter:videos$/, '').replace(/\s+-\S+/g, '').trim(); // exclusions stay out of sight
+      const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(words(q).split(' OR ').join(' · '), 'q', undefined, () => xSearch.removeQuery(q), `search ${words(q)}`)));
       const current = tailored.pool.get(currentTweetId());
-      const suggestions = [...new Set(tailored.tagWords(current?.src).map(w => w.replace(/^#/, '')))]
-        .filter(w => !top.some(([tag]) => tag === w) && !tailored.lessWords.includes(w) && !queries.includes(w + ' filter:videos')).slice(0, 5);
-      const suggestionTiles = el('div', { class: 'chips' }, ...suggestions.map(word => {
-        const add = el('button', { type: 'button', class: 'x', 'aria-label': 'Add tag ' + word }, '+');
-        const search = el('button', { type: 'button', class: 'x', 'aria-label': 'Search ' + word }, '↗');
-        add.onclick = () => { tailored.addMore(word); redraw(); };
-        search.onclick = () => { xSearch.forTopic(word + ' filter:videos', 'suggestion:' + word, true); redraw(); };
-        return el('span', { class: 'chip' }, el('span', { class: 'ct' }, word), add, search);
-      }));
+      const suggestions = [...new Set(tailored.tagWords(current?.src).map((w) => w.replace(/^#/, '')))]
+        .filter((w) => !top.some(([tag]) => tag === w) && !tailored.lessWords.includes(w) && !queries.includes(`${w} filter:videos`)).slice(0, 5);
+      const suggestionTiles = el('div', { class: 'chips' }, ...suggestions.map((w) => el('span', { class: 'chip q' }, el('span', { class: 'ct' }, w),
+        iconX(P.plus, `Add tag ${w}`, () => { tailored.addMore(w); redraw(); }),
+        iconX(P.search, `Search ${w}`, () => { xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true); redraw(); }))));
       const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
       go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
       tastePop.replaceChildren(
-        el('div', { class: 'tastehead' }, 'Your taste'),
         el('div', { class: 'grp' }, 'More of'),
         top.length ? more : el('div', { class: 'tnone' }, 'Nothing yet. Super Like a few clips, or add a tag.'),
         adder('Add a tag…', (v) => tailored.addMore(v)),
@@ -3598,7 +3637,7 @@ ${ink}${clear}`;
         tailored.lessWords.length ? less : el('div', { class: 'tnone' }, 'Nothing'),
         adder('Add a word to avoid…', (v) => tailored.addLess(v)),
         ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
-        ...(suggestions.length ? [el('div', { class: 'grp' }, 'Suggested from this video'), suggestionTiles] : []),
+        ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video'), suggestionTiles] : []),
         el('div', { class: 'grp' }, 'Searches'),
         queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing yet'),
         go,
@@ -3905,9 +3944,9 @@ ${ink}${clear}`;
 
       likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      boostLikeBtn = el('button', { type: 'button', class: 'ib', hidden: '', 'aria-label': 'Add 0.05 to Like weight', 'data-tip': 'Add 0.05 to Like weight' }, '+');
+      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'Like +: a little more like this', 'data-tip': 'Like +' }, svg(P.plus));
       boostLikeBtn.onclick = () => {
-        if (feedNow() === 'tailored' && actionState().liked ) tailored.acted('like-plus');
+        if (feedNow() === 'tailored' && actionState().liked) tailored.acted('like-plus');
         syncActions();
       };
       markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
