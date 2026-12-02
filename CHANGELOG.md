@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.49 (2026-12-02, test build)
+
+- Taste console wording:
+  - "This clip" says why in plain words: "Picked by X to keep things fresh", "This creator often posts what you like", "Its Community often posts what you like", "Like the clips you liked and watched" (was "Close to what you watched this session"), "Order from X until Tailored learns your taste".
+  - Where the words mean X's feed, X is drawn as its logo (a local SVG, nothing fetched).
+  - Familiar ↔ New is now **Your taste ↔ Surprises**, with a plain line per stop, e.g. "Some surprises · 1 in 6 straight from X" (was "X's own pick every 6th clip").
+  - Footer: "Your taste so far: N videos you watched or liked" (was "Learned from N videos in this tab"); empty: "Watch or like a few videos to start".
+
+## 1.0.48 (2026-12-02, test build)
+
+- Tailored understands weak captions better (`reco/infer.js`):
+  - **Creator topic:** what a creator's other clips in the pool are about. At least two of them must match your taste; one post or a bio alone gives nothing, and a mixed creator gets less.
+  - **Community topic:** the same for an X Community's other clips. One good clip never lifts the whole Community.
+  - Three separate scores: the clip's own match, creator topic (capped at 0.3) and community topic (capped at 0.1). Inferred scores only add what the clip's own words lack, so a hashtag that already matched is not counted again. Nothing is inferred for a clip that matches a Less word, or from a creator or Community that leans towards one; hidden creators stay hidden.
+  - A clip with nothing written matches at half strength through the creator's bio (was full strength).
+  - People you follow and Communities are no longer learned as words (they were counted twice); following keeps its small fixed lift.
+- Related Communities as a candidate source: when a Community's clips mostly match your taste, Tailored searches X once per session for the words its clips share with your taste, behind your own searches in the queue.
+- Taste button moved under the feed switch, so it reads as a control for the whole Tailored feed (it was under Less). It stays visible when the controls are folded.
+- Comments: selecting text (drag, double or triple click) no longer opens the post, so it can be copied. A plain click still opens the post in a new tab, a quarter second later (time to tell it from a double click). A click on text you just selected clears the selection first.
+- Wheel on the time: ±2 s per step (was ±1 s).
+- Fix: a clip X served again could be pushed out of the pool by the same page's new clips and break the page's ranking.
+- Visual tags (assessment only, nothing shipped in the userscript): see docs/VISUAL-TAGS.md.
+
 ## 1.0.47 (2026-12-02, test build)
 
 - Taste console in two tabs:

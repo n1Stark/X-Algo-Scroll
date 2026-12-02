@@ -5,9 +5,16 @@
 //     bio (creator's profile text, optional), mentions: [] (optional),
 //     form: { dur (ms), w, h } (optional, the video's length and size),
 //     follows (you follow the creator), community (id of the X Community it
-//     was posted in), likes / reposts / replies / views (counts, optional) }
+//     was posted in), likes / reposts / replies / views (counts, optional),
+//     visual: [[word, confidence 0..1]] (optional, suggested tags from the
+//     video's own picture; the extension's prototype, never your Taste tags) }
 // Output record:
-//   { id, creator, lang, createdAt, xRank, quality, buzz, follows, dur, slots: Int32Array, tf: Float32Array }
+//   { id, creator, community, lang, createdAt, xRank, quality, buzz, follows, dur,
+//     slots: Int32Array, tf: Float32Array,      every term (what the clip says, bio, form)
+//     cslots: Int32Array, ctf: Float32Array,   what the clip itself says (reco/infer.js)
+//     said }                                   false: nothing written (no words, hashtags, mentions)
+// Social context (follows, community) is not a term: it is scored on its own
+// (rank.js, infer.js), so it is never counted twice.
 // Terms are hashed into DIM slots (feature hashing), so any language works
 // with no dictionary. Weights become TF-IDF at scoring time (see vector()).
 const XVSFeatures = (() => {
@@ -16,6 +23,7 @@ const XVSFeatures = (() => {
   const BIO_WEIGHT = 0.25;
   const BIO_WEIGHT_NO_CAPTION = 0.6;
   const FORM_WEIGHT = 0.3;
+  const VISUAL_WEIGHT = 0.5; // a suggested tag is weaker than a written word
   // Quality from the video's short side: sd < 720 <= hd < 1080 <= fhd.
   const quality = (f) => { const s = Math.min(f.w, f.h); return s >= 1080 ? 'fhd' : s >= 720 ? 'hd' : 'sd'; };
   const QUALITY_SCORE = { fhd: 1, hd: 0.7, sd: 0.2 };
@@ -52,8 +60,9 @@ const XVSFeatures = (() => {
     return out; // null marks a break, so pairs never span a dropped word
   }
 
-  // Terms with counts: words, adjacent word pairs, hashtags.
-  function terms(post) {
+  // What the clip itself says, with counts: words, adjacent word pairs,
+  // hashtags, @mentions, suggested visual tags.
+  function content(post) {
     const tf = new Map();
     const add = (t, n = 1) => tf.set(t, (tf.get(t) || 0) + n);
     const ws = words(post.text);
@@ -67,6 +76,18 @@ const XVSFeatures = (() => {
     for (const t of tags) add(`#${t}`, HASHTAG_WEIGHT);
     // @accounts named in the post: often the topic (a team, a show, a brand)
     for (const m of new Set((post.mentions || []).map((h) => String(h).toLowerCase()))) add(`@${m}`);
+    for (const [w, conf] of post.visual || []) {
+      const v = words(w).filter(Boolean)[0];
+      if (v && conf > 0) add(v, VISUAL_WEIGHT * Math.min(1, conf));
+    }
+    return tf;
+  }
+
+  // Every term: the clip's content, the creator's bio, the video's form.
+  function terms(post) {
+    const tf = content(post);
+    const add = (t, n = 1) => tf.set(t, (tf.get(t) || 0) + n);
+    const ws = words(post.text);
     // The creator's bio says what they usually post: light, single words,
     // stronger when the caption says little.
     const bioWeight = ws.filter(Boolean).length < 3 ? BIO_WEIGHT_NO_CAPTION : BIO_WEIGHT;
@@ -79,9 +100,6 @@ const XVSFeatures = (() => {
       add(`~shape:${r < 0.8 ? 'tall' : r <= 1.25 ? 'square' : 'wide'}`, FORM_WEIGHT);
       add(`~q:${quality(f)}`, FORM_WEIGHT);
     }
-    // Social context, learned like a topic: people you follow, a Community.
-    if (post.follows) add('~follows', FORM_WEIGHT);
-    if (post.community) add(`~community:${post.community}`);
     return tf;
   }
 
@@ -94,17 +112,24 @@ const XVSFeatures = (() => {
     return Math.min(1, Math.log10(1 + n / hours) / 3.3);
   }
 
-  function extract(post) {
+  function hashed(tf) {
     const bySlot = new Map();
-    for (const [t, n] of terms(post)) {
+    for (const [t, n] of tf) {
       const s = slotOf(t);
       bySlot.set(s, (bySlot.get(s) || 0) + n);
     }
     const slots = Int32Array.from([...bySlot.keys()].sort((a, b) => a - b));
-    const tf = Float32Array.from(slots, (s) => bySlot.get(s));
+    return [slots, Float32Array.from(slots, (s) => bySlot.get(s))];
+  }
+
+  function extract(post) {
+    const [slots, tf] = hashed(terms(post));
+    const [cslots, ctf] = hashed(content(post));
+    const said = content({ ...post, visual: null }).size > 0; // written: caption words, hashtags, mentions
     return {
       id: String(post.id),
       creator: String(post.creator ?? ''),
+      community: post.community ? String(post.community) : '',
       lang: post.lang || '',
       createdAt: +post.createdAt || 0,
       xRank: Number.isFinite(post.xRank) ? post.xRank : Infinity,
@@ -114,6 +139,9 @@ const XVSFeatures = (() => {
       dur: +post.form?.dur || 0,
       slots,
       tf,
+      cslots,
+      ctf,
+      said,
     };
   }
 
@@ -127,20 +155,24 @@ const XVSFeatures = (() => {
   }
 
   // TF-IDF weights, L2-normalised, cached on the record per corpus size.
-  function vector(rec, c) {
-    if (rec._vecN === c.n) return rec._vec;
-    const v = new Float32Array(rec.slots.length);
+  // part 'c': the content terms only (cslots / ctf).
+  function vector(rec, c, part) {
+    const key = part === 'c' ? '_cvec' : '_vec';
+    if (rec[`${key}N`] === c.n) return rec[key];
+    const slots = part === 'c' ? rec.cslots || [] : rec.slots;
+    const tfs = part === 'c' ? rec.ctf : rec.tf;
+    const v = new Float32Array(slots.length);
     let norm = 0;
     for (let i = 0; i < v.length; i++) {
-      const idf = Math.log((c.n + 1) / (c.df[rec.slots[i]] + 1)) + 1;
-      const tf = rec.tf[i];
+      const idf = Math.log((c.n + 1) / (c.df[slots[i]] + 1)) + 1;
+      const tf = tfs[i];
       v[i] = (tf >= 1 ? 1 + Math.log(tf) : tf) * idf; // light terms (bio) stay below 1
       norm += v[i] * v[i];
     }
     norm = Math.sqrt(norm) || 1;
     for (let i = 0; i < v.length; i++) v[i] /= norm;
-    rec._vec = v;
-    rec._vecN = c.n;
+    rec[key] = v;
+    rec[`${key}N`] = c.n;
     return v;
   }
 
@@ -159,6 +191,6 @@ const XVSFeatures = (() => {
     return dot;
   }
 
-  return { DIM, hash, words, terms, buzz, extract, corpus, addToCorpus, vector, similarity };
+  return { DIM, hash, words, content, terms, buzz, extract, corpus, addToCorpus, vector, similarity };
 })();
 if (typeof module !== 'undefined') module.exports = XVSFeatures;

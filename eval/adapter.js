@@ -162,6 +162,23 @@ env.fetchImpl = async (url, init) => {
   assert.strictEqual(tailored.topTags(80).find(([w]) => w === 'guitar')[1], 0.2);
   tailored.removeMore('guitar');
   assert.ok(!tailored.levels.has('guitar'));
+  // Related Communities: one whose clips share your topic is queued for a
+  // search (owner community:<id>, behind your own); one with a single good clip is not.
+  tailored.forget();
+  const inC = (e, c) => { e.content.itemContent.tweet_results.result.community_results = { result: { rest_id: c } }; return e; };
+  const seed = tw(700, 'cs', 'volcano lava eruption crater');
+  tailored.rewrite({ data: { timeline: { instructions: [{ entries: [seed] }] } } });
+  XVSProfile.feedback(tailored.profile, tailored.pool.get('700').rec, 'more', tailored.corpus);
+  const texts = ['volcano lava field', 'lava eruption night', 'crater volcano hike', 'lava flow ocean', '🔥'];
+  const off = ['pasta garlic sauce', 'oven bread bake', 'noodle soup', 'pizza dough', 'curry rice'];
+  tailored.rewrite({ data: { timeline: { instructions: [{ entries: [
+    ...texts.map((t, i) => inC(tw(710 + i, `k${i}`, t), 'geo')),
+    inC(tw(720, 'm0', 'volcano lava eruption'), 'food'), ...off.map((t, i) => inC(tw(721 + i, `f${i}`, t), 'food')),
+  ] }] } } });
+  const owners = xSearch.d.queue.flatMap((e) => [...e.owners]);
+  assert.ok(owners.includes('community:geo'), `related Community searched: ${owners}`);
+  assert.ok(!owners.includes('community:food'), 'one good clip does not make a Community related');
+  assert.ok(xSearch.d.queue.find((e) => e.owners.has('community:geo')).support < 1, 'behind your own searches');
   console.log('taste tags:', tailored.topTags(5).map(([w, v]) => `${w}:${v.toFixed(2)}`).join(' '));
   console.log('queries:', xSearch.queries());
   console.log('ADAPTER OK; search calls', calls, 'blocked until +', Math.round((xSearch.d.blockedUntil - Date.now()) / 1000), 's');
