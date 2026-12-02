@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.86
+
+- Download button: label "Download"; hover shows resolution and estimated size (variant bitrate × clip length, nothing fetched).
+
 ## 1.0.85
 
 - Folded rail also hides Bookmark and Repost; everything else and its state stays.

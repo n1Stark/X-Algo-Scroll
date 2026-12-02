@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.85
+// @version      1.0.86
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.85'; // keep in step with @version
+  const VERSION = '1.0.86'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -3657,6 +3657,10 @@ ${ink}${clear}`;
   // Use the live player to identify the media in posts with several videos.
   // The post supplies the MP4 variants when the player is streaming HLS.
   function currentDownloadUrl(video, id) {
+    return currentDownloadVariant(video, id)?.url ?? '';
+  }
+
+  function currentDownloadVariant(video, id) {
     const direct = downloadUrl(video.currentSrc);
     const playerSource = direct || findHls(video)?.url || video.currentSrc;
     const playing = X.mediaIdInUrl.exec(playerSource ?? '')?.[1];
@@ -3676,18 +3680,32 @@ ${ink}${clear}`;
           })).filter((variant) => variant.url);
           const mediaId = X.mediaIdInUrl.exec(variants[0]?.url ?? '')?.[1] ??
             String(media.id_str ?? media.media_key ?? '').match(/\d+$/)?.[0];
-          if (!mediaId) return '';
+          if (!mediaId) return null;
           const best = variants.sort((a, b) => b.bitrate - a.bitrate)[0];
           if (!groups.has(mediaId) || best?.bitrate > (groups.get(mediaId)?.bitrate ?? -1)) groups.set(mediaId, best);
         }
       }
     }
     if (playing) {
-      if (groups.size && !groups.has(playing)) return '';
-      return groups.get(playing)?.url ?? direct;
+      if (groups.size && !groups.has(playing)) return null;
+      return groups.get(playing) ?? (direct ? { url: direct, bitrate: 0 } : null);
     }
-    if (groups.size !== 1) return '';
-    return groups.values().next().value?.url ?? '';
+    if (groups.size !== 1) return null;
+    return groups.values().next().value ?? null;
+  }
+
+  // Hover text for the download button: resolution from the MP4 path, size
+  // estimated from the variant's bitrate and the clip's length. Nothing is fetched.
+  function downloadTip(video, id) {
+    const variant = video && id ? currentDownloadVariant(video, id) : null;
+    if (!variant?.url) return 'Download';
+    const parts = ['Download'];
+    const dims = /\/(\d{2,5})x(\d{2,5})\//.exec(new URL(variant.url).pathname);
+    const lines = dims ? Math.min(+dims[1], +dims[2]) : video.videoWidth && video.videoHeight ? Math.min(video.videoWidth, video.videoHeight) : 0;
+    if (lines) parts.push(`${lines}p`);
+    const bytes = variant.bitrate && Number.isFinite(video.duration) && video.duration > 0 ? variant.bitrate * video.duration / 8 : 0;
+    if (bytes) parts.push(bytes >= 1048576 ? `~${(bytes / 1048576).toFixed(bytes >= 104857600 ? 0 : 1)} MB` : `~${Math.max(1, Math.round(bytes / 1024))} KB`);
+    return parts.join(' · ');
   }
 
   function bindDownload(button, andSkip, managed = false) {
@@ -5936,7 +5954,13 @@ ${ink}${clear}`;
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
       // Taste tunes the whole Tailored feed: it sits with the feed switch, not with the clip's actions
       const clipActions = [likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn];
-      const downloadBtn = iconButton('download', 'Download current clip', 'Download current clip', P.download);
+      const downloadBtn = iconButton('download', 'Download', 'Download', P.download);
+      const tipDownload = () => {
+        const tip = downloadTip(currentVideo(), currentTweetId() || location.pathname.match(statusPath)?.[2]);
+        if (downloadBtn.dataset.tip !== tip) downloadBtn.dataset.tip = tip;
+      };
+      downloadBtn.addEventListener('pointerenter', tipDownload);
+      downloadBtn.addEventListener('focus', tipDownload);
       if (nativeDownloads) {
         bindDownload(downloadBtn, false);
         bindDownload(moreBtn, true);
