@@ -6,7 +6,7 @@
 
 Swipe through videos on x.com like you do on your phone app, with new controls and an added on-device algorithmic feed that tailors to your preferences on your browser or tab session.
 
-![Version](https://img.shields.io/badge/version-1.0.97-8b5cf6)
+![Version](https://img.shields.io/badge/version-1.0.99-8b5cf6)
 ![Firefox](https://img.shields.io/badge/Firefox-142%2B-ff7139?logo=firefoxbrowser&logoColor=white)
 ![Chromium](https://img.shields.io/badge/Chrome%20%2F%20Edge%20%2F%20Brave-111%2B-4285f4?logo=googlechrome&logoColor=white)
 ![Local only](https://img.shields.io/badge/data-stays%20on%20your%20device-22c55e)
@@ -40,8 +40,8 @@ The same features, packaged as a browser extension.
 
 | Browser | Download | How to load |
 | --- | --- | --- |
-| 🦊 Firefox 142+ | [firefox.zip (1.0.97)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.97-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
-| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.97)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.97-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
+| 🦊 Firefox 142+ | [firefox.zip (1.0.99)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.99-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
+| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.99)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.99-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
 
 > [!NOTE]
 > Loaded this way, the extension is removed when the browser restarts. The firefox one stays on for me, but cant promise anything until released officially, then it stays on all the time.
