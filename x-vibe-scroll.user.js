@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.93
+// @version      1.0.94
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.93'; // keep in step with @version
+  const VERSION = '1.0.94'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -126,9 +126,6 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  // Light glass sits over dark video: a thin white fill turns grey and the dark
-  // text loses contrast, so light glass keeps at least 88% fill (the slider spans 91-100%).
-  const glassFill = (light) => (light ? Math.round(88 + settings.glassOpacity * 0.12) : settings.glassOpacity);
   const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnReplies: false, tastePalette: 'neon', shortcuts: true, glassOpacity: 40 };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
@@ -3374,7 +3371,7 @@
       'caption-dark-top': 'rgba(13, 19, 27, .34)', 'caption-dark-bottom': 'rgba(7, 11, 17, .44)',
       'caption-ink': '#f5f8fb', 'caption-muted': '#d8e2e9',
       'dark-ink-shadow': '0 1px 2px rgba(3, 9, 15, .76)',
-      'light-ink-shadow': '0 1px 2px rgba(246, 252, 255, .66)',
+      'halo-ink-shadow': '0 0 2px rgba(3, 9, 15, .6), 0 1px 2px rgba(3, 9, 15, .85)', // light glass: white text holds on bright frames too
       'acid-magenta': '300 100% 70%', 'acid-magenta-glow': '300 100% 62%',
       spring: 'cubic-bezier(.34, 1.56, .64, 1)', out: 'cubic-bezier(.2, .8, .2, 1)',
       // corner radii, scaled with Size: pills (rail, chips, buttons), popups, menu rows, small tags
@@ -3397,23 +3394,23 @@
       'key-well': 'rgba(10, 18, 28, .52)', 'key-lip': 'rgba(178, 213, 232, .25)',
       'drawer-ink': '#e7e9ea', 'drawer-line': 'rgba(255, 255, 255, .1)',
     },
-    // Glass, light
+    // Glass, light: the same clear glass as dark, a shade lighter (frost, rim and
+    // keys); text stays white so it reads on any video frame.
     light: {
-      card: 'rgba(255, 255, 255, .7)', capcard: 'rgba(255, 255, 255, .66)', solid: '#ffffff',
-      glass: 'blur(26px) saturate(1.8) brightness(1.08)',
-      line: 'rgba(15, 20, 25, .08)', fg: '#000000', muted: '#262c33', soft: '#f1f3f4',
-      hover: 'rgba(15, 20, 25, .06)', press: 'rgba(15, 20, 25, .12)', thumb: '#ffffff',
-      hero: '#0f1419', 'hero-fg': '#ffffff', shadow: '0 6px 22px rgba(15, 20, 25, .12)',
-      // the chosen feed is a dark chip, easy to read on a bright video
-      'seg-bg': 'rgba(0, 0, 0, .1)', 'seg-thumb': '#0f1419', 'seg-thumb-shadow': 'none', 'seg-on': '#ffffff',
-      'switch-knob-on': '#ffffff',
-      'glass-head': 'rgba(246, 252, 255, .95)', 'glass-body': 'rgba(216, 229, 236, .94)', 'glass-foot': 'rgba(190, 207, 218, .95)',
-      'glass-edge-top': 'rgba(255, 255, 255, .60)', 'glass-edge-bottom': 'rgba(42, 71, 93, .20)',
-      'glass-depth': 'rgba(29, 57, 77, .19)', 'glass-sheen': 'rgba(255, 255, 255, .17)',
-      'drawer-glass': 'rgba(221, 238, 247, .52)', 'drawer-blur': 'blur(16px) saturate(1.22)',
-      'key-top': 'rgba(255, 255, 255, .62)', 'key-bottom': 'rgba(88, 125, 148, .35)',
-      'key-well': 'rgba(61, 97, 122, .20)', 'key-lip': 'rgba(255, 255, 255, .54)',
-      'drawer-ink': '#0f1419', 'drawer-line': 'rgba(15, 20, 25, .1)',
+      card: 'rgba(255, 255, 255, .16)', capcard: 'rgba(255, 255, 255, .14)', solid: '#2b3138',
+      line: 'rgba(255, 255, 255, .14)', fg: '#ffffff', muted: '#dfe5ea', soft: 'rgba(255, 255, 255, .12)',
+      hover: 'rgba(255, 255, 255, .16)', press: 'rgba(255, 255, 255, .24)', thumb: 'rgba(255, 255, 255, .26)',
+      hero: '#ffffff', 'hero-fg': '#0f1419',
+      shadow: '0 6px 22px rgba(0, 0, 0, .22)', glass: 'blur(20px) saturate(1.5) brightness(1.04)',
+      'seg-thumb-shadow': '0 calc(1px * var(--cs, 1)) calc(4px * var(--cs, 1)) rgba(0, 0, 0, .16)',
+      'switch-knob-on': '#0f1419',
+      'glass-head': 'rgba(196, 212, 222, .68)', 'glass-body': 'rgba(116, 134, 146, .64)', 'glass-foot': 'rgba(82, 98, 110, .70)',
+      'glass-edge-top': 'rgba(255, 255, 255, .42)', 'glass-edge-bottom': 'rgba(160, 190, 205, .16)',
+      'glass-depth': 'rgba(10, 18, 28, .24)', 'glass-sheen': 'rgba(255, 255, 255, .09)',
+      'drawer-glass': 'rgba(120, 138, 150, .42)', 'drawer-blur': 'blur(14px) saturate(1.2) brightness(1.08)',
+      'key-top': 'rgba(235, 245, 250, .34)', 'key-bottom': 'rgba(70, 90, 104, .45)',
+      'key-well': 'rgba(30, 44, 56, .40)', 'key-lip': 'rgba(225, 240, 248, .36)',
+      'drawer-ink': '#f1f4f6', 'drawer-line': 'rgba(255, 255, 255, .14)',
     },
     // Minimal: no panels; everything white with a dark halo (always dark)
     minimal: {
@@ -3441,11 +3438,11 @@
     const B = TOKENS.base;
     const T = light ? TOKENS.light : TOKENS.dark;
     const panel = minimal ? 'background: transparent; box-shadow: none;'
-      : `background: color-mix(in srgb, ${T['drawer-glass']} ${glassFill(light)}%, transparent); -webkit-backdrop-filter: ${T['drawer-blur']}; backdrop-filter: ${T['drawer-blur']}; box-shadow: inset 0 1px ${T['glass-edge-top']}, 0 3px 12px ${T['glass-depth']};`;
+      : `background: color-mix(in srgb, ${T['drawer-glass']} ${settings.glassOpacity}%, transparent); -webkit-backdrop-filter: ${T['drawer-blur']}; backdrop-filter: ${T['drawer-blur']}; box-shadow: inset 0 1px ${T['glass-edge-top']}, 0 3px 12px ${T['glass-depth']};`;
     const ink = minimal ? `${X.drawer} * { color: ${TOKENS.minimal.fg} !important; border-color: ${TOKENS.minimal.line} !important; text-shadow: ${B['halo-text']}; }
 ${X.drawer} svg { filter: ${B['halo-thin']}; }`
       : light !== xLight ? `${X.drawer} * { color: ${T['drawer-ink']} !important; border-color: ${T['drawer-line']} !important; }` : '';
-    const legibility = minimal ? '' : `text-shadow: ${B[light ? 'light-ink-shadow' : 'dark-ink-shadow']};`;
+    const legibility = minimal ? '' : `text-shadow: ${B['dark-ink-shadow']};`;
     const clear = minimal || light !== xLight ? `\n${X.drawer} div:not([role="button"]) { background-color: transparent !important; }` : '';
     const css = `${X.drawer} { position: fixed !important; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; ${panel} ${legibility} }
 ${X.drawer} > * { flex: 1 1 auto; width: 100% !important; min-height: 0; background: transparent !important; border: 0 !important; }
@@ -4534,7 +4531,6 @@ ${ink}${clear}`;
   .off .pill [data-key]:hover::before { transition-delay: 0s; }
   /* the time's tip is a scroll indicator: a turning wheel and what it does */
   .wtip[data-tip]::after { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'%3E%3Crect x='7' y='3.5' width='10' height='17' rx='5'/%3E%3Cpath d='M12 7.5v2.5'/%3E%3C/svg%3E") " " attr(data-tip); display: flex; align-items: center; gap: 4px; }
-  .root[data-theme="light"]:not([data-look="minimal"]) .wtip[data-tip]::after { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='%23000000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='7' y='3.5' width='10' height='17' rx='5'/%3E%3Cpath d='M12 7.5v2.5'/%3E%3C/svg%3E") " " attr(data-tip); }
   /* in the caption box, above the button so it never leaves the screen */
   .capgroup [data-tip]::after { left: 50% !important; right: auto !important; top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 3px) !important; }
   .capgroup [data-tip]:hover::after { transform: translate(-50%, 0) !important; }
@@ -4737,10 +4733,9 @@ ${ink}${clear}`;
     --key-pressed: inset 0 calc(2px * var(--cs, 1)) calc(4px * var(--cs, 1)) var(--glass-depth),
       inset 0 calc(-1px * var(--cs, 1)) 0 var(--key-lip);
   }
-  .root[data-theme="light"] { --glass-ink-shadow: var(--light-ink-shadow); }
+  .root[data-theme="light"] { --glass-ink-shadow: var(--halo-ink-shadow); }
   .root[data-look="glass"] :is(.rail, .pill, .panel, .vol, .help, .toast, .start, .tpop) { text-shadow: var(--glass-ink-shadow); }
   .root[data-look="glass"] :is(.panel, .help, .tpop) :is(button, input, label, output) { text-shadow: var(--glass-ink-shadow); }
-  .root[data-look="glass"][data-theme="light"] .ttabs [aria-selected="true"] { text-shadow: var(--dark-ink-shadow); }
   .root:not([data-look="minimal"]) :is(.panel, .vol, .help, .toast, .start, .tpop) {
     background-color: transparent;
     background-image: var(--glass-face);
@@ -6496,7 +6491,7 @@ ${ink}${clear}`;
         wrap.dataset.palette = settings.tastePalette;
       }
       const theme = settings.look === 'minimal' ? 'dark' : settings.theme;
-      const opacity = `${glassFill(theme === 'light')}%`;
+      const opacity = `${settings.glassOpacity}%`;
       if (wrap && wrap.style.getPropertyValue('--glass-opacity') !== opacity) wrap.style.setProperty('--glass-opacity', opacity);
       if (wrap && wrap.dataset.theme !== theme) wrap.dataset.theme = theme;
     }
