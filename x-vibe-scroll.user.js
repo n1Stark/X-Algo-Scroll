@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.81
+// @version      1.0.82
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -103,7 +103,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.81'; // keep in step with @version
+  const VERSION = '1.0.82'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -3235,7 +3235,10 @@
   const xUiSwitch = () => xViewerContext()?.setTweetContentHidden ?? null;
   // Hide X's overlay while Vibe Scroll is active. The setting can restore
   // the old behavior where a video click reveals it until the next clip.
-  const GUARD = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; pointer-events: none !important; }';
+  // X's buttons set their own pointer-events (React Native Web), so the rule
+  // covers every descendant; visibility also drops them from hover and Tab.
+  // Our presses use element.click(), which still works on hidden elements.
+  const GUARD = ':is([data-testid^="immersive-tweet-ui-content-container-"], [data-testid^="immersive-tweet-ui-content-container-"] *) { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }';
   const guardEl = document.createElement('style');
   guardEl.textContent = GUARD;
   function xUiGuard(on) {

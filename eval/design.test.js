@@ -65,3 +65,10 @@ test('@version matches VERSION', () => {
   const constant = src.match(/const VERSION = '([^']+)'/)[1];
   assert.strictEqual(constant, header);
 });
+
+test('hidden X overlay blocks its descendants too (React Native Web sets pointer-events on children)', () => {
+  const guard = src.match(/const GUARD = '(.*?)';\n/)?.[1] ?? '';
+  assert.match(guard, /container-"\] \*/, 'GUARD must cover descendants');
+  assert.match(guard, /pointer-events: none !important/);
+  assert.match(guard, /visibility: hidden !important/);
+});

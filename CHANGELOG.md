@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.82
+
+- Hidden X overlay is fully off: the guard now covers every element inside X's overlay (X's buttons set their own pointer-events), adds `visibility: hidden`, so nothing in it can be clicked, hovered or reached with Tab. Vibe Scroll's own presses on X's buttons still work.
+
 ## 1.0.81
 
 - Userscript: back to `@grant none`, so script managers run it in the page again (1.0.79–1.0.80 sandboxed it: no scroll mode, V and Shift+X dead). Tampermonkey Browser API downloads are dropped; userscript downloads use the 128 MiB in-page path and the DownloadHelper handoff. The extension keeps native downloads.
