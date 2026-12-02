@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.58 (2026-12-02, test build)
+
+- Long-video search (beta): with 10–30 min or 30+ min picked and few such clips waiting, Tailored searches X for your top tags with words long videos tend to carry ("full video", "full episode", "full match", "full game", podcast, documentary, livestream, lecture, interview), at most every 5 min. X has no documented length filter, so this is a heuristic: only clips of your lengths count as found, and the search retires when two pages in a row bring none. Shown as "long videos · beta" under Searching on X; the Clip length line says so.
+
 ## 1.0.57 (2026-12-02, test build)
 
 - Clip length, when your lengths run out (often with 30+ min: X sends few long videos): Tailored used to fall back to every length, so after one long clip the feed played like Any. Now it serves only the nearest length that still has clips (30+ min → 10–30 min → 3–10 min …), goes back to your lengths as soon as more arrive, and says so once: "No more clips of your lengths for now · closest lengths next". Clips with no known length are no longer mixed in while lengths are known.

@@ -205,6 +205,12 @@ env.fetchImpl = async (url, init) => {
   assert.ok(tailored.pool.get('821').rec.slots.includes(slot('basalt')), 'your reply words added');
   assert.ok(XVSProfile.view(tailored.profile).liked[slot('basalt')] > 0, 'and the reply evidence uses them');
   settings.learnComments = false;
+  // Long-video search (beta): picking 30+ min queues it; dropping the long lengths removes it.
+  tailored.setPref('bands', 0b100000);
+  assert.ok(xSearch.d.queue.some((e) => e.owners.has('long') && /"full episode"/.test(e.query) && /filter:videos/.test(e.query)), 'long-video search queued');
+  tailored.setPref('bands', 0b1);
+  assert.ok(!xSearch.d.queue.some((e) => e.owners.has('long')), 'long-video search dropped');
+  tailored.setPref('bands', 0);
   console.log('taste tags:', tailored.topTags(5).map(([w, v]) => `${w}:${v.toFixed(2)}`).join(' '));
   console.log('queries:', xSearch.queries());
   console.log('ADAPTER OK; search calls', calls, 'blocked until +', Math.round((xSearch.d.blockedUntil - Date.now()) / 1000), 's');

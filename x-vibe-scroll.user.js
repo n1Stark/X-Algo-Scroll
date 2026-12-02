@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.57
+// @version      1.0.58
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.57'; // keep in step with @version
+  const VERSION = '1.0.58'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1345,6 +1345,12 @@
   // How much each signal adds to a Taste tag (same scale as the engine).
   const TAG_AMOUNT = { like: 0.35, bookmark: 0.5, repost: 0.6, reply: 0.6, comments: 0.2, profile: 0.15, watched: 0.1, skip: -0.1 };
   // Common words that say nothing about a clip's topic, for search only.
+  // Long-video search (beta): X's search has no documented length filter, so
+  // it looks for words long videos tend to carry, with your top tags; only
+  // clips of your lengths count as found (others still feed the pool).
+  const LONG_BANDS = 0b110000; // 10-30 min, 30+ min (XVSRank.BANDS)
+  const LONG_WORDS = '"full video" OR "full episode" OR "full match" OR "full game" OR podcast OR documentary OR livestream OR lecture OR interview';
+  const isLongQuery = (q) => q.includes('"full episode"');
   const SEARCH_STOP = new Set(('off like look watch watching video videos clip clips make made makes making going gonna wanna want wants know knew see seen saw way even still really much many time times day days today tonight '
     + 'got get gets getting one two three just never ever back down only also people person thing things guy guys man men woman women when then this that what which '
     + 'same took take takes taking give gave given come came comes coming went goes doing done did does said says say tell told think thought feel felt '
@@ -1508,7 +1514,17 @@
       this.init();
       this.prefs = savedShape({ ...this.prefs, [k]: v });
       this.prefs = { explore: this.prefs.explore, bands: this.prefs.bands, age: this.prefs.age };
+      if (!(this.prefs.bands & LONG_BANDS)) xSearch.drop('long'); else if (k === 'bands') { this.longAt = 0; this.huntLong(); }
       this.save();
+    },
+    // Long-video search (beta), at most every 5 min while 10-30 min or 30+ min
+    // is picked and few such clips are waiting.
+    huntLong() {
+      if (!(this.prefs.bands & LONG_BANDS) || Date.now() - (this.longAt || 0) < 3e5) return;
+      this.longAt = Date.now();
+      const tags = this.topTags(3).map(([w]) => (w.includes(' ') ? `"${w}"` : w));
+      xSearch.drop('long');
+      xSearch.forTopic(`${tags.length ? `(${tags.join(' OR ')}) ` : ''}(${LONG_WORDS}) filter:videos`, 'long', false, 0.8);
     },
     // Start this tab's session over now; saved choices stay.
     resetSession() {
@@ -1698,6 +1714,7 @@
         const { recs: candidates, nearest } = XVSRank.byLength(servable, this.prefs.bands);
         if (nearest && !this.lenOut) toast('No more clips of your lengths for now · closest lengths next', '', 'tailored');
         this.lenOut = nearest;
+        if (nearest || candidates.filter((r) => r.dur >= 6e5).length < 3) this.huntLong();
         if (!candidates.length) continue; // nothing new to serve: X's page stays as it is (an empty page would stop X paging)
         // what creators and Communities usually post, from their clips in the pool (reco/infer.js)
         const groups = (this.groups = XVSInfer.build([...this.pool.values()].map((it) => it.rec), this.corpus, this.profile.hidden));
@@ -2212,7 +2229,7 @@
     // for it stops (its own tag search, "my top tags", a suggestion search,
     // a Community search), not only the one it started.
     dropWord(w) {
-      const uses = (q) => q.replace(/\s*filter:\w+/g, '').replace(/\s+-\S+/g, '').split(' OR ').some((x) => x.trim().replace(/^"|"$/g, '').toLowerCase() === w);
+      const uses = (q) => q.replace(/\s*filter:\w+/g, '').replace(/\s+-\S+/g, '').replace(/[()]/g, ' ').split(' OR ').some((x) => x.trim().replace(/^"|"$/g, '').toLowerCase() === w);
       for (const q of this.queries()) if (uses(q)) this.removeQuery(q);
     },
     reset() { this.ctl?.abort(); this.d = XVSDiscover.create(); },
@@ -2247,9 +2264,12 @@
         if (!XVSDiscover.current(d, job)) { res = { ok: true }; return; } // dropped meanwhile: results discarded
         const before = new Set(tailored.pool.keys());
         tailored.capture(json);
-        const found = [...tailored.pool.keys()].filter((k) => !before.has(k) && !tailored.shown.has(k)).length;
+        const fresh = [...tailored.pool.keys()].filter((k) => !before.has(k) && !tailored.shown.has(k));
+        // the long-video search counts only clips of your lengths, so it retires when it stops finding them
+        const long = isLongQuery(job.query) ? fresh.filter((k) => XVSRank.fitsLength(tailored.pool.get(k)?.rec.dur, tailored.prefs.bands) && tailored.pool.get(k)?.rec.dur > 0).length : null;
+        const found = long ?? fresh.length;
         res = { ok: true, cursor: bottomCursor(json), found };
-        debugLog('Tailored search', { words: job.query.split(' OR ').length, next: !!job.cursor, found, pool: tailored.pool.size, queued: d.queue.length });
+        debugLog('Tailored search', { words: job.query.split(' OR ').length, next: !!job.cursor, found, ...(long !== null && { long, new: fresh.length }), pool: tailored.pool.size, queued: d.queue.length });
         if (found && !job.cursor) ui.noteDot('more');
       } catch (e) {
         if (ctl.signal.aborted) res = { ok: false, aborted: true };
@@ -4543,7 +4563,8 @@ ${ink}${clear}`;
         const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
         const queries = xSearch.queries();
         const words = (q) => q.replace(/\s*filter:\w+/g, '').replace(/\s+-\S+/g, '').trim().split(' OR ').join(' · ') + (/filter:follows/.test(q) ? ' · people you follow' : ''); // exclusions stay out of sight
-        const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(words(q), 'q', () => xSearch.removeQuery(q), `search ${words(q)}`)));
+        const label = (q) => (isLongQuery(q) ? 'long videos · beta' : words(q));
+        const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(label(q), 'q', () => xSearch.removeQuery(q), `search ${label(q)}`)));
         const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
         go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
         const days = Math.round(7 + 83 * pr.age ** 2);
@@ -4560,7 +4581,7 @@ ${ink}${clear}`;
         const learn = el('button', { type: 'button', class: 'chip tog learn', role: 'switch', 'aria-checked': String(!!settings.learnComments) }, svg(P.check), el('span', { class: 'ct' }, 'Learn from comments'));
         learn.onclick = () => { settings.learnComments = !settings.learnComments; saveSettings(); redraw(); refocus('.chip.learn'); };
         const picked = LENS.filter((_, i) => pr.bands & (1 << i));
-        const lenHint = picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left` : 'Any length';
+        const lenHint = picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left${pr.bands & LONG_BANDS ? ' · searches X for long videos (beta)' : ''}` : 'Any length';
         tastePop.replaceChildren(
           tab,
           el('div', { class: 'grp' }, 'Clip length'),
