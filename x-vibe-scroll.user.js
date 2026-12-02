@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.101
+// @version      1.0.102
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.101'; // keep in step with @version
+  const VERSION = '1.0.102'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -3990,6 +3990,7 @@ ${ink}${clear}`;
     ['R', 'Repost'],
     ['T', 'Comments'],
     ['C', 'Switch to Creator and back'],
+    ['A', 'Switch to Tailored and back'],
     ['+  −', 'Tailored: Super Like or less like this'],
     ['P', 'Progress bar on or off'],
     ['D', 'Caption box on or off'],
@@ -4030,6 +4031,7 @@ ${ink}${clear}`;
         r: () => toggleAction('repost'),
         t: () => toggleComments(),
         c: () => switchFeed(urlMode() === 'creator' ? mainFeed : 'creator'),
+        a: () => switchFeed(feedNow() === 'tailored' ? 'related' : 'tailored'),
         p: toggleSeekbar,
         d: () => ui.toggleCaption(),
         e: () => toggleTucked(),
@@ -4038,7 +4040,7 @@ ${ink}${clear}`;
       };
       if (feedNow() === 'tailored' && !e.repeat && ['+', '=', '-', '_'].includes(e.key)) return stop(e, () => (e.key === '-' || e.key === '_' ? tailored.less() : tailored.more()));
       if (e.shiftKey) return;
-      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtcpdehv'.includes(k) ? null : actions[k];
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtcapdehv'.includes(k) ? null : actions[k];
       if (act) stop(e, act);
     },
     true
@@ -4500,8 +4502,10 @@ ${ink}${clear}`;
   .act.noted .dot { animation: noted 1.4s ease-out; }
   @keyframes noted { 0% { opacity: 0; transform: scale(.4); } 15% { opacity: 1; transform: scale(1.25); } 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   .act.pop-in svg { animation: beat .45s var(--spring); }
-  .rail #taste:is(:hover, :focus-visible, [aria-expanded="true"]),
-  .seg button[data-mode="tailored"]:is(:hover, :focus-visible) { color: var(--chili); }
+  /* Tailored's controls wear your palette (Algorithm manager → palette); the icon keeps its colour */
+  .root .rail #taste:is(:hover, :focus-visible, [aria-expanded="true"]),
+  .seg button[data-mode="tailored"]:is(:hover, :focus-visible) { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .55), hsl(var(--taste-end) / .5)); }
+  .seg:has(button[data-mode="tailored"][aria-checked="true"]) .thumb { background: linear-gradient(135deg, hsl(var(--taste-start)), hsl(var(--taste-end))); }
   .rail #taste[aria-expanded="true"] svg { animation: beat .45s var(--spring); }
   @keyframes beat { 30% { transform: scale(1.35); } }
 
@@ -4529,8 +4533,9 @@ ${ink}${clear}`;
     position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; height: 24px;
     display: flex; align-items: flex-end; cursor: pointer; touch-action: none;
   }
-  .track { position: relative; width: 100%; height: calc(2.5px * var(--cs, 1)); opacity: .55; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out); }
-  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(5px * var(--cs, 1)); opacity: 1; }
+  .track { position: relative; width: 100%; height: calc(2.5px * var(--cs, 1)); opacity: .55; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out), margin .18s var(--out); }
+  /* in use it lifts off the window's edge, so the knob is never cut by the browser frame */
+  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(5px * var(--cs, 1)); margin-bottom: 5px; opacity: 1; }
   .buffered, .ghost, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
   .buffered { background: var(--seek-buffer); }
   /* where a click would land: a faint fill up to the pointer */
@@ -4546,7 +4551,7 @@ ${ink}${clear}`;
   }
   .seek:hover .knob, .seek.dragging .knob, .seek:focus-visible .knob { transform: scale(1); }
   .hovertime {
-    position: absolute; bottom: 16px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
+    position: absolute; bottom: 20px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
     background: var(--hero); color: var(--hero-fg); font-size: calc(11px * var(--ts, 1)); font-weight: 600; font-variant-numeric: tabular-nums;
     opacity: 0; pointer-events: none; transition: opacity .12s; white-space: nowrap;
   }
@@ -4921,6 +4926,10 @@ ${ink}${clear}`;
     background-color: var(--soft); color: var(--fg); text-align: left; cursor: pointer; font-size: calc(12.5px * var(--ts, 1)); transition: background-color .12s;
   }
   .ob-choice:hover { background-color: var(--hover); }
+  .root .ob-choice[data-mode="tailored"]:hover { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .4), hsl(var(--taste-end) / .35)); }
+  .root .ob-choice.warn { background-color: color-mix(in srgb, var(--warn) 16%, var(--soft)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+  .root .ob-choice.warn:hover { background-color: color-mix(in srgb, var(--warn) 26%, var(--soft)); }
+  .ob-choice.warn > svg { color: var(--warn); }
   .ob-choice:disabled { opacity: .55; cursor: default; }
   .ob.busy .ob-choice { cursor: progress; }
   .ob-choice > svg { width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); flex: none; margin-top: calc(1px * var(--cs, 1)); }
@@ -4956,13 +4965,13 @@ ${ink}${clear}`;
   }
   .ob-act:hover { background: var(--soft); }
   .ob-act.primary { background: var(--guide-fg); box-shadow: none; color: var(--ink); }
-  /* Algorithm manager step: your taste gradient over the guide, a chili ring */
+  /* Algorithm manager step: your palette over the guide and on the ring */
   .root .ob-call.hot {
     background: linear-gradient(135deg, hsl(var(--taste-start) / .5), hsl(var(--taste-end) / .45)), var(--guide-bg);
     box-shadow: var(--guide-shadow), inset 0 0 0 1px hsl(var(--taste-start) / .6);
   }
-  .ob-call.hot h3::before { content: ""; display: inline-block; width: calc(7px * var(--cs, 1)); height: calc(7px * var(--cs, 1)); margin-right: calc(6px * var(--cs, 1)); border-radius: 50%; background: var(--chili); vertical-align: middle; }
-  .ob-ring.hot { border-color: var(--chili); }
+  .ob-call.hot h3::before { content: ""; display: inline-block; width: calc(7px * var(--cs, 1)); height: calc(7px * var(--cs, 1)); margin-right: calc(6px * var(--cs, 1)); border-radius: 50%; background: linear-gradient(135deg, hsl(var(--taste-start)), hsl(var(--taste-end))); vertical-align: middle; }
+  .ob-ring.hot { border-color: hsl(var(--taste-start)); box-shadow: var(--guide-ring-shadow), 0 0 calc(10px * var(--cs, 1)) hsl(var(--taste-end) / .6); }
   .ob-ring {
     position: absolute; border-radius: var(--r-pop); border: calc(1.5px * var(--cs, 1)) solid var(--guide-ring);
     box-shadow: var(--guide-ring-shadow); pointer-events: none; animation: gring .35s var(--spring) both;
@@ -6074,7 +6083,7 @@ ${ink}${clear}`;
       seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Feed' });
       segThumb = el('span', { class: 'thumb', 'aria-hidden': 'true' });
       seg.append(segThumb);
-      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic · X’s order', P.related], ['tailored', 'Tailored (Beta)', 'Tailored (Beta) · ranked on this device', P.chili], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
+      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic · X’s order', P.related], ['tailored', 'Tailored (Beta)', 'Tailored (Beta) · ranked on this device   A', P.chili], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
         const b = el('button', { type: 'button', role: 'radio', 'data-mode': mode, 'data-tip': tip, 'aria-label': label, 'aria-checked': 'false' }, svg(icon));
         b.onclick = () => switchFeed(mode);
         seg.append(b);
@@ -6349,6 +6358,11 @@ ${ink}${clear}`;
         ghostEl.style.width = `${ratioAt(e.clientX) * 100}%`;
         if (seeking && d) seekTo(ratioAt(e.clientX) * d);
       });
+      seekBar.addEventListener('wheel', (e) => { // like the time readout: ±2 s
+        e.preventDefault();
+        e.stopPropagation();
+        seekBy(e.deltaY < 0 ? 2 : -2);
+      }, { passive: false });
       const endSeek = () => { seeking = false; seekBar.classList.remove('dragging'); };
       seekBar.addEventListener('pointerup', endSeek);
       seekBar.addEventListener('pointercancel', endSeek);
@@ -6359,7 +6373,7 @@ ${ink}${clear}`;
       const keys = (k) => k.split('  ').map((x, i, a) => (x === '+' && i > 0 && i < a.length - 1 ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x))); // "+  −": two keys; "Shift  +  X": a combination
       const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
-      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, C: P.creator, '+  −': P.tailored, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
+      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, C: P.creator, A: P.chili, '+  −': P.tailored, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
       const shortcuts = el('button', { class: 'menurow', type: 'button', role: 'switch', 'aria-checked': String(settings.shortcuts) },
         svg(P.keys), el('span', { class: 'mt' }, 'Enable keyboard shortcuts'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       const helpFoot = el('p', { class: 'foot' });
@@ -7032,6 +7046,14 @@ ${ink}${clear}`;
         env.step(run);
         return true;
       },
+      // "No controller": counts as chosen (no tour), then the controls power off.
+      plain() {
+        if (state !== 'choosing') return false;
+        save({ feedChosen: true, ...(run.kind === 'auto' && { tour: 'skipped' }) });
+        end('plain');
+        env.plain();
+        return true;
+      },
       next() {
         if (state !== 'touring') return;
         if (run.step >= 2) return ob.done();
@@ -7108,6 +7130,11 @@ ${ink}${clear}`;
         return b;
       };
       creatorNa = el('span', { class: 'ob-note', id: 'ob-na', hidden: '' }, 'Not available: this video’s creator wasn’t found.');
+      // not a feed: the controls go off and X's own viewer is left as it is
+      const plainBtn = el('button', { type: 'button', class: 'ob-choice warn', 'data-mode': 'plain', 'aria-labelledby': 'ob-n-plain', 'aria-describedby': 'ob-d-plain' },
+        svg(P.power), el('span', { class: 'ob-txt' }, el('span', { class: 'ob-name', id: 'ob-n-plain' }, 'No controller'), el('span', { class: 'ob-desc', id: 'ob-d-plain' }, 'Just the normal X feed.')));
+      plainBtn.onclick = () => onboard.plain();
+      choices.plain = plainBtn;
       err = el('p', { class: 'ob-err', role: 'alert', hidden: '' });
       exitBtn = el('button', { type: 'button', class: 'ob-exit' });
       exitBtn.onclick = () => onboard.dismiss();
@@ -7116,8 +7143,9 @@ ${ink}${clear}`;
         el('p', { id: 'ob-intro' }, 'Start with a feed. You can change it anytime using the feed switch.'),
         choice('related', P.related, ['Algorithmic'], 'X’s own recommendations for the video you opened.'),
         choice('tailored', P.chili, ['Tailored', el('span', { class: 'ob-beta' }, svg(P.stars), 'Beta')], 'Your own algorithm, tuned by what you like.',
-          el('span', { class: 'ob-note', id: 'ob-search' }, 'Searches X with your account to find more.')),
-        choice('creator', P.creator, ['Creator'], 'More videos from this creator, then back to Algorithmic.', creatorNa),
+          el('span', { class: 'ob-note', id: 'ob-private' }, 'Ranked privately in your browser.')),
+        choice('creator', P.creator, ['Creator'], 'Videos from the current creator until the feed ends, then back to Algorithmic.', creatorNa),
+        plainBtn,
         err, exitBtn);
       callCount = el('div', { class: 'ob-count' });
       callTitle = el('h3', { id: 'ob-ct' });
@@ -7315,6 +7343,10 @@ ${ink}${clear}`;
     step: (run) => onboardView.step(run),
     busy: (on) => onboardView.busy(on),
     failed: () => onboardView.failed(),
+    plain() {
+      if (feedNow() !== 'related') switchFeed('related');
+      setPower(false);
+    },
   });
   addEventListener('storage', (e) => { if (e.key === ONBOARD_KEY || e.key === null) onboard.storage(); });
 
