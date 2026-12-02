@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.56 (2026-12-02, test build)
+
+- Filter → **Learn from comments** (off by default): your own reply's words, and words several already-loaded comments share on a clip whose caption says little, count as weak topic clues for that clip. Nothing extra is fetched; comment text is not stored. Measured: no gain in the synthetic worlds (docs/TAILORED.md), so it stays an option.
+- "Age" is now "Post age".
+
 ## 1.0.55 (2026-12-02, test build)
 
 - Like + shows on every clip in Tailored, liked on X or not (once per clip). It is private: nothing is pressed or sent on X; Tailored counts it as a like plus a little more.

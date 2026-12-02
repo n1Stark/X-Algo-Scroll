@@ -8,7 +8,12 @@
 //   rank      this engine: creator / community topic in the ranking;
 //   rank+comm the same, plus searches for related communities;
 //   visual p  rank+comm with suggested visual tags at accuracy p (one
-//             thumbnail, or 3 frames voted), the extension prototype's input.
+//             thumbnail, or 3 frames voted), the extension prototype's input;
+//   comments  rank+comm, Learn from comments: the viewer opens the comments
+//             of 30% of served clips (6 comments, half name the clip's topic
+//             once among filler) and replies to 20% of the clips they like
+//             (60% of replies name the topic). Only what was opened is used;
+//   replies / others  the same, your replies only / other people's comments only.
 // Reports per world: relevant clips that entered the pool (all / weak
 // caption), relevant share served, weak-caption relevant clips served, and
 // off-topic clips served from look-alike sources (mixed creators, a matching
@@ -136,6 +141,13 @@ function run(E, world, seed, arm) {
   const order = [...world].sort(() => r() - 0.5);
   const served = [];
   let feedbacks = 0;
+  const cr = rng(seed * 13 + 7);
+  // Learn from comments: new terms for a clip being watched (as the userscript)
+  const enrich = (rec, post, extra) => {
+    const n = F.extract({ ...post, ...extra });
+    Object.assign(rec, { slots: n.slots, tf: n.tf, _vecN: -1 });
+  };
+  const comments = (post) => Array.from({ length: 6 }, () => [cr() < 0.5 ? pick(cr, TOPICS[post.topic].split(' ')) : '', pick(cr, FILLER), pick(cr, FILLER), pick(cr, EMOJI)].join(' '));
   for (let page = 0; page < 12; page++) {
     const xPage = order.slice(page * 12, page * 12 + 12);
     for (const p of order.slice(2000 + page * 24, 2000 + page * 24 + 24)) add(p, 'page'); // seen elsewhere on X
@@ -153,6 +165,9 @@ function run(E, world, seed, arm) {
       shown.add(rec.id);
       recent.push(rec);
       served.push({ post, feedbacks, how: enter.get(rec.id) });
+      const extra = {};
+      if (arm.comments && arm.comments !== 'reply' && cr() < 0.3) { extra.comments = comments(post); enrich(rec, post, extra); }
+      if (arm.comments && arm.comments !== 'others' && post.topic === LIKE && cr() < 0.6 * 0.2) { extra.reply = `${cr() < 0.6 ? pick(cr, TOPICS[LIKE].split(' ')) : ''} ${pick(cr, FILLER)} ${pick(cr, EMOJI)}`; enrich(rec, post, extra); }
       // the viewer reacts to what the clip is, whatever its caption says
       if (post.topic === LIKE) {
         const x = r();
@@ -207,6 +222,9 @@ function main() {
     { name: 'visual .6', engine: NEW, infer: true, community: true, visual: 0.6 },
     { name: 'visual .8', engine: NEW, infer: true, community: true, visual: 0.8 },
     { name: '3 frames .6', engine: NEW, infer: true, community: true, visual: 0.6, frames: 3 },
+    { name: 'comments', engine: NEW, infer: true, community: true, comments: true },
+    { name: 'replies', engine: NEW, infer: true, community: true, comments: 'reply' },
+    { name: 'others', engine: NEW, infer: true, community: true, comments: 'others' },
   ];
   const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
   const results = {};

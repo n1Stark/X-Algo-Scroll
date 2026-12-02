@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.55
+// @version      1.0.56
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.55'; // keep in step with @version
+  const VERSION = '1.0.56'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -116,14 +116,14 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnComments: false };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest', 'learnComments']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
@@ -359,7 +359,9 @@
   //     follows (you follow the creator), community (id of the X Community it
   //     was posted in), likes / reposts / replies / views (counts, optional),
   //     visual: [[word, confidence 0..1]] (optional, suggested tags from the
-  //     video's own picture; the extension's prototype, never your Taste tags) }
+  //     video's own picture; the extension's prototype, never your Taste tags),
+  //     reply: your own reply's text (optional), comments: [text] (optional,
+  //     other people's replies already loaded on the page) }
   // Output record:
   //   { id, creator, community, lang, createdAt, xRank, quality, buzz, follows, dur,
   //     slots: Int32Array, tf: Float32Array,      every term (what the clip says, bio, form)
@@ -376,6 +378,13 @@
     const BIO_WEIGHT_NO_CAPTION = 0.6;
     const FORM_WEIGHT = 0.3;
     const VISUAL_WEIGHT = 0.5; // a suggested tag is weaker than a written word
+    // Comments as topic clues (Learn from comments). Your own reply's words are
+    // about the clip: REPLY_WEIGHT each. Other people's comments are noisy: only
+    // for a clip whose caption says little (< 3 words), only words two or more
+    // comments share, the top COMMENT_TOP, at most COMMENT_WEIGHT each.
+    const REPLY_WEIGHT = 0.6;
+    const COMMENT_WEIGHT = 0.3;
+    const COMMENT_TOP = 6;
     // Quality from the video's short side: sd < 720 <= hd < 1080 <= fhd.
     const quality = (f) => { const s = Math.min(f.w, f.h); return s >= 1080 ? 'fhd' : s >= 720 ? 'hd' : 'sd'; };
     const QUALITY_SCORE = { fhd: 1, hd: 0.7, sd: 0.2 };
@@ -444,6 +453,13 @@
       // stronger when the caption says little.
       const bioWeight = ws.filter(Boolean).length < 3 ? BIO_WEIGHT_NO_CAPTION : BIO_WEIGHT;
       for (const w of new Set(words(post.bio).filter(Boolean))) add(w, bioWeight);
+      for (const w of new Set(words(post.reply).filter(Boolean))) add(w, REPLY_WEIGHT);
+      if (post.comments?.length && ws.filter(Boolean).length < 3) {
+        const n = new Map();
+        for (const c of post.comments) for (const w of new Set(words(c).filter(Boolean))) n.set(w, (n.get(w) || 0) + 1);
+        [...n].filter(([, k]) => k >= 2).sort((a, b) => b[1] - a[1]).slice(0, COMMENT_TOP)
+          .forEach(([w, k]) => add(w, COMMENT_WEIGHT * Math.min(1, k / 3)));
+      }
       // The video's form, as light tokens: what you like is learned like a topic.
       const f = post.form;
       if (f?.dur > 0) add(`~len:${f.dur < 15e3 ? 'short' : f.dur < 60e3 ? 'mid' : f.dur < 180e3 ? 'long' : 'xlong'}`, FORM_WEIGHT);
@@ -666,6 +682,17 @@
       recount(p);
     }
 
+    // A post's terms changed (comments or your reply arrived): its evidence
+    // keeps its strength and uses the new terms.
+    function refresh(p, rec, corpus) {
+      const e = p.posts.get(rec.id);
+      if (!e) return;
+      const v = F.vector(rec, corpus);
+      e.slots = Int32Array.from(rec.slots);
+      e.vals = Float32Array.from(v);
+      p._view = null;
+    }
+
     // Forget one post's evidence entirely (exact undo).
     function remove(p, id) { p.posts.delete(id); recount(p); }
     const unhide = (p, creator) => { p.hidden.delete(creator); p._view = null; };
@@ -751,7 +778,7 @@
       return p;
     }
 
-    return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
+    return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, refresh, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
   })();
 
   // Tailored feed: what a clip is probably about when its caption says little,
@@ -1417,6 +1444,7 @@
       this.pool = new Map(); // post id -> { rec, result, entry, handle, src }
       this.shown = new Set(); // ids already put into X's feed
       this.shownMedia = new Set(); // their videos: the same video reposted by another account is a repeat
+      this.notes = new Map(); // Learn from comments: post id -> { comments: Map(id -> text), reply }, this session
       this.likedMedia = new Set(); // videos you liked on X: not served again, reposts included
       this.recent = []; // records last put into the feed
       this.skipped = new Set();
@@ -1576,7 +1604,7 @@
       if (!item) {
         const rec = XVSFeatures.extract(p);
         XVSFeatures.addToCorpus(this.corpus, rec);
-        item = { rec, result, entry: null, handle: p.handle, src: { text: p.text, hashtags: p.hashtags }, media: this.mediaOf(result), liked: p.liked };
+        item = { rec, result, entry: null, handle: p.handle, src: { text: p.text, hashtags: p.hashtags }, media: this.mediaOf(result), liked: p.liked, post: p };
         this.pool.set(p.id, item);
         if (this.pool.size > POOL_MAX) this.pool.delete(this.pool.keys().next().value);
       } else if (entry) { this.pool.delete(p.id); this.pool.set(p.id, item); } // on this page again: newest, so the page's own adds never evict it
@@ -1606,13 +1634,21 @@
       // A reply you posted (X's CreateTweet answer): weighs like a repost on the post you answered.
       const made = json?.data?.create_tweet?.tweet_results?.result;
       const to = (made?.tweet ?? made)?.legacy?.in_reply_to_status_id_str;
-      if (to) this.replied(String(to));
+      if (to) this.replied(String(to), (made?.tweet ?? made)?.legacy?.full_text);
+      const learn = settings.learnComments && !to;
+      const touched = new Set();
       const walk = (o, depth) => {
         if (!o || typeof o !== 'object' || depth > 40) return;
-        if (o.__typename === 'Tweet' && o.rest_id && o.legacy) this.add(o);
+        if (o.__typename === 'Tweet' && o.rest_id && o.legacy) {
+          this.add(o);
+          // Learn from comments: replies X already loaded (a post's comments), nothing fetched
+          const parent = o.legacy.in_reply_to_status_id_str;
+          if (learn && parent && this.pool.has(String(parent)) && this.noteComment(String(parent), o.rest_id, o.note_tweet?.note_tweet_results?.result?.text ?? o.legacy.full_text)) touched.add(String(parent));
+        }
         for (const k in o) walk(o[k], depth + 1);
       };
       walk(json, 0);
+      for (const id of touched) this.enrich(id);
       if (this.dirty) { this.dirty = false; this.save(); }
     },
     // A feed page: rank its posts with the pool, drop hidden creators, and
@@ -1715,7 +1751,7 @@
           id, creator: t.user ?? t.user_id_str ?? '', ...src, lang: t.lang, createdAt: Date.parse(t.created_at) || 0,
         });
         XVSFeatures.addToCorpus(this.corpus, rec);
-        it = { rec, result: null, entry: null, handle: '', src };
+        it = { rec, result: null, entry: null, handle: '', src, post: { id, creator: rec.creator, ...src, lang: t.lang, createdAt: rec.createdAt } };
         this.pool.set(id, it);
       }
       it.handle ||= postAuthor(id).user ?? '';
@@ -1933,11 +1969,39 @@
       XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, { words: this.tagWords(it.src) });
       this.save();
     },
-    replied(id) {
+    replied(id, text) {
       const it = this.pool.get(id) ?? this.item(id);
-      if (!it || !this.mark('reply', id)) return;
+      if (!it) return;
+      if (settings.learnComments && text) { this.note(id).reply = String(text).replace(/^(@\w+\s+)+/, '').slice(0, 280); this.enrich(id); } // your words, without the @names X puts first
+      if (!this.mark('reply', id)) return;
       XVSProfile.feedback(this.profile, it.rec, 'reply', this.corpus, { words: this.tagWords(it.src) });
       this.lastActivity = Date.now();
+      this.dirty = true;
+    },
+    // Learn from comments (an option, off by default): a clip's terms gain the
+    // words of your reply and of comments X already loaded (reco/features.js
+    // weighs and caps them). Kept for this session only, on this device.
+    note(id) {
+      let n = this.notes.get(id);
+      if (!n) {
+        this.notes.set(id, (n = { comments: new Map(), reply: '' }));
+        if (this.notes.size > 300) this.notes.delete(this.notes.keys().next().value);
+      }
+      return n;
+    },
+    noteComment(parent, id, text) {
+      const n = this.note(parent);
+      if (!text || n.comments.has(id) || n.comments.size >= 30) return false;
+      n.comments.set(id, String(text).replace(/^(@\w+\s+)+/, '').slice(0, 280));
+      return true;
+    },
+    enrich(id) {
+      const it = this.pool.get(id);
+      const n = this.notes.get(id);
+      if (!it?.post || !n) return;
+      const r = XVSFeatures.extract({ ...it.post, comments: [...n.comments.values()], reply: n.reply });
+      Object.assign(it.rec, { slots: r.slots, tf: r.tf, _vecN: -1 });
+      XVSProfile.refresh(this.profile, it.rec, this.corpus);
       this.dirty = true;
     },
     // First time for this kind on this post this session?
@@ -4479,6 +4543,8 @@ ${ink}${clear}`;
         const lens = el('div', { class: 'chips tlens', role: 'group', 'aria-label': 'Clip length' },
           ...[['any', 'Any', !pr.bands, 0], ...LENS.map((name, i) => [String(i), name, !!(pr.bands & (1 << i)), pr.bands ^ (1 << i)])]
             .map(([n, name, on, next]) => { const c = lenChip(name, on, () => tailored.setPref('bands', next)); c.dataset.n = n; return c; }));
+        const learn = el('button', { type: 'button', class: 'chip tog learn', role: 'switch', 'aria-checked': String(!!settings.learnComments) }, svg(P.check), el('span', { class: 'ct' }, 'Learn from comments'));
+        learn.onclick = () => { settings.learnComments = !settings.learnComments; saveSettings(); redraw(); refocus('.chip.learn'); };
         const picked = LENS.filter((_, i) => pr.bands & (1 << i));
         const lenHint = picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left` : 'Any length';
         tastePop.replaceChildren(
@@ -4486,9 +4552,10 @@ ${ink}${clear}`;
           el('div', { class: 'grp' }, 'Clip length'),
           lens,
           el('div', { class: 'tnone tlenhint' }, lenHint),
-          el('div', { class: 'grp' }, 'Age'),
-          ...range('Age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
+          el('div', { class: 'grp' }, 'Post age'),
+          ...range('Post age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
             (v) => `${v < 0.5 ? 'Newest first' : v === 0.5 ? 'Newer first' : v < 1 ? 'Age matters little' : 'Any age'} · searches the last ${Math.round(7 + 83 * v ** 2)} days`, (v) => tailored.setPref('age', v)),
+          el('div', { class: 'tdisc' }, learn, el('span', { class: 'tnone' }, settings.learnComments ? 'Your replies and comments already open hint at a clip’s topic' : 'Off: captions, tags and how you watch only')),
           el('div', { class: 'grp' }, 'Less of', ...(tailored.lessWords.length ? [el('i', {}, lessPop ? '− / + or drag · lock keeps its place' : 'click a word for strength')] : [])),
           less,
           ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),

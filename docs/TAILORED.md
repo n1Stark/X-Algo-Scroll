@@ -72,7 +72,7 @@ Sampled every 250 ms. Qualified seconds = media time that advanced while the cli
 
 **Your taste ↔ Surprises** (Taste console, Steer, 5 stops; was Familiar ↔ New): X's own pick every 12th, 9th, 6th (default), 5th or 3rd slot; variety 0.1 … 0.2 … 0.35. 1.0.44–1.0.46 Mix carries over (Focus = Familiar end, Explore = New end).
 
-**Filter** (Taste console): Clip length: bands < 30 s, 30–60 s, 1–3 min, 3–10 min, 10–30 min, 30+ min, several at once (bitmask `bands`, 0 = any); clips outside them are left out, unknown length stays; if nothing fits, all servable clips are ranked with −0.5 per band away (at most −1); Age (fresh ↔ any time) sets the freshness weight `0.6·(1 − age)` and how far back searches look (7 … 28 … 90 days). Repeats (Algorithmic / Creator): posts served in this feed are always left out of X's next pages, before they play ("fewer repeats"). More discovery on adds: posts served in an earlier feed of this tab move to the end of the page, and a repeat that still reaches the screen is skipped (at most 6 in a row). Tailored never re-serves a clip in a session.
+**Filter** (Taste console): Clip length: bands < 30 s, 30–60 s, 1–3 min, 3–10 min, 10–30 min, 30+ min, several at once (bitmask `bands`, 0 = any); clips outside them are left out, unknown length stays; if nothing fits, all servable clips are ranked with −0.5 per band away (at most −1); Post age (fresh ↔ any time) sets the freshness weight `0.6·(1 − age)` and how far back searches look (7 … 28 … 90 days). Repeats (Algorithmic / Creator): posts served in this feed are always left out of X's next pages, before they play ("fewer repeats"). More discovery on adds: posts served in an earlier feed of this tab move to the end of the page, and a repeat that still reaches the screen is skipped (at most 6 in a row). Tailored never re-serves a clip in a session.
 
 **Social context:** posts from people you follow carry the token `~follows`, posts in an X Community `~community:<id>`; both are learned like topics and `follows` adds 0.1. Who else follows a creator and which Communities you joined are not in X's post data, so they are not used.
 
@@ -84,7 +84,7 @@ Candidates: X's feed pages, video posts X loads elsewhere on x.com this visit, a
 
 - Queue of up to 4 queries: a Super Liked post's topic, a typed tag, "Search my top tags". A new query runs at once when limits allow, else waits its turn. Next pages go to the query with the fewest pages per unit of support, so earlier interests keep receiving candidates.
 - Limits: one request at a time; 15 s between searches (3 s when you ask); the same words once per 10 min; next pages every 30 s at most (each feed page asks for one), for 30 min.
-- Each request adds `since:<date>` (7 to 90 days by the Age slider) and `-from:` for up to 3 hidden creators. "Search my top tags" also queues the same words with `filter:follows` (people you follow); X retires it if it brings nothing.
+- Each request adds `since:<date>` (7 to 90 days by the Post age slider) and `-from:` for up to 3 hidden creators. "Search my top tags" also queues the same words with `filter:follows` (people you follow); X retires it if it brings nothing.
 - HTTP 429: no search until X's `x-rate-limit-reset` (or `retry-after`), at least 15 min. Other errors: back off 1, 2, 4 … 30 min; a 4xx retires that query. A failed search setup (X's script not found) backs off the same way instead of re-downloading X's script each time.
 - Super Like undone or tag removed: its query is dropped, the running request aborted, late results discarded.
 - A query whose pages bring nothing new twice is retired: scarcity is not answered with more requests.
@@ -169,6 +169,19 @@ Synthetic worlds, 6 topics, 4,000 clips, a 300-clip pool as in the userscript, 1
 
 - Pool: Community searches add 2.6–5.6 relevant clips per session where Communities exist, of which 2.6–3.9 are served. They find captioned clips only: a text search cannot find a clip with no words.
 - Ranker: relevant share served is unchanged within noise (±0.02 between seeds). Creator topic lifts captionless clips of focused creators (unit tests) but stays below clips whose own caption matches, so it mostly reorders the tail. Halving bio-only matches serves 4–6 fewer weak-caption relevant clips and up to 4 fewer look-alikes: a bio counts less than what a creator's clips show, as intended, at a small recall cost in worlds where bios are honest.
+
+### Learn from comments (1.0.56, option, off by default)
+
+Your reply's words (0.6 each, any clip) and, for a clip whose caption says little, words that two or more loaded comments share (top 6, up to 0.3 each) join the clip's terms, never its content (no creator / Community inference, never "said"). Evidence already recorded for that clip moves to the new terms (`profile.refresh`). Only replies X already loaded (you opened the comments) and replies you post; nothing is fetched, no text is stored, only the hashed weights of this session. Arm `comments` in `node eval/infer.js` (viewer opens the comments of 30% of served clips, half the comments name the topic once; replies to 20% of clips they like, 60% name the topic); `replies` / `others` split it. Same 8 seeds, against rank + Community search:
+
+| World | 1.0.55 served / weak / look-alikes | comments | replies only | others only |
+| --- | --- | --- | --- | --- |
+| Vague captions | 0.586 / 49.5 / 13.3 | 0.573 / 49.8 / 12.8 | 0.577 / 49.8 / 13.5 | 0.575 / 48.5 / 13.1 |
+| No captions | 0.578 / 32.9 / 14.6 | 0.578 / 27.5 / 13.6 | 0.585 / 30.6 / 13.9 | 0.577 / 28.8 / 14.0 |
+| Mixed-topic creators | 0.611 / 32.9 / 18.5 | 0.621 / 32.4 / 18.1 | 0.617 / 32.1 / 17.6 | 0.626 / 31.0 / 17.3 |
+| Communities with off-topic posts | 0.579 / 36.5 / 16.1 | 0.579 / 37.5 / 16.1 | 0.574 / 36.4 / 16.0 | 0.572 / 37.6 / 15.6 |
+
+No gain: relevant share served moves within noise and weak-caption relevant clips served fall by up to 5 in the no-caption world. Comments only exist for clips you opened, so they sharpen what is learned from those clips (topic words) but give no words to the captionless clips still waiting in the pool, which then match less. Kept as an option, off by default; worth turning on when you mostly reply to or read comments on clips that say little themselves.
 
 ## Limits
 

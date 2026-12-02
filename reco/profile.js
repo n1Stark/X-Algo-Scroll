@@ -118,6 +118,17 @@ const XVSProfile = (() => {
     recount(p);
   }
 
+  // A post's terms changed (comments or your reply arrived): its evidence
+  // keeps its strength and uses the new terms.
+  function refresh(p, rec, corpus) {
+    const e = p.posts.get(rec.id);
+    if (!e) return;
+    const v = F.vector(rec, corpus);
+    e.slots = Int32Array.from(rec.slots);
+    e.vals = Float32Array.from(v);
+    p._view = null;
+  }
+
   // Forget one post's evidence entirely (exact undo).
   function remove(p, id) { p.posts.delete(id); recount(p); }
   const unhide = (p, creator) => { p.hidden.delete(creator); p._view = null; };
@@ -203,6 +214,6 @@ const XVSProfile = (() => {
     return p;
   }
 
-  return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
+  return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, refresh, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
 })();
 if (typeof module !== 'undefined') module.exports = XVSProfile;

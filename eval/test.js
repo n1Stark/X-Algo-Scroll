@@ -552,3 +552,32 @@ test('Clip length bands: chosen lengths only, unknown kept, nearest band first w
   const ctx = E.rank.context(p, c, 1, 12, undefined, { bands: 0b100000, age: 1 }); // 30 min +
   assert.ok(E.rank.score(ctx, rec('a', 900e3)).total > E.rank.score(ctx, rec('b', 10e3)).total); // nearer first
 });
+
+test('Learn from comments: your reply always counts; others only for weak captions, shared words, capped', () => {
+  const F = E.features;
+  const slot = (w) => F.hash(w) & (F.DIM - 1);
+  const tfOf = (rec, w) => { const i = rec.slots.indexOf(slot(w)); return i < 0 ? 0 : rec.tf[i]; };
+  const weak = { id: '1', creator: 'a', text: 'wow 🔥' };
+  const bare = { ...weak, text: '🔥' };
+  const comments = ['that carburetor though', 'clean carburetor job', 'carburetor rebuild goals', 'first', 'rebuild it again'];
+  const r = F.extract({ ...weak, comments, reply: 'love this chrome tank' });
+  assert.ok(tfOf(r, 'carburetor') > 0 && tfOf(r, 'carburetor') <= 0.3 + 1e-6); // three comments share it
+  assert.ok(tfOf(r, 'rebuild') > 0 && tfOf(r, 'rebuild') < tfOf(r, 'carburetor')); // two share it: lighter
+  assert.strictEqual(tfOf(r, 'first'), 0); // one comment: ignored
+  assert.ok(Math.abs(tfOf(r, 'chrome') - 0.6) < 1e-6 && Math.abs(tfOf(r, 'tank') - 0.6) < 1e-6); // your reply
+  assert.strictEqual(F.extract({ ...bare, comments, reply: 'chrome tank' }).said, false); // comments never make a clip "said"
+  assert.deepStrictEqual([...r.cslots], [...F.extract(weak).cslots]); // nor its content (no inference from comments)
+  const good = F.extract({ ...weak, text: 'carburetor rebuild on a vintage honda', comments: ['cats are great', 'cats cats', 'my cats'] });
+  assert.strictEqual(tfOf(good, 'cat'), 0); // a clear caption: other people's comments are left out
+  // evidence already recorded moves to the new terms, keeping its strength
+  const c = F.corpus();
+  const p = E.profile.create();
+  const rec = F.extract(weak);
+  F.addToCorpus(c, rec);
+  E.profile.feedback(p, rec, 'like', c);
+  const before = E.profile.value(p.posts.get('1'));
+  Object.assign(rec, { slots: r.slots, tf: r.tf, _vecN: -1 });
+  E.profile.refresh(p, rec, c);
+  assert.ok(E.profile.view(p).liked[slot('carburetor')] > 0);
+  assert.deepStrictEqual(E.profile.value(p.posts.get('1')), before);
+});

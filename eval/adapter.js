@@ -37,8 +37,8 @@ ${adapter}
 ${search}
 let ticks = 0; const hopping = () => false;
 ${tickPrefix}
-return { tailored, xSearch, XVSProfile, retryMs, settings, tick, documentHidden: (v) => { document.hidden = v; } };`;
-const { tailored, xSearch, XVSProfile, retryMs, settings, tick, documentHidden } = new Function('env', code)(env);
+return { tailored, xSearch, XVSProfile, XVSFeatures, retryMs, settings, tick, documentHidden: (v) => { document.hidden = v; } };`;
+const { tailored, xSearch, XVSProfile, XVSFeatures, retryMs, settings, tick, documentHidden } = new Function('env', code)(env);
 const tw = (id, creator, text, fav = false) => ({ entryId: `tweet-${id}`, sortIndex: String(9e15 - id), content: { itemContent: { tweet_results: { result: { __typename: 'Tweet', rest_id: String(id),
   core: { user_results: { result: { rest_id: creator, core: { screen_name: `h${creator}` } } } },
   legacy: { full_text: text, lang: 'en', created_at: new Date().toUTCString(), favorited: fav, user_id_str: creator, entities: {}, extended_entities: { media: [{ type: 'video', video_info: { duration_millis: 30000 }, original_info: { width: 720, height: 1280 } }] } } } } } } });
@@ -188,6 +188,23 @@ env.fetchImpl = async (url, init) => {
   const p2 = tailored.rewrite({ data: { timeline: { instructions: [{ entries: [vid(tw(810, 'd', 'repost of two'), 'M2'), vid(tw(811, 'e', 'repost of one'), 'M1'), vid(tw(812, 'f', 'fresh'), 'M9')] }] } } });
   const ids2 = p2.data.timeline.instructions[0].entries.map((e) => e.entryId);
   assert.deepStrictEqual(ids2, ['tweet-812'], `reposted videos are repeats: ${ids2}`);
+  // Learn from comments: off = loaded comments change nothing; on = a weak-caption clip
+  // gains the words several comments share, and your reply's words.
+  const slot = (w) => XVSFeatures.hash(w) & (XVSFeatures.DIM - 1);
+  const reply = (id, to, text) => ({ __typename: 'Tweet', rest_id: String(id), legacy: { full_text: text, in_reply_to_status_id_str: String(to), entities: {} } });
+  tailored.rewrite({ data: { timeline: { instructions: [{ entries: [tw(820, 'g', '🔥'), tw(821, 'h', 'x')] }] } } });
+  const detail = { data: { threaded_conversation: [reply(830, 820, '@hg the lava glow'), reply(831, 820, 'lava again'), reply(832, 820, 'lava lake')] } };
+  settings.learnComments = false;
+  tailored.capture(detail);
+  assert.ok(!tailored.pool.get('820').rec.slots.includes(slot('lava')), 'off: comments ignored');
+  settings.learnComments = true;
+  tailored.capture(detail);
+  assert.ok(tailored.pool.get('820').rec.slots.includes(slot('lava')), 'on: shared comment words added');
+  assert.ok(!tailored.pool.get('820').rec.slots.includes(slot('glow')), 'one comment only: left out');
+  tailored.capture({ data: { create_tweet: { tweet_results: { result: reply(840, 821, '@hh basalt columns') } } } });
+  assert.ok(tailored.pool.get('821').rec.slots.includes(slot('basalt')), 'your reply words added');
+  assert.ok(XVSProfile.view(tailored.profile).liked[slot('basalt')] > 0, 'and the reply evidence uses them');
+  settings.learnComments = false;
   console.log('taste tags:', tailored.topTags(5).map(([w, v]) => `${w}:${v.toFixed(2)}`).join(' '));
   console.log('queries:', xSearch.queries());
   console.log('ADAPTER OK; search calls', calls, 'blocked until +', Math.round((xSearch.d.blockedUntil - Date.now()) / 1000), 's');
