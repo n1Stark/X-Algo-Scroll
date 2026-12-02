@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.105
+// @version      1.0.106
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.105'; // keep in step with @version
+  const VERSION = '1.0.106'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -4204,6 +4204,7 @@ ${ink}${clear}`;
   }
   .rail, .pill { min-width: calc(30px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(3px * var(--cs, 1)); } /* wide enough for the time */
   .rail { gap: calc(1px * var(--cs, 1)); }
+  .pill { gap: calc(3px * var(--cs, 1)); } /* hide and power: their keys must not touch */
   .rail.folded :is(.seg, .taste[hidden] + .sep, #cog, #fold, #mark, #repost), .rail:not(.folded) #unfold { display: none; }
   .rail > .taste { margin-top: calc(2px * var(--cs, 1)); } /* with the feed switch: a control for the whole Tailored feed */
   .rail.tucked { visibility: hidden; }
@@ -4703,7 +4704,8 @@ ${ink}${clear}`;
   .help .hk kbd { min-width: calc(18px * var(--cs, 1)); padding: 0 calc(5px * var(--cs, 1)); background: var(--hover); }
   .help.nokeys .hk kbd { opacity: .4; }
   .help .how { display: inline-flex; align-items: center; gap: calc(3px * var(--cs, 1)); padding: 0 calc(6px * var(--cs, 1)); border-radius: var(--r-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; line-height: 1.6; white-space: nowrap; }
-  .help .how.wheel svg { width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); }
+  .help .how svg { width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); flex: none; }
+  .help .how:has(> svg:only-child) { padding: 0 calc(4px * var(--cs, 1)); } /* an icon alone, like Super Like */
   .help .hw { font-size: calc(11.5px * var(--ts, 1)); font-weight: 500; line-height: 1.3; }
   .help .row svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); flex: none; color: var(--muted); }
   .help .row > span:first-of-type { flex: 1; }
@@ -6448,8 +6450,8 @@ ${ink}${clear}`;
       // Help: a strip of actions and switches, then six cards. Each row is how (keys, wheel
       // spot or gesture) → what happens, so nothing needs a second line to make sense.
       const K = (...ks) => ks.map((k) => el('kbd', {}, k));
-      const W = (where) => [el('span', { class: 'how wheel' }, svg(P.wheel), where)];
-      const T = (what) => [el('span', { class: 'how' }, what)];
+      const W = (where) => [el('span', { class: 'how wheel' }, svg(P.wheel), `scroll ${where}`)];
+      const T = (what, icon) => [el('span', { class: 'how' }, ...(icon ? [svg(icon)] : []), what)];
       const card = (icon, title, rows) => el('section', { class: 'hcard' },
         el('h3', {}, svg(icon), title),
         ...rows.flatMap(([how, what]) => [el('span', { class: 'hk' }, ...how), el('span', { class: 'hw' }, what)]));
@@ -6458,17 +6460,17 @@ ${ink}${clear}`;
         el('div', { class: 'hbar' }, obStart, obAgain, shortcuts, dlRow),
         el('div', { class: 'hgrid' },
           card(P.down, 'Browse', [
-            [W('video'), 'Next / previous, one per flick'],
-            [K('↓', '↑'), 'Next / previous video'],
-            [T('Drag'), 'Up: next · down: previous'],
-            [K('V'), 'Open / close Scroll mode'],
+            [W('video'), 'Next / Previous, one per flick'],
+            [K('↓', '↑'), 'Next / Previous video'],
+            [T('Drag'), 'Up: Next · Down: Previous'],
+            [K('V'), 'Open / Close Scroll mode'],
           ]),
           card(P.play, 'Playback', [
-            [K('Space'), 'Play or pause'],
-            [K('←', '→'), 'Back or forward 5 s'],
+            [K('Space'), 'Play / Pause'],
+            [K('←', '→'), 'Back / Forward 5 s'],
             [W('time'), 'Seek 1 s per notch'],
             [W('bar'), 'Seek 2 s per notch'],
-            [W('play'), 'Speed: up faster, down slower'],
+            [W('play'), 'Speed: Up faster, Down slower'],
             [W('speaker'), 'Volume, 1% per notch'],
           ]),
           card(P.heart, 'React', [
@@ -6476,20 +6478,20 @@ ${ink}${clear}`;
             [K('B'), 'Bookmark'],
             [K('R'), 'Repost'],
             [K('T'), 'Comments'],
-            [W('next'), 'Like, then next ↓ / previous ↑'],
+            [W('next'), 'Like, then Next ↓ / Previous ↑'],
           ]),
           card(P.related, 'Feeds', [
-            [T('Algorithmic'), 'X’s picks for this video'],
-            [[...T('Tailored'), ...K('A')], 'Your own ranking, in your browser (Beta)'],
-            [K('+', '−'), 'Super Like / less like this'],
-            [[...T('Creator'), ...K('C')], 'This creator’s videos, then back'],
-            [T('Repeats'), 'Already-seen videos are skipped'],
+            [[...T('Algorithmic', P.related), ...K('C')], 'X’s picks for this video'],
+            [[...T('Tailored', P.chili), ...K('A')], 'Your own algo feed, in your browser (Beta)'],
+            [[...T('', P.more), ...K('+', '−')], 'Super Like / Less like this'],
+            [[...T('Creator', P.creator), ...K('C')], 'This creator’s videos, then back'],
+            [T('Repeats', P.repeat), 'Already-seen videos are skipped'],
           ]),
           card(P.text, 'Caption box', [
-            [K('D'), 'Show / hide'],
+            [K('D'), 'Show / Hide'],
             [T('Top bar'), 'Drag to move'],
             [T('Edges'), 'Drag to resize, double-click resets'],
-            [T('Text'), 'Click to expand / fold'],
+            [T('Text'), 'Click to Expand / Fold'],
             [T('Pin'), 'Stays up with comments open'],
             [T('#tag @user'), 'Opens in a new tab'],
           ]),
@@ -6497,7 +6499,7 @@ ${ink}${clear}`;
             [K('E'), 'Hide all but time and power'],
             [T('Time'), 'Click to bring hidden controls back'],
             [T('Fold'), 'Main buttons only'],
-            [K('P'), 'Progress bar on / off'],
+            [K('P'), 'Progress bar On / Off'],
             [K('⇧ X'), 'Controls off (or ⏻); you stay in the feed'],
             [K('H'), 'This help'],
           ])),
