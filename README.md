@@ -18,7 +18,7 @@ Swipe through videos on x.com like you do on your phone app, with new controls a
 
 ## 🤔 What is this?
 
-X has a feed hiding in its web app. It works, but X keeps it switched off on desktop. **X Vibe Scroll switches the feed on** and gives you everything you need to enjoy it: wheel-to-swipe, keyboard shortcuts, likes, comments, downloads and adds an additional feed algorithm tuned to you and adjusted by you in the "Algorithm manager".
+X has a feed hiding in its web app. It works, but X keeps it switched off on desktop. **X Vibe Scroll switches the feed on** and gives you everything you need to enjoy it: wheel-to-swipe, keyboard shortcuts, likes, comments and adds an additional feed algorithm tuned to you and adjusted by you in the "Algorithm manager".
 You can hide or turn off the Control view by shortcut or button, And turn back on normal X feed view.  
 
 No accounts, no tracking, no servers of our own. Runs in your browser as a Userscript or an Extension/Add-on.
@@ -26,7 +26,7 @@ No accounts, no tracking, no servers of our own. Runs in your browser as a Users
 ## 📦 Install
 
 > [!TIP]
-> **Go with the userscript.** It updates itself and stays put after a browser restart. Grab the extension if you want to save clips bigger than 128 MB.
+> **Go with the userscript.** It updates itself and stays put after a browser restart.
 
 ### ⚡ Userscript (recommended)
 
@@ -36,7 +36,7 @@ No accounts, no tracking, no servers of our own. Runs in your browser as a Users
 
 ### 🧩 Extension
 
-Everything the userscript does, plus **downloads of any size**.
+The same features, packaged as a browser extension.
 
 | Browser | Download | How to load |
 | --- | --- | --- |
@@ -85,17 +85,6 @@ Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll a
 - **Out of your way:** the rail sleeps until your mouse comes near. Fold it, hide it (**E**) or drag it anywhere.
 - **Power button:** **Shift + X** hands the feed back to plain X, and you stay right where you are.
 
-### ⬇️ Downloads
-
-Hit **Download** to save the clip you're watching. Hover the button to see its resolution. In Tailored, scroll down on **Super Like** to save the clip, mark it as a favourite and jump to the next one, all in one move.
-
-| | Userscript | Extension |
-| --- | --- | --- |
-| Clip size | Up to **128 MB** | **Any size** |
-| Next clip after Super Like download | Once it's saved | Once the download is accepted |
-
-Clip over 128 MB? The userscript gives you a link to the extension.
-
 ### 🎨 Make it yours
 
 Glass in dark or light, or Minimal. Scale it from 60% to 130%. Tooltips on or off. No looping animations slowing your browser down.
@@ -115,7 +104,7 @@ Glass in dark or light, or Minimal. Scale it from 60% to 130%. Tooltips on or of
 
 ## 🔒 Privacy
 
-Your settings and taste stay on your device. The only place it talks to is X itself, to find videos for Tailored and to fetch the clip when you hit Download. No analytics, no tracking. The full details are in [PRIVACY.md](PRIVACY.md).
+Your settings and taste stay on your device. The only place it talks to is X itself, to find videos for Tailored. No analytics, no tracking. The full details are in [PRIVACY.md](PRIVACY.md).
 
 ## ⚠️ Heads up
 
