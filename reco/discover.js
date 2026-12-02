@@ -8,13 +8,13 @@
 //   - a query whose support is taken back (Super Like undone, tag removed) is
 //     dropped; its in-flight request is cancelled and late results discarded.
 // Limits: one request at a time; 15 s between searches (3 s when you ask);
-// the same words once per 10 min; next pages once a minute, for 30 min after
+// the same words once per 10 min; next pages every 30 s at most, for 30 min after
 // the query was added. On HTTP 429: wait for the server's reset time (at
 // least 15 min). On other errors: back off 1, 2, 4 ... 30 min. A query is
 // retired when X has no next page or two pages in a row bring nothing new.
 const XVSDiscover = (() => {
   const OPTS = {
-    size: 4, gap: 15e3, userGap: 3e3, sameQuery: 6e5, refillGap: 6e4, window: 18e5,
+    size: 4, gap: 15e3, userGap: 3e3, sameQuery: 6e5, refillGap: 3e4, window: 18e5,
     backoff: 6e4, backoffMax: 18e5, rateLimit: 9e5, emptyPages: 2,
   };
 

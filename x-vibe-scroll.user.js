@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.45
+// @version      1.0.47
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.45'; // keep in step with @version
+  const VERSION = '1.0.47'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -355,9 +355,11 @@
   // Input post (built by the X adapter):
   //   { id, creator, text, hashtags: [], lang, createdAt (ms), xRank,
   //     bio (creator's profile text, optional), mentions: [] (optional),
-  //     form: { dur (ms), w, h } (optional, the video's length and size) }
+  //     form: { dur (ms), w, h } (optional, the video's length and size),
+  //     follows (you follow the creator), community (id of the X Community it
+  //     was posted in), likes / reposts / replies / views (counts, optional) }
   // Output record:
-  //   { id, creator, lang, createdAt, xRank, slots: Int32Array, tf: Float32Array }
+  //   { id, creator, lang, createdAt, xRank, quality, buzz, follows, dur, slots: Int32Array, tf: Float32Array }
   // Terms are hashed into DIM slots (feature hashing), so any language works
   // with no dictionary. Weights become TF-IDF at scoring time (see vector()).
   const XVSFeatures = (() => {
@@ -429,7 +431,19 @@
         add(`~shape:${r < 0.8 ? 'tall' : r <= 1.25 ? 'square' : 'wide'}`, FORM_WEIGHT);
         add(`~q:${quality(f)}`, FORM_WEIGHT);
       }
+      // Social context, learned like a topic: people you follow, a Community.
+      if (post.follows) add('~follows', FORM_WEIGHT);
+      if (post.community) add(`~community:${post.community}`);
       return tf;
+    }
+
+    // How fast a post is gathering likes, reposts and replies, 0..1:
+    // engagement per hour since posting, log-scaled (about 1 at 2,000 an hour).
+    function buzz(post, now) {
+      const n = (+post.likes || 0) + 2 * (+post.reposts || 0) + 3 * (+post.replies || 0);
+      if (!(n > 0) || !post.createdAt) return 0;
+      const hours = Math.max(0.5, ((now ?? Date.now()) - post.createdAt) / 36e5);
+      return Math.min(1, Math.log10(1 + n / hours) / 3.3);
     }
 
     function extract(post) {
@@ -447,6 +461,9 @@
         createdAt: +post.createdAt || 0,
         xRank: Number.isFinite(post.xRank) ? post.xRank : Infinity,
         quality: post.form?.w > 0 && post.form?.h > 0 ? QUALITY_SCORE[quality(post.form)] : 0.5, // 0..1, unknown = 0.5
+        buzz: buzz(post),
+        follows: !!post.follows,
+        dur: +post.form?.dur || 0,
         slots,
         tf,
       };
@@ -494,7 +511,7 @@
       return dot;
     }
 
-    return { DIM, hash, words, terms, extract, corpus, addToCorpus, vector, similarity };
+    return { DIM, hash, words, terms, buzz, extract, corpus, addToCorpus, vector, similarity };
   })();
 
   // Tailored feed: what you like in this session, as a ledger of posts. Pure.
@@ -504,7 +521,8 @@
   //   - Super Like = +1 and Less (topic) = -1: explicit, they win over the rest;
   //   - passive signals (like, bookmark, repost, watched) combine with
   //     diminishing returns and stop at PASSIVE_CAP;
-  //   - curiosity (comments opened, profile visited) adds at most CURIOUS_CAP;
+  //   - a reply you wrote counts like a repost; curiosity (comments opened,
+  //     profile visited) adds at most CURIOUS_CAP;
   //   - a quick skip is a small minus, only when nothing positive was seen.
   // Two layers are rebuilt from the ledger:
   //   session = every entry at its value; recent = the same, halved for every
@@ -516,7 +534,7 @@
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
     const RECENT_HALF = 4; // posts
     const PASSIVE_CAP = 0.5; // a Super Like is 1
-    const CURIOUS_CAP = 0.05;
+    const CURIOUS_CAP = 0.1;
     const CREATOR_PASSIVE_CAP = 0.15;
     const MAX_POSTS = 200;
     // kind: [class, topic amount, creator delta]
@@ -527,9 +545,10 @@
       'like-plus': ['passive', 0.05, 0],
       bookmark: ['passive', 0.5, 0.15],
       repost: ['passive', 0.6, 0.2],
+      reply: ['passive', 0.6, 0.25],
       watched: ['passive', 0.1, 0.03], // scaled by clip length (watch.js)
       skip: ['passive', -0.1, -0.02],
-      comments: ['curious', 0.05, 0],
+      comments: ['curious', 0.1, 0],
       profile: ['curious', 0.05, 0.1],
     };
 
@@ -701,7 +720,11 @@
 
   // Tailored feed: one score per candidate. Pure.
   //   score = 1.0 match(session) + 1.0 match(recent) - 0.8 match(disliked)
-  //         + 0.5 creator + 0.15 freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
+  //         + 0.5 creator + fresh x freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
+  //         + 0.15 buzz (engagement per hour) + 0.1 you follow the creator
+  //         + 0.25 len x clip length fit
+  // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
+  // len: the clip length preference (-1 short .. 0 any .. 1 long).
   // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
   // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
   // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
@@ -709,20 +732,26 @@
   const XVSRank = (() => {
     const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
     const P = typeof XVSProfile !== 'undefined' ? XVSProfile : require('./profile.js');
-    const WEIGHTS = { liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.15, prior: 0.05, quality: 0.1, shrink: 1 };
+    const WEIGHTS = { liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 0.25, shrink: 1 };
+    const PREFS = { age: 0.5, len: 0 };
     const HOUR = 36e5;
 
     const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };
 
-    // 1 under 6 hours old, then halves every 48 hours.
-    const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (48 * HOUR)));
+    // 1 under 6 hours old, then halves every 24 hours.
+    const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (24 * HOUR)));
+    // -1 for a clip under 15 s .. 1 for 3 min and more (0 at about 50 s); 0 unknown.
+    const lengthOf = (dur) => (dur > 0 ? Math.max(-1, Math.min(1, Math.log2(dur / 5e4) / 1.8)) : 0);
     // 1 for X's first pick of a page, falling to 0 at the end; 0 for cached posts.
     const prior = (xRank, pageSize) => (Number.isFinite(xRank) && pageSize > 1 ? 1 - Math.min(xRank, pageSize - 1) / (pageSize - 1) : 0);
 
     // Precompute what does not depend on the candidate.
-    function context(profile, corpus, now, pageSize, weights = WEIGHTS) {
+    function context(profile, corpus, now, pageSize, weights = WEIGHTS, prefs = PREFS) {
       const v = P.view(profile);
       const w = { ...WEIGHTS, ...weights };
+      const pr = { ...PREFS, ...prefs };
+      w.fresh *= 1 - Math.max(0, Math.min(1, pr.age));
+      w.lenPref = Math.max(-1, Math.min(1, pr.len)) * w.len;
       return { profile, v, corpus, now, pageSize, w, nLiked: norm(v.liked), nRecent: norm(v.recent), nDisliked: norm(v.disliked) };
     }
 
@@ -752,7 +781,10 @@
         + w.creator * (ctx.v.creators.get(rec.creator) || 0)
         + w.fresh * freshness(ctx.now - rec.createdAt)
         + w.prior * prior(rec.xRank, ctx.pageSize)
-        + (w.quality || 0) * ((rec.quality ?? 0.5) - 0.5); // sharper video, a small lift
+        + (w.quality || 0) * ((rec.quality ?? 0.5) - 0.5) // sharper video, a small lift
+        + (w.buzz || 0) * (rec.buzz || 0)
+        + (w.follows || 0) * (rec.follows ? 1 : 0)
+        + (w.lenPref || 0) * lengthOf(rec.dur);
       return {
         total: base + w.liked * liked + w.recent * recent,
         session: base + (w.liked + w.recent) * liked,
@@ -761,7 +793,7 @@
       };
     }
 
-    return { WEIGHTS, freshness, prior, context, score };
+    return { WEIGHTS, PREFS, freshness, lengthOf, prior, context, score };
   })();
 
   // Tailored feed: choose the next slots from scored candidates. Pure.
@@ -787,8 +819,8 @@
     }
 
     // candidates: records (new page + cache); returns { order: [rec], explore: [bool], cold }
-    function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights, offset = 0 }) {
-      const ctx = R.context(profile, corpus, now, pageSize, weights);
+    function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights, prefs, offset = 0 }) {
+      const ctx = R.context(profile, corpus, now, pageSize, weights, prefs);
       const cold = profile.feedbacks === 0 && !profile.likes;
       let cand = candidates.filter((r) => !shown.has(r.id) && !profile.hidden.has(r.creator));
       if (cold) cand = cand.filter((r) => Number.isFinite(r.xRank)); // X's own page only
@@ -939,13 +971,13 @@
   //   - a query whose support is taken back (Super Like undone, tag removed) is
   //     dropped; its in-flight request is cancelled and late results discarded.
   // Limits: one request at a time; 15 s between searches (3 s when you ask);
-  // the same words once per 10 min; next pages once a minute, for 30 min after
+  // the same words once per 10 min; next pages every 30 s at most, for 30 min after
   // the query was added. On HTTP 429: wait for the server's reset time (at
   // least 15 min). On other errors: back off 1, 2, 4 ... 30 min. A query is
   // retired when X has no next page or two pages in a row bring nothing new.
   const XVSDiscover = (() => {
     const OPTS = {
-      size: 4, gap: 15e3, userGap: 3e3, sameQuery: 6e5, refillGap: 6e4, window: 18e5,
+      size: 4, gap: 15e3, userGap: 3e3, sameQuery: 6e5, refillGap: 3e4, window: 18e5,
       backoff: 6e4, backoffMax: 18e5, rateLimit: 9e5, emptyPages: 2,
     };
 
@@ -1063,7 +1095,7 @@
   // shows within a few swipes; the posts held back stay in the pool.
   const SHORT_PAGE = 4;
   // How much each signal adds to a Taste tag (same scale as the engine).
-  const TAG_AMOUNT = { like: 0.35, bookmark: 0.5, repost: 0.6, comments: 0.2, profile: 0.15, watched: 0.1, skip: -0.1 };
+  const TAG_AMOUNT = { like: 0.35, bookmark: 0.5, repost: 0.6, reply: 0.6, comments: 0.2, profile: 0.15, watched: 0.1, skip: -0.1 };
   // Common words that say nothing about a clip's topic, for search only.
   const SEARCH_STOP = new Set(('off like look watch watching video videos clip clips make made makes making going gonna wanna want wants know knew see seen saw way even still really much many time times day days today tonight '
     + 'got get gets getting one two three just never ever back down only also people person thing things guy guys man men woman women when then this that what which '
@@ -1078,9 +1110,14 @@
   const SESSION_KEY = 'x-vibe-scroll:tailored-session'; // this tab's session: what you did, inferred
   const SESSION_IDLE = 6 * 36e5; // a session left alone this long starts over (restored tabs)
   const GATE_KEY = 'x-vibe-scroll:search-gate'; // search spacing and X's waits, shared by all tabs
-  // Mix (Taste console): how often a slot is X's own pick, and how much
-  // Tailored avoids clips like the last few. Balanced = the engine's defaults.
-  const MIXES = { focus: { exploreEvery: 12, variety: 0.1 }, balanced: {}, explore: { exploreEvery: 3, variety: 0.35 } };
+  // Familiar <-> New (Taste console, 0..1): how often a slot is X's own pick
+  // (every 12th .. 6th at 0.5 .. 3rd) and how much Tailored avoids clips like
+  // the last few (0.1 .. 0.2 .. 0.35). 0.5 = the engine's defaults.
+  const exploreOpts = (v) => (v <= 0.5
+    ? { exploreEvery: Math.round(12 - 12 * v), variety: 0.1 + 0.2 * v }
+    : { exploreEvery: Math.round(6 - 6 * (v - 0.5)), variety: 0.2 + 0.3 * (v - 0.5) });
+  const OLD_MIX = { focus: 0, balanced: 0.5, explore: 1 }; // 1.0.44-1.0.46 saved a word
+  const unit = (x, lo, hi, d) => (Number.isFinite(+x) && x !== null && x !== '' ? Math.max(lo, Math.min(hi, Math.round(+x * 100) / 100)) : d);
   // Saved choices, as stored (one shape for reading, merging and writing)
   const savedShape = (o) => {
     const typed = cleanList(o?.typed, 40);
@@ -1093,7 +1130,9 @@
       lessWords: cleanList(o?.lessWords, 20),
       hidden,
       hiddenNames: Object.fromEntries(Object.entries(names).filter(([id, h]) => hidden.includes(id) && /^\w{1,15}$/.test(h))),
-      mix: Object.hasOwn(MIXES, o?.mix) ? o.mix : 'balanced',
+      explore: unit(o?.explore ?? OLD_MIX[o?.mix], 0, 1, 0.5), // Familiar <-> New
+      len: unit(o?.len, -1, 1, 0), // clip length: short -1 .. any 0 .. long 1
+      age: unit(o?.age, 0, 1, 0.5), // fresh 0 .. any time 1
     };
   };
   // Three-way merge: what this tab changed since it last read (base -> mine)
@@ -1115,7 +1154,8 @@
     };
     return savedShape({
       typed: list('typed', 40), lessWords: list('lessWords', 20), hidden: list('hidden', 500),
-      levels: map('levels'), hiddenNames: map('hiddenNames'), mix: mine.mix !== base.mix ? mine.mix : theirs.mix,
+      levels: map('levels'), hiddenNames: map('hiddenNames'),
+      ...Object.fromEntries(['explore', 'len', 'age'].map((k) => [k, mine[k] !== base[k] ? mine[k] : theirs[k]])),
     });
   }
   // A post's video length and size, for the engine's form tokens.
@@ -1155,7 +1195,7 @@
       this.lessWords = [...choices.lessWords]; // kept out of searches
       for (const c of choices.hidden) this.profile.hidden.add(c);
       this.hiddenNames = { ...choices.hiddenNames }; // creator id -> @handle
-      this.mix = choices.mix;
+      this.prefs = { explore: choices.explore, len: choices.len, age: choices.age };
       this.corpus = XVSFeatures.corpus();
       for (const w of this.typed) XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, seed: true, words: [w] });
       this.applyLevels();
@@ -1173,7 +1213,7 @@
     },
     // ----- Saved choices, shared by every x.com tab -----
     choicesNow() {
-      return savedShape({ typed: this.typed, levels: Object.fromEntries(this.levels), lessWords: this.lessWords, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames, mix: this.mix });
+      return savedShape({ typed: this.typed, levels: Object.fromEntries(this.levels), lessWords: this.lessWords, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames, ...this.prefs });
     },
     // Merge this tab's changes into storage, then take on the other tabs' changes.
     syncSaved() {
@@ -1200,13 +1240,14 @@
       this.lessWords = [...c.lessWords];
       this.levels = new Map(Object.entries(c.levels));
       this.hiddenNames = { ...c.hiddenNames };
-      this.mix = c.mix;
+      this.prefs = { explore: c.explore, len: c.len, age: c.age };
       this.applyLevels();
     },
-    setMix(m) {
-      if (!Object.hasOwn(MIXES, m)) return;
+    // Familiar <-> New, Length, Age (Taste console).
+    setPref(k, v) {
       this.init();
-      this.mix = m;
+      this.prefs = savedShape({ ...this.prefs, [k]: v });
+      this.prefs = { explore: this.prefs.explore, len: this.prefs.len, age: this.prefs.age };
       this.save();
     },
     // Start this tab's session over now; saved choices stay.
@@ -1297,6 +1338,10 @@
         bookmarked: !!l.bookmarked,
         reposted: !!l.retweeted,
         form: formOf(l.extended_entities?.media),
+        // social context and engagement (reco/features.js): learned and ranked on
+        follows: !!(u?.relationship_perspectives?.following ?? u?.legacy?.following),
+        community: String(t.community_results?.result?.rest_id ?? t.author_community_relationship?.community_results?.result?.rest_id ?? ''),
+        likes: +l.favorite_count || 0, reposts: (+l.retweet_count || 0) + (+l.quote_count || 0), replies: +l.reply_count || 0,
       };
     },
     add(result, entry) {
@@ -1323,6 +1368,10 @@
     // Any other GraphQL response: collect its video posts.
     capture(json) {
       this.init();
+      // A reply you posted (X's CreateTweet answer): weighs like a repost on the post you answered.
+      const made = json?.data?.create_tweet?.tweet_results?.result;
+      const to = (made?.tweet ?? made)?.legacy?.in_reply_to_status_id_str;
+      if (to) this.replied(String(to));
       const walk = (o, depth) => {
         if (!o || typeof o !== 'object' || depth > 40) return;
         if (o.__typename === 'Tweet' && o.rest_id && o.legacy) this.add(o);
@@ -1363,7 +1412,7 @@
         const { order, explore } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
-          opts: { ...XVSCompose.OPTS, ...MIXES[this.mix] },
+          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { len: this.prefs.len, age: this.prefs.age },
         });
         order.forEach((r, i) => this.why.set(r.id, explore?.[i] ? 'x' : 'ranked'));
         if (this.why.size > 600) this.why = new Map([...this.why].slice(-300));
@@ -1555,7 +1604,10 @@
       this.init();
       this.lastActivity = Date.now();
       const top = this.topTags(3).map(([w]) => (w.includes(' ') ? `"${w}"` : w));
-      if (top.length) xSearch.forTopic(`${top.join(' OR ')} filter:videos`, 'top', true);
+      if (top.length) {
+        xSearch.forTopic(`${top.join(' OR ')} filter:videos`, 'top', true);
+        xSearch.forTopic(`${top.join(' OR ')} filter:follows filter:videos`, 'top'); // from people you follow, next in line
+      }
       return top.length;
     },
     // Search words for a post: its hashtags, then its rarest words.
@@ -1593,9 +1645,16 @@
       XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, { words: this.tagWords(it.src) });
       this.save();
     },
+    replied(id) {
+      const it = this.pool.get(id) ?? this.item(id);
+      if (!it || !this.mark('reply', id)) return;
+      XVSProfile.feedback(this.profile, it.rec, 'reply', this.corpus, { words: this.tagWords(it.src) });
+      this.lastActivity = Date.now();
+      this.dirty = true;
+    },
     // First time for this kind on this post this session?
     mark(kind, id) {
-      const key = `${kind === 'like-plus' ? 'lp' : kind.slice(0, 2)}:${id}`; // two letters per kind ('like' and 'like-plus' must differ)
+      const key = `${{ 'like-plus': 'lp', reply: 'rp' }[kind] ?? kind.slice(0, 2)}:${id}`; // two letters per kind (like / like-plus and repost / reply must differ)
       if (this.seeded.has(key)) return false;
       this.seeded.add(key);
       return true;
@@ -1651,7 +1710,7 @@
       step(1);
     },
   };
-  // Algorithmic and Creator: with Skip repeats on, posts and media already
+  // Algorithmic and Creator: with More discovery on, posts and media already
   // served in this feed are taken out of X's next pages before they play, so
   // they are never skipped on screen. A page made only of repeats is kept as
   // is, so X keeps paging and the feed can't corner itself (the on-screen skip
@@ -1782,6 +1841,14 @@
     // Support taken back (Super Like undone, tag removed).
     drop(owner) { if (XVSDiscover.remove(this.d, owner)) this.ctl?.abort(); },
     reset() { this.ctl?.abort(); this.d = XVSDiscover.create(); },
+    // What is sent: the query, limited to recent posts (Age preference: 7 days
+    // when fresh .. 90 days when any time) and without creators you hid.
+    fresh(query) {
+      const days = Math.round(7 + 83 * (tailored.prefs?.age ?? 0.5) ** 2);
+      const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+      const hid = Object.values(tailored.hiddenNames ?? {}).slice(-3).map((h) => `-from:${h}`);
+      return [query, ...hid, `since:${since}`].join(' ');
+    },
     async run(job) {
       if (!job) return;
       this.gateOut(); // claim the slot before the request goes out
@@ -1792,7 +1859,7 @@
         const { id, features, bearer } = await this.getMeta();
         const csrf = document.cookie.match(/(?:^|; )ct0=([^;]+)/)?.[1];
         if (!csrf) throw new Error('not signed in');
-        const variables = { rawQuery: job.query, count: 20, querySource: 'typed_query', product: 'Media', ...(job.cursor && { cursor: job.cursor }) };
+        const variables = { rawQuery: this.fresh(job.query), count: 20, querySource: 'typed_query', product: 'Media', ...(job.cursor && { cursor: job.cursor }) };
         const r = await nativeFetch.call(window, `/i/api/graphql/${id}/SearchTimeline`, {
           method: 'POST',
           credentials: 'include',
@@ -2181,9 +2248,14 @@
   // The popstate listener below is added before X's router, so Back/Forward
   // into the feed can re-enable it in time.
   let viewerBefore = inViewer();
+  let lastClip = null; // { user, id } of the clip on screen, kept for Back
   function addressChanged() {
     const now = inViewer();
     if (viewerBefore && !now && active && !hopping()) refreshDimensions();
+    if (now && currentTweetId() && currentTweetId() !== lastClip?.id) {
+      const post = currentPost();
+      if (post?.user) lastClip = post;
+    }
     viewerBefore = now;
   }
   for (const name of ['pushState', 'replaceState']) {
@@ -2195,8 +2267,15 @@
     };
   }
 
+  // Back out of the feed (browser Back, X's close, V): land on the post of
+  // the clip you were watching, not on the page the feed was opened from.
   addEventListener('popstate', () => {
+    const left = viewerBefore && !inViewer() && active && !hopping() && !settings.off ? lastClip : null;
     addressChanged();
+    if (left && location.pathname.match(statusPath)?.[2] !== left.id) {
+      lastClip = null;
+      setTimeout(() => navigate(`/${left.user}/status/${left.id}`)); // after X's router took the Back
+    }
     if (active && inViewer()) {
       try {
         width.on();
@@ -2439,7 +2518,7 @@
     saveSettings();
   }
 
-  // Skip repeats. A repeat is a post or media id already seen at a different
+  // More discovery (was Skip repeats). A repeat is a post or media id already seen at a different
   // position in the feed. Only forward moves skip; the first video never does.
   const MAX_SKIPS = 6;
   const repeats = {
@@ -2448,7 +2527,10 @@
     lastTop: 0,
     skips: 0,
     served: new Set(), // keys X's pages already brought in this feed
+    seen: new Set(), // keys served in earlier feeds of this tab
     newFeed() {
+      for (const k of this.served) this.seen.add(k);
+      if (this.seen.size > 5000) this.seen = new Set([...this.seen].slice(-3000));
       this.served.clear();
       this.places.clear();
       this.last = null;
@@ -2469,11 +2551,14 @@
       const media = [r, orig?.tweet ?? orig].flatMap((x) => X.mediaOf(x?.legacy ?? x)).map((m) => m?.id_str ?? m?.media_key).filter(Boolean);
       return [`t:${r.rest_id}`, ...media.map((m) => `m:${m}`)];
     },
-    // A feed page (Algorithmic / Creator): drop posts already served in this feed.
+    // More discovery, a feed page (Algorithmic / Creator): posts already served
+    // in this feed are left out; posts served in an earlier feed of this tab
+    // move to the end of the page (still there, just later).
     filterPage(json) {
       const pin = location.pathname.match(statusPath)?.[2];
       if (pin) for (const k of this.keysOf(pin)) this.served.add(k);
       let dropped = 0;
+      let later = 0;
       const find = (o, depth) => {
         if (!o || typeof o !== 'object' || depth > 12) return;
         if (Array.isArray(o.entries) && o.entries.some((e) => e?.entryId)) {
@@ -2484,13 +2569,23 @@
             for (const [e] of repeat) o.entries.splice(o.entries.indexOf(e), 1);
             dropped += repeat.length;
           }
-          for (const [e, k] of keyed) if (o.entries.includes(e)) for (const x of k) this.served.add(x);
+          const kept = keyed.filter(([e]) => o.entries.includes(e));
+          const old = kept.filter(([, k]) => k.some((x) => this.seen.has(x)));
+          if (old.length && old.length < kept.length) {
+            const big = (e) => BigInt(e.sortIndex ?? 0);
+            const vals = kept.map(([e]) => e.sortIndex).sort((x, y) => (BigInt(y) > BigInt(x) ? 1 : BigInt(y) < BigInt(x) ? -1 : 0));
+            const isOld = new Set(old.map(([e]) => e));
+            const byX = kept.map(([e]) => e).sort((x, y) => (big(y) > big(x) ? 1 : big(y) < big(x) ? -1 : 0)); // X's order
+            [...byX.filter((e) => !isOld.has(e)), ...byX.filter((e) => isOld.has(e))].forEach((e, i) => { e.sortIndex = vals[i]; });
+            later += old.length;
+          }
+          for (const [e, k] of kept) for (const x of k) this.served.add(x);
           return;
         }
         for (const k in o) find(o[k], depth + 1);
       };
       find(json, 0);
-      if (dropped) debugLog('Repeats left out of a page', { dropped });
+      if (dropped || later) debugLog('Repeats left out of a page', { dropped, later });
       return json;
     },
     // Called every tick. Returns true when the current video changed.
@@ -2676,7 +2771,7 @@
     minimal: {
       card: 'rgba(0, 0, 0, .4)', capcard: 'transparent', glass: 'none', shadow: 'none',
       fg: '#ffffff', muted: 'rgba(255, 255, 255, .86)', line: 'rgba(255, 255, 255, .3)', soft: 'rgba(0, 0, 0, .32)',
-      hover: 'rgba(255, 255, 255, .14)', press: 'rgba(255, 255, 255, .22)', thumb: '#ffffff', hero: '#ffffff', 'hero-fg': '#000000',
+      hover: 'rgba(255, 255, 255, .14)', press: 'rgba(255, 255, 255, .22)', thumb: '#ffffff', hero: '#ffffff', 'hero-fg': '#000000', 'seg-thumb': '#ffffff', 'seg-on': '#000000',
       menu: 'rgba(0, 0, 0, .74)', 'tip-bg': 'transparent', keycap: 'rgba(255, 255, 255, .2)', 'tag-bg': 'rgba(255, 255, 255, .18)',
     },
     // Minimal rail and folded bar: no panel at all, the halo carries each icon
@@ -2935,7 +3030,7 @@ ${ink}${clear}`;
 
   // Event target, including inside the shadow root.
   const origin = (e) => e.composedPath?.()[0] ?? e.target;
-  const typing = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], .meter[role="slider"]');
+  const typing = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], :is(.meter, .trk)[role="slider"]');
 
   function toggleCollapsed(force) {
     settings.collapsed = typeof force === 'boolean' ? force : !settings.collapsed;
@@ -3057,6 +3152,7 @@ ${ink}${clear}`;
     tailored: '<path d="M4.5 7h9M17.5 7h2M4.5 17h3M11.5 17h8"/><circle cx="15.5" cy="7" r="2"/><circle cx="9.5" cy="17" r="2"/>',
     more: '<path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
     close: '<path d="M7 7l10 10M17 7L7 17"/>',
     search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
     taste: '<path d="M3.5 12.3V4.5a1 1 0 011-1h7.8l8.2 8.2a1 1 0 010 1.4l-7.4 7.4a1 1 0 01-1.4 0z" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.4"/>',
@@ -3302,9 +3398,34 @@ ${ink}${clear}`;
   }
   .chip.more.max { font-weight: 600; }
   .chip.more[aria-expanded="true"] { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.45 * var(--s, 1) * var(--s, 1))); }
-  /* strength of the picked tag: 10 glass steps, set by where you click or drag */
-  .tpow { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(5px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; font-size: calc(11px * var(--ts, 1)); color: var(--muted); }
-  .tpow .tw { flex: 0 1 auto; min-width: 0; max-width: calc(64px * var(--cs, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 600; }
+  /* strength of the picked tag: a small glass pop under it, − / + or 10 steps (click or drag) */
+  .tfield { position: relative; }
+  .tpop {
+    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(168px * var(--cs, 1)); padding: calc(4px * var(--cs, 1));
+    border-radius: var(--r-pill); background: var(--menu, var(--card)); box-shadow: var(--shadow), inset 0 0 0 calc(1px * var(--cs, 1)) var(--line);
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); font-size: calc(11px * var(--ts, 1)); animation: pop .2s var(--out);
+  }
+  .tpop .pm { flex: none; display: grid; place-items: center; width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: var(--hover); color: var(--fg); cursor: pointer; }
+  .tpop .pm svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
+  .tpop .pm:hover, .tpop .pm:focus-visible { background: var(--press); outline: none; }
+  .tpop .meter { height: calc(12px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
+  .tpop b { flex: none; min-width: calc(14px * var(--cs, 1)); text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* Familiar / New, Clip length, Age: a glass track with a few stops */
+  .trange { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; font-size: calc(10.5px * var(--ts, 1)); color: var(--muted); }
+  .trange > span { flex: none; }
+  .trk { position: relative; flex: 1; height: calc(6px * var(--cs, 1)); margin: calc(5px * var(--cs, 1)) 0; border-radius: var(--r-pill); background: var(--soft); box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--line); cursor: pointer; touch-action: none; outline: none; }
+  .trk::before { content: ""; position: absolute; inset: calc(-8px * var(--cs, 1)) 0; } /* a bigger target */
+  .trk i { position: absolute; inset: 0 auto 0 0; width: calc(var(--v, .5) * 100%); border-radius: inherit; background: linear-gradient(90deg, hsl(var(--acid-lime) / .45), hsl(var(--acid-cyan) / .9)); }
+  .trk b { position: absolute; top: 50%; left: calc(var(--v, .5) * (100% - 12px * var(--cs, 1)) + 6px * var(--cs, 1)); width: calc(12px * var(--cs, 1)); height: calc(12px * var(--cs, 1)); border-radius: 50%; background: var(--hero); box-shadow: var(--seg-thumb-shadow); transform: translate(-50%, -50%); transition: left .15s var(--out); }
+  .trk.mid i { display: none; } /* two-sided: no fill */
+  .trk.drag b { transition: none; }
+  .trk:focus-visible b { box-shadow: 0 0 0 calc(2px * var(--cs, 1)) var(--muted); }
+  .trhint { padding-top: 0; font-size: calc(10.5px * var(--ts, 1)); }
+  .ttabs { margin-bottom: calc(2px * var(--cs, 1)); }
+  .chip.tog { --c: var(--line); padding-right: calc(7px * var(--cs, 1)); background: transparent; border: 0; font: inherit; font-size: calc(11.5px * var(--ts, 1)); cursor: pointer; }
+  .chip.tog svg { display: none; width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: hsl(var(--acid-ring)); }
+  .chip.tog[aria-checked="true"] { --c: hsl(var(--acid-ring) / .7); background: hsl(var(--acid-ring) / .12); }
+  .chip.tog[aria-checked="true"] svg { display: block; }
   .meter {
     flex: 1; display: flex; gap: calc(2px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)); border-radius: calc(5px * var(--cs, 1));
     background: var(--soft); box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--line); cursor: pointer; touch-action: none; outline: none;
@@ -3344,8 +3465,7 @@ ${ink}${clear}`;
     color: var(--muted); font: inherit; font-size: calc(11px * var(--ts, 1)); font-weight: 600; cursor: pointer; transition: background .2s, color .2s;
   }
   .mix button:hover { color: var(--fg); }
-  .mix button[aria-checked="true"] { background: var(--seg-thumb, var(--thumb)); color: var(--seg-on, var(--fg)); box-shadow: var(--seg-thumb-shadow); }
-  .tmix { padding-top: calc(4px * var(--cs, 1)); }
+  .mix button[aria-checked="true"], .ttabs button[aria-selected="true"] { background: var(--seg-thumb, var(--thumb)); color: var(--seg-on, var(--fg)); box-shadow: var(--seg-thumb-shadow); }
   /* why the clip on screen is here */
   .twhy { display: flex; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-row); background: var(--hover); font-size: calc(11px * var(--ts, 1)); }
   .twhy b { flex: none; font-weight: 700; }
@@ -3802,18 +3922,20 @@ ${ink}${clear}`;
     // The Taste box: what Tailored has learned, as tags you can edit.
     let tasteSeen = new Set();
     let tasteTune = null; // the More tag whose strength is open
+    let tasteOrder = null; // More tags' order, frozen while one is adjusted
+    let tasteTab = 'steer';
     // While the box is open it follows along; never while you type in it.
     function refreshTaste() {
       if (!tastePop || tastePop.hidden) return;
-      if (tastePop.querySelector('.meter.drag')) return; // never under a drag
+      if (tastePop.querySelector('.meter.drag, .trk.drag')) return; // never under a drag
       const typingIn = tastePop.querySelector('input:focus');
       if (typingIn?.value) return;
       const ph = typingIn?.placeholder;
-      const onMeter = !!tastePop.querySelector('.meter:focus');
+      const onMeter = tastePop.querySelector('.meter:focus') ? '.meter' : tastePop.querySelector('.trk:focus')?.getAttribute('aria-label');
       renderTaste(true);
       placeMenus();
       if (ph) tastePop.querySelector(`input[placeholder="${ph}"]`)?.focus({ preventScroll: true });
-      if (onMeter) tastePop.querySelector('.meter')?.focus({ preventScroll: true });
+      if (onMeter) tastePop.querySelector(onMeter === '.meter' ? '.meter' : `.trk[aria-label="${onMeter}"]`)?.focus({ preventScroll: true });
     }
     // The Taste console: what steers Tailored, all editable in place.
     //   More of: tag field; click a tag to set its strength 1-10 on a 10-step bar
@@ -3843,19 +3965,111 @@ ${ink}${clear}`;
         box.onclick = (e) => { if (e.target === box) input.focus(); };
         return box;
       };
+      // A glass slider with a few stops: the stop under the pointer is the
+      // value, saved once on release; arrow keys step.
+      const range = (label, ends, value, stops, hint, onSet, centred) => {
+        const at = (v) => stops.indexOf(stops.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)));
+        let i = at(value);
+        const fill = el('i', {});
+        const knob = el('b', {});
+        const note = el('div', { class: 'tnone trhint' });
+        const track = el('div', { class: `trk${centred ? ' mid' : ''}`, role: 'slider', tabindex: '0', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(stops.length - 1) }, fill, knob);
+        const paint = (k) => {
+          const f = k / (stops.length - 1);
+          track.style.setProperty('--v', String(f));
+          track.setAttribute('aria-valuenow', String(k));
+          track.setAttribute('aria-valuetext', hint(stops[k]));
+          note.textContent = hint(stops[k]);
+        };
+        const commit = (k) => { paint(k); if (k !== i) { i = k; onSet(stops[k]); } };
+        const pos = (e) => { const r = track.getBoundingClientRect(); return clamp(Math.round(((e.clientX - r.left) / r.width) * (stops.length - 1)), 0, stops.length - 1); };
+        let pending = i;
+        track.addEventListener('pointerdown', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          track.focus({ preventScroll: true });
+          track.setPointerCapture?.(e.pointerId);
+          track.classList.add('drag');
+          pending = pos(e); paint(pending);
+        });
+        track.addEventListener('pointermove', (e) => { if (track.classList.contains('drag')) { pending = pos(e); paint(pending); } });
+        const end = () => { if (!track.classList.contains('drag')) return; track.classList.remove('drag'); commit(pending); };
+        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) track.addEventListener(t, end);
+        track.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+          if (d) { e.preventDefault(); commit(clamp(i + d, 0, stops.length - 1)); }
+          if (e.key === 'Escape') closeAll(true);
+        });
+        paint(i);
+        return [el('div', { class: 'trange' }, el('span', {}, ends[0]), track, el('span', {}, ends[1])), note];
+      };
+      const tab = el('div', { class: 'mix ttabs', role: 'tablist', 'aria-label': 'Taste' }, ...[['steer', 'Steer'], ['filter', 'Filter']].map(([t, name]) => {
+        const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(tasteTab === t), 'aria-checked': String(tasteTab === t), 'data-tab': t }, name);
+        b.onclick = (e) => { tasteTab = t; tasteTune = null; redraw(); if (!e.detail) refocus(`[data-tab="${t}"]`); }; // keyboard: keep focus
+        return b;
+      }));
+      const noted = [...tailored.profile.posts.values()].filter((e) => !e.saved).length;
+      const reset = el('button', { type: 'button', class: 'tlink' }, 'Start over');
+      reset.onclick = () => {
+        if (reset.dataset.sure) { tailored.resetSession(); redraw(); return; }
+        reset.dataset.sure = '1';
+        reset.textContent = 'Sure? Start over';
+        setTimeout(() => { if (reset.isConnected) { delete reset.dataset.sure; reset.textContent = 'Start over'; } }, 3000);
+      };
+      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Learned from ${noted} video${noted === 1 ? '' : 's'} in this tab` : 'Nothing learned yet in this tab'), reset);
+      const pr = tailored.prefs;
+      const nth = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
+
+      if (tasteTab === 'filter') {
+        const lessChips = tailored.lessWords.map((w) => chip(w, 'less', () => tailored.removeLess(w)));
+        const hidden = [...tailored.profile.hidden];
+        const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
+        const queries = xSearch.queries();
+        const words = (q) => q.replace(/\s*filter:\w+/g, '').replace(/\s+-\S+/g, '').trim().split(' OR ').join(' · ') + (/filter:follows/.test(q) ? ' · people you follow' : ''); // exclusions stay out of sight
+        const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(words(q), 'q', () => xSearch.removeQuery(q), `search ${words(q)}`)));
+        const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
+        go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
+        const disc = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(!!settings.skipRepeats) }, svg(P.check), el('span', { class: 'ct' }, 'More discovery'));
+        disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.tog'); };
+        const days = Math.round(7 + 83 * pr.age ** 2);
+        tastePop.replaceChildren(
+          tab,
+          el('div', { class: 'grp' }, 'Clip length'),
+          ...range('Clip length', ['Short', 'Long'], pr.len, [-1, -0.5, 0, 0.5, 1],
+            (v) => ({ '-1': 'Short clips first', '-0.5': 'Shorter clips a bit first', 0: 'Any length', 0.5: 'Longer clips a bit first', 1: 'Long clips first' })[v], (v) => tailored.setPref('len', v), true),
+          el('div', { class: 'grp' }, 'Age'),
+          ...range('Age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
+            (v) => `${v < 0.5 ? 'Newest first' : v === 0.5 ? 'Newer first' : v < 1 ? 'Age matters little' : 'Any age'} · searches the last ${Math.round(7 + 83 * v ** 2)} days`, (v) => tailored.setPref('age', v)),
+          el('div', { class: 'grp' }, 'Less of'),
+          field(lessChips, 'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.length ? () => tailored.removeLess(tailored.lessWords[tailored.lessWords.length - 1]) : null),
+          ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
+          el('div', { class: 'chips' }, disc),
+          el('div', { class: 'tnone' }, settings.skipRepeats ? 'New clips first; clips you’ve seen move back.' : 'X’s order, repeats included.'),
+          el('div', { class: 'grp' }, 'Searching on X', el('i', {}, `last ${days} days`)),
+          queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing right now'),
+          go,
+          foot,
+        );
+        return;
+      }
+
+      // Steer: This clip, Familiar <-> New, More of (strength pops under the tag), From this video
       const top = tailored.topTags(32);
       const levelOf = (w, v) => tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
       if (tasteTune && !top.some(([w]) => w === tasteTune)) tasteTune = null;
+      // strongest first; frozen while a tag is being adjusted so it doesn't slip away
+      const rank = top.map(([w, v], i) => [w, v, levelOf(w, v), i]).sort((a, b) => b[2] - a[2] || a[3] - b[3]);
+      if (!tasteTune || !tasteOrder) tasteOrder = rank.map(([w]) => w);
+      const sorted = tasteTune ? [...rank].sort((a, b) => (tasteOrder.indexOf(a[0]) + 1 || 1e3) - (tasteOrder.indexOf(b[0]) + 1 || 1e3)) : rank;
       const tuneSel = (w) => `.chip[data-tag="${w.replace(/["\\]/g, '\\$&')}"]`;
-      const moreChips = top.map(([w, v]) => {
-        const level = levelOf(w, v);
+      const moreChips = sorted.map(([w, , level]) => {
         const c = chip(w, 'more', () => tailored.removeMore(w));
         c.style.setProperty('--s', String(level / 10));
         if (level === 10) c.classList.add('max');
         c.insertBefore(el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)), c.lastChild);
         Object.assign(c.dataset, { tag: w });
         for (const [k, v2] of Object.entries({ tabindex: '0', role: 'button', 'aria-label': `${w}, strength ${level} of 10`, 'aria-expanded': String(tasteTune === w) })) c.setAttribute(k, v2);
-        const tune = (byKey) => { tasteTune = tasteTune === w ? null : w; redraw(); if (byKey) refocus(tasteTune ? '.meter' : tuneSel(w)); };
+        const tune = (byKey) => { tasteTune = tasteTune === w ? null : w; redraw(); if (byKey) refocus(tasteTune ? '.tpop .meter' : tuneSel(w)); };
         c.onclick = (e) => { if (!e.target.closest('.x')) tune(false); };
         c.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tune(true); }
@@ -3864,25 +4078,26 @@ ${ink}${clear}`;
         if (live && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
         return c;
       });
-      // Strength of the picked tag: the step under the pointer is the level.
-      // Dragging only moves the bar; the level is saved once, on release.
-      let power = null;
+      tasteSeen = new Set(top.map(([w]) => w));
+      // The picked tag's strength, in a small glass pop right under it:
+      // − / + step, or click / drag a step (saved on release).
+      let pop = null;
       if (tasteTune) {
         const w = tasteTune;
-        let level = levelOf(w, top.find(([t]) => t === w)[1]);
-        const steps = Array.from({ length: 10 }, (_, i) => el('i', {}));
-        const num = el('b', {}, `${level}/10`);
+        let level = sorted.find(([t]) => t === w)[2];
+        const steps = Array.from({ length: 10 }, () => el('i', {}));
+        const num = el('b', {}, String(level));
         const meter = el('div', { class: 'meter', role: 'slider', tabindex: '0', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10' }, ...steps);
         const paint = (n) => {
           steps.forEach((s2, i) => { s2.classList.toggle('on', i < n); s2.style.setProperty('--p', String((i + 1) / 10)); });
           meter.setAttribute('aria-valuenow', String(n));
-          num.textContent = `${n}/10`;
+          num.textContent = String(n);
           const c = tastePop.querySelector(tuneSel(w));
           c?.style.setProperty('--s', String(n / 10));
           c?.classList.toggle('max', n === 10);
           if (c?.querySelector('.lv')) c.querySelector('.lv').textContent = String(n);
         };
-        const commit = (n) => { if (n !== level) { level = n; tailored.adjustTag(w, n); } paint(n); };
+        const commit = (n) => { n = clamp(n, 1, 10); if (n !== level) { level = n; tailored.adjustTag(w, n); } paint(n); };
         const at = (e) => { const r = meter.getBoundingClientRect(); return clamp(Math.ceil(((e.clientX - r.left) / r.width) * 10), 1, 10); };
         let pending = level;
         meter.addEventListener('pointerdown', (e) => {
@@ -3894,28 +4109,28 @@ ${ink}${clear}`;
         });
         meter.addEventListener('pointermove', (e) => { if (meter.classList.contains('drag')) { pending = at(e); paint(pending); } });
         const end = () => { if (!meter.classList.contains('drag')) return; meter.classList.remove('drag'); commit(pending); };
-        meter.addEventListener('pointerup', end);
-        meter.addEventListener('pointercancel', end);
-        meter.addEventListener('lostpointercapture', end);
+        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) meter.addEventListener(t, end);
+        const close = () => { tasteTune = null; redraw(); refocus(tuneSel(w)); };
         meter.addEventListener('keydown', (e) => {
           e.stopPropagation();
           const n = { ArrowRight: level + 1, ArrowUp: level + 1, ArrowLeft: level - 1, ArrowDown: level - 1, Home: 1, End: 10 }[e.key];
-          if (n !== undefined) { e.preventDefault(); commit(clamp(n, 1, 10)); }
+          if (n !== undefined) { e.preventDefault(); commit(n); }
           if (e.key >= '1' && e.key <= '9') { e.preventDefault(); commit(+e.key); }
           if (e.key === '0') { e.preventDefault(); commit(10); }
-          if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); tasteTune = null; redraw(); refocus(tuneSel(w)); }
+          if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); }
         });
+        const step = (d, label, icon) => {
+          const b = el('button', { type: 'button', class: 'pm', 'aria-label': `${label} ${w}` }, svg(icon));
+          b.onclick = (e) => { e.stopPropagation(); commit(level + d); };
+          return b;
+        };
         paint(level);
-        power = el('div', { class: 'tpow' }, el('span', { class: 'tw' }, w), meter, num);
+        pop = el('div', { class: 'tpop', role: 'group', 'aria-label': `${w} strength` }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num);
+        pop.addEventListener('click', (e) => e.stopPropagation());
       }
-      tasteSeen = new Set(top.map(([w]) => w));
-      const lessChips = tailored.lessWords.map((w) => chip(w, 'less', () => tailored.removeLess(w)));
-      const hidden = [...tailored.profile.hidden];
-      const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
-      const queries = xSearch.queries();
-      const words = (q) => q.replace(/\s*filter:videos$/, '').replace(/\s+-\S+/g, '').trim(); // exclusions stay out of sight
-      const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(words(q).split(' OR ').join(' · '), 'q', () => xSearch.removeQuery(q), `search ${words(q)}`)));
+      const reason = tailored.reason(currentTweetId());
       const current = tailored.pool.get(currentTweetId());
+      const queries = xSearch.queries();
       const suggestions = [...new Set(tailored.tagWords(current?.src).map((w) => w.replace(/^#/, '')))]
         .filter((w) => !top.some(([tag]) => tag === w) && !tailored.lessWords.includes(w) && !queries.includes(`${w} filter:videos`)).slice(0, 4);
       const tbtn = (icon, text, label, onClick) => {
@@ -3926,40 +4141,26 @@ ${ink}${clear}`;
       const suggestionRows = suggestions.map((w) => el('div', { class: 'trow' }, el('span', { class: 'tw' }, w),
         tbtn(P.plus, 'Tag', `Add ${w} to More of`, () => tailored.addMore(w)),
         tbtn(P.search, 'Search', `Search ${w} once`, () => xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true))));
-      const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
-      go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
-      // Mix: how far Tailored strays from your taste
-      const MIX_LABEL = { focus: ['Focus', 'Mostly your tags'], balanced: ['Balanced', 'Your tags, some of X’s picks'], explore: ['Explore', 'Lots of X’s picks and new topics'] };
-      const mix = el('div', { class: 'mix', role: 'radiogroup', 'aria-label': 'Mix' }, ...Object.keys(MIX_LABEL).map((m) => {
-        const b = el('button', { type: 'button', role: 'radio', 'aria-checked': String(tailored.mix === m), 'data-mix': m }, MIX_LABEL[m][0]);
-        b.onclick = () => { tailored.setMix(m); redraw(); refocus(`[data-mix="${m}"]`); };
-        return b;
-      }));
-      const reason = tailored.reason(currentTweetId());
-      const noted = [...tailored.profile.posts.values()].filter((e) => !e.saved).length;
-      const reset = el('button', { type: 'button', class: 'tlink' }, 'Start over');
-      reset.onclick = () => {
-        if (reset.dataset.sure) { tailored.resetSession(); redraw(); return; }
-        reset.dataset.sure = '1';
-        reset.textContent = 'Sure? Start over';
-        setTimeout(() => { if (reset.isConnected) { delete reset.dataset.sure; reset.textContent = 'Start over'; } }, 3000);
-      };
+      const more = field(moreChips, top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null);
+      if (pop) more.append(pop);
       tastePop.replaceChildren(
-        mix,
-        el('div', { class: 'tnone tmix' }, MIX_LABEL[tailored.mix][1]),
+        tab,
         ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'This clip'), el('span', {}, reason))] : []),
-        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, tasteTune ? 'drag or click a step' : 'click a tag for strength')] : [])),
-        field(moreChips, top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null),
-        ...(power ? [power] : []),
-        el('div', { class: 'grp' }, 'Less of'),
-        field(lessChips, 'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.length ? () => tailored.removeLess(tailored.lessWords[tailored.lessWords.length - 1]) : null),
-        ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
+        ...range('Familiar or new', ['Familiar', 'New'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
+          (v) => `X’s own pick every ${nth(exploreOpts(v).exploreEvery)} clip`, (v) => tailored.setPref('explore', v)),
+        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, tasteTune ? '− / + or drag' : 'click a tag for strength')] : [])),
+        more,
         ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once')), ...suggestionRows] : []),
-        el('div', { class: 'grp' }, 'Searching on X'),
-        queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing right now'),
-        go,
-        el('div', { class: 'tfoot' }, el('span', {}, noted ? `Learned from ${noted} video${noted === 1 ? '' : 's'} in this tab` : 'Nothing learned yet in this tab'), reset),
+        foot,
       );
+      if (pop) { // under the picked tag, over what follows (nothing moves while you adjust)
+        const c = more.querySelector(tuneSel(tasteTune));
+        const left = clamp(c.offsetLeft + c.offsetWidth / 2 - pop.offsetWidth / 2, 4, more.clientWidth - pop.offsetWidth - 4);
+        pop.style.left = `${left}px`;
+        pop.style.top = `${c.offsetTop + c.offsetHeight + 4}px`;
+      }
+      if (pop) tastePop.onclick = (e) => { if (tasteTune && !e.target.closest('.tpop, .chip.more')) { tasteTune = null; redraw(); } };
+      else tastePop.onclick = null;
     }
     // A small dot on More / Less flashes once: noted (green) or less (red).
     function noteDot(kind) {
@@ -4125,7 +4326,7 @@ ${ink}${clear}`;
       if (pop === panel) { view = 'main'; mainView.hidden = false; subView.hidden = true; syncPanel(); }
       button?.setAttribute('aria-expanded', 'true');
       placeMenus();
-      (pop.querySelector('.menurow, [role="slider"]') ?? pop)?.focus({ preventScroll: true });
+      (pop.classList.contains('tastebox') ? pop : pop.querySelector('.menurow, [role="slider"]') ?? pop)?.focus({ preventScroll: true }); // Taste: keys keep driving the video
     }
     function closeAll(refocus) {
       for (const [pop, button] of menus()) {
@@ -4388,7 +4589,7 @@ ${ink}${clear}`;
       lookValue = el('span', { class: 'mv' });
       qualityValue = el('span', { class: 'mv' });
       skipRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
-        svg(P.repeat), el('span', { class: 'mt' }, 'Skip repeats'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+        svg(P.repeat), el('span', { class: 'mt' }, 'More discovery'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       skipRow.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); };
       barRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.line), el('span', { class: 'mt' }, 'Progress bar'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
@@ -4517,7 +4718,7 @@ ${ink}${clear}`;
               [P.related, 'Algorithmic', 'X picks videos like this'],
               [P.tailored, 'Tailored', 'X’s videos re-ranked here by your Super Likes (+) and Less (−)'],
               [P.creator, 'Creator', 'This account’s feed, then back'],
-              [P.repeat, 'Skip repeats', 'Skips what you’ve seen'],
+              [P.repeat, 'More discovery', 'New clips first; what you’ve seen moves back'],
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],

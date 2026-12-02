@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.47 (2026-12-02, test build)
+
+- Taste console in two tabs:
+  - **Steer:** This clip, Familiar ↔ New slider (replaces Focus / Balanced / Explore; 5 stops, X's own pick every 12th … 3rd clip; your old Mix carries over), More of, From this video.
+  - **Filter:** Clip length (short ↔ long), Age (fresh ↔ any time), Less of, hidden creators, More discovery, Searching on X.
+  - More of tags are sorted strongest first. Clicking a tag opens a small pop right under it with − / + and the 10-step bar. The order stays put while it is open and re-sorts when you close it, so the tag doesn't slip away. Glow still shows strength.
+- Skip repeats is now **More discovery:** clips served in this feed stay out of X's next pages; clips from an earlier feed in this tab move to the end of the page instead of being skipped. Scroll-back still replays.
+- Fresher, wider discovery (Tailored):
+  - Freshness counts more: weight 0.3 by default (was 0.15), halving every 24 h (was 48 h); the Age slider sets it from 0.6 to 0.
+  - Fast-rising clips rank higher (likes, reposts and replies per hour since posting).
+  - People you follow rank a little higher, and posts from people you follow or in an X Community are learned like topics.
+  - Searches look only at the last 7–90 days (Age slider; 28 by default), leave out up to 3 hidden creators, and "Search my top tags" also searches people you follow. Next pages are fetched every 30 s at most (was 1 min), one per feed page.
+- A reply you post counts like a repost on that clip; opening its comments counts a bit more (0.1, was 0.05).
+- Back (browser Back, X's close, V) lands on the post of the clip you were watching, not the page the feed was opened from.
+- Fix: the Taste box no longer takes the arrow keys on open; it gets focus itself so keys keep driving the video.
+
+## 1.0.46 (2026-12-02, test build)
+
+- Minimal look: the chosen Mix button (Focus / Balanced / Explore) was white text on a white thumb; now dark text, like the feed switch.
+
 ## 1.0.45 (2026-12-02, test build)
 
 - Taste console, More of: a tag's strength is no longer set by scrolling (the wheel's speed made it jump mid-scroll). Click a tag to open a 10-step strength bar under the field: click or drag to a step, the level is saved once when you let go; arrow keys, 1–9 and 0 (= 10) work too. Click the tag again, Enter or Escape closes it.

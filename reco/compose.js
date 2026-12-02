@@ -21,8 +21,8 @@ const XVSCompose = (() => {
   }
 
   // candidates: records (new page + cache); returns { order: [rec], explore: [bool], cold }
-  function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights, offset = 0 }) {
-    const ctx = R.context(profile, corpus, now, pageSize, weights);
+  function compose({ candidates, recent = [], shown = new Set(), profile, corpus, now, pageSize, slots, opts = OPTS, weights, prefs, offset = 0 }) {
+    const ctx = R.context(profile, corpus, now, pageSize, weights, prefs);
     const cold = profile.feedbacks === 0 && !profile.likes;
     let cand = candidates.filter((r) => !shown.has(r.id) && !profile.hidden.has(r.creator));
     if (cold) cand = cand.filter((r) => Number.isFinite(r.xRank)); // X's own page only

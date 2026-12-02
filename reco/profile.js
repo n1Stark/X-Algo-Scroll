@@ -5,7 +5,8 @@
 //   - Super Like = +1 and Less (topic) = -1: explicit, they win over the rest;
 //   - passive signals (like, bookmark, repost, watched) combine with
 //     diminishing returns and stop at PASSIVE_CAP;
-//   - curiosity (comments opened, profile visited) adds at most CURIOUS_CAP;
+//   - a reply you wrote counts like a repost; curiosity (comments opened,
+//     profile visited) adds at most CURIOUS_CAP;
 //   - a quick skip is a small minus, only when nothing positive was seen.
 // Two layers are rebuilt from the ledger:
 //   session = every entry at its value; recent = the same, halved for every
@@ -17,7 +18,7 @@ const XVSProfile = (() => {
   const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
   const RECENT_HALF = 4; // posts
   const PASSIVE_CAP = 0.5; // a Super Like is 1
-  const CURIOUS_CAP = 0.05;
+  const CURIOUS_CAP = 0.1;
   const CREATOR_PASSIVE_CAP = 0.15;
   const MAX_POSTS = 200;
   // kind: [class, topic amount, creator delta]
@@ -28,9 +29,10 @@ const XVSProfile = (() => {
     'like-plus': ['passive', 0.05, 0],
     bookmark: ['passive', 0.5, 0.15],
     repost: ['passive', 0.6, 0.2],
+    reply: ['passive', 0.6, 0.25],
     watched: ['passive', 0.1, 0.03], // scaled by clip length (watch.js)
     skip: ['passive', -0.1, -0.02],
-    comments: ['curious', 0.05, 0],
+    comments: ['curious', 0.1, 0],
     profile: ['curious', 0.05, 0.1],
   };
 

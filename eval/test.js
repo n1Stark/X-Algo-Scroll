@@ -226,7 +226,7 @@ test('weak evidence stays weak: one "watched" is far below one Super Like (no fu
   const curious = P.create();
   P.feedback(curious, recs.a0, 'comments', c);
   P.feedback(curious, recs.a0, 'profile', c);
-  assert.ok(match(curious, c, recs.a0).liked < 0.06); // curiosity is tightly bounded
+  assert.ok(match(curious, c, recs.a0).liked < 0.1); // curiosity is tightly bounded (1.0.47: cap 0.1)
 });
 test('undo after other evidence removes the remaining contribution exactly, with no opposite preference', () => {
   const { c, recs } = world();
@@ -378,4 +378,47 @@ test('removing a search invalidates its running result without removing other qu
   assert.strictEqual(D.removeQuery(d, 'remove'), job);
   assert.strictEqual(D.current(d, job), false);
   assert.deepStrictEqual(d.queue.map(entry => entry.query), ['keep']);
+});
+
+// 1.0.47: discovery signals and the Filter preferences
+test('a reply you wrote counts like a repost; opening comments stays small', () => {
+  const { c, recs } = world();
+  const reply = P.create();
+  P.feedback(reply, recs.a0, 'reply', c);
+  const repost = P.create();
+  P.feedback(repost, recs.a0, 'repost', c);
+  const opened = P.create();
+  P.feedback(opened, recs.a0, 'comments', c);
+  const lr = match(reply, c, recs.a0).liked;
+  assert.ok(Math.abs(lr - match(repost, c, recs.a0).liked) < 1e-9);
+  assert.ok(match(opened, c, recs.a0).liked < lr / 3);
+});
+test('buzz: engagement per hour, 0..1, fresh and busy beats old and busy', () => {
+  const now = Date.parse('2026-12-02T12:00:00Z');
+  const fresh = F.buzz({ likes: 500, reposts: 50, replies: 20, createdAt: now - 36e5 }, now);
+  const old = F.buzz({ likes: 500, reposts: 50, replies: 20, createdAt: now - 30 * 864e5 }, now);
+  assert.ok(fresh > old && fresh <= 1 && old >= 0, `${fresh} ${old}`);
+  assert.strictEqual(F.buzz({ createdAt: now }, now), 0);
+});
+test('people you follow and Communities become learnable tokens', () => {
+  const a = F.terms({ text: 'x', follows: true, community: '123' });
+  assert.ok(a.has('~follows') && a.has('~community:123'));
+  assert.ok(!F.terms({ text: 'x' }).has('~follows'));
+});
+test('Filter preferences: Age moves freshness, Length favours short or long clips', () => {
+  const R = E.rank;
+  const { c, recs } = world();
+  const p = P.create();
+  P.feedback(p, recs.a0, 'more', c);
+  const now = Date.now();
+  const base = { ...recs.b0, createdAt: now - 3600e3, xRank: Infinity };
+  const s = (prefs, rec) => R.score(R.context(p, c, now, 12, undefined, prefs), rec).total;
+  const old = { ...base, createdAt: now - 20 * 864e5 };
+  assert.ok(s({ age: 0 }, base) - s({ age: 0 }, old) > s({ age: 1 }, base) - s({ age: 1 }, old));
+  assert.ok(Math.abs(s({ age: 1 }, base) - s({ age: 1 }, old)) < 1e-9);
+  const short = { ...base, dur: 8e3 };
+  const long = { ...base, dur: 240e3 };
+  assert.ok(s({ len: -1 }, short) > s({ len: -1 }, long));
+  assert.ok(s({ len: 1 }, long) > s({ len: 1 }, short));
+  assert.ok(Math.abs(s({ len: 0 }, short) - s({ len: 0 }, long)) < 1e-9);
 });

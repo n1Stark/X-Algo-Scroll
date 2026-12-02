@@ -3,9 +3,11 @@
 // Input post (built by the X adapter):
 //   { id, creator, text, hashtags: [], lang, createdAt (ms), xRank,
 //     bio (creator's profile text, optional), mentions: [] (optional),
-//     form: { dur (ms), w, h } (optional, the video's length and size) }
+//     form: { dur (ms), w, h } (optional, the video's length and size),
+//     follows (you follow the creator), community (id of the X Community it
+//     was posted in), likes / reposts / replies / views (counts, optional) }
 // Output record:
-//   { id, creator, lang, createdAt, xRank, slots: Int32Array, tf: Float32Array }
+//   { id, creator, lang, createdAt, xRank, quality, buzz, follows, dur, slots: Int32Array, tf: Float32Array }
 // Terms are hashed into DIM slots (feature hashing), so any language works
 // with no dictionary. Weights become TF-IDF at scoring time (see vector()).
 const XVSFeatures = (() => {
@@ -77,7 +79,19 @@ const XVSFeatures = (() => {
       add(`~shape:${r < 0.8 ? 'tall' : r <= 1.25 ? 'square' : 'wide'}`, FORM_WEIGHT);
       add(`~q:${quality(f)}`, FORM_WEIGHT);
     }
+    // Social context, learned like a topic: people you follow, a Community.
+    if (post.follows) add('~follows', FORM_WEIGHT);
+    if (post.community) add(`~community:${post.community}`);
     return tf;
+  }
+
+  // How fast a post is gathering likes, reposts and replies, 0..1:
+  // engagement per hour since posting, log-scaled (about 1 at 2,000 an hour).
+  function buzz(post, now) {
+    const n = (+post.likes || 0) + 2 * (+post.reposts || 0) + 3 * (+post.replies || 0);
+    if (!(n > 0) || !post.createdAt) return 0;
+    const hours = Math.max(0.5, ((now ?? Date.now()) - post.createdAt) / 36e5);
+    return Math.min(1, Math.log10(1 + n / hours) / 3.3);
   }
 
   function extract(post) {
@@ -95,6 +109,9 @@ const XVSFeatures = (() => {
       createdAt: +post.createdAt || 0,
       xRank: Number.isFinite(post.xRank) ? post.xRank : Infinity,
       quality: post.form?.w > 0 && post.form?.h > 0 ? QUALITY_SCORE[quality(post.form)] : 0.5, // 0..1, unknown = 0.5
+      buzz: buzz(post),
+      follows: !!post.follows,
+      dur: +post.form?.dur || 0,
       slots,
       tf,
     };
@@ -142,6 +159,6 @@ const XVSFeatures = (() => {
     return dot;
   }
 
-  return { DIM, hash, words, terms, extract, corpus, addToCorpus, vector, similarity };
+  return { DIM, hash, words, terms, buzz, extract, corpus, addToCorpus, vector, similarity };
 })();
 if (typeof module !== 'undefined') module.exports = XVSFeatures;
