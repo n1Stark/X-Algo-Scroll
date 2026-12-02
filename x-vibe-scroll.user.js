@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.89
+// @version      1.0.90
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.89'; // keep in step with @version
+  const VERSION = '1.0.90'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1378,7 +1378,35 @@
       if (res.status >= 400 && res.status < 500) e.retired = true; // this query is refused: don't repeat it
     }
 
-    return { OPTS, create, add, remove, removeQuery, next, current, done };
+    // Auto search tags: the few strongest taste-meter tags that Tailored searches
+    // for on its own, refreshed as your taste moves. Pure: no network.
+    //   current:    [{ w, weight, since }], the tags searched now
+    //   candidates: [[w, weight]], strongest first (topTags: learned weights and
+    //               your tag levels; Less of, hidden and muted words already left out)
+    // A tag that left the candidates (removed, moved to Less of) goes at once.
+    // Otherwise a tag holds its place for a while after it joined: 3 min for a
+    // weak tag up to 12 min for the strongest. After that a challenger replaces
+    // the weakest one only when it is clearly stronger (x1.25), so close
+    // rivals don't swap back and forth.
+    const ROTATE = { size: 3, holdMin: 18e4, holdMax: 72e4, margin: 1.25 };
+    function rotate(current, candidates, now, o = ROTATE) {
+      const weightOf = new Map(candidates.filter(([, v]) => v > 0));
+      const top = Math.max(0, ...weightOf.values()) || 1;
+      const set = current.filter((t) => weightOf.has(t.w)).map((t) => ({ ...t, weight: weightOf.get(t.w) }));
+      const hold = (t) => o.holdMin + (o.holdMax - o.holdMin) * Math.min(1, t.weight / top);
+      const rivals = [...weightOf].filter(([w]) => !set.some((t) => t.w === w));
+      for (const [w, weight] of rivals) {
+        if (set.length < o.size) { set.push({ w, weight, since: now }); continue; }
+        const free = set.filter((t) => now - t.since >= hold(t)).sort((a, b) => a.weight - b.weight)[0];
+        if (!free || weight <= free.weight * o.margin) break; // rivals only get weaker from here
+        set[set.indexOf(free)] = { w, weight, since: now };
+      }
+      set.sort((a, b) => b.weight - a.weight);
+      const key = (s) => s.map((t) => t.w).sort().join('|');
+      return { set, changed: key(set) !== key(current) };
+    }
+
+    return { OPTS, ROTATE, create, add, remove, removeQuery, next, current, done, rotate };
   })();
   // </reco>
 
@@ -1557,6 +1585,8 @@
       this.why = new Map(); // post id -> 'x' (X's pick) | 'ranked'
       this.groups = null;
       this.communities = new Set(); // related Communities already searched this session
+      this.auto = []; // auto search tags from the taste meter: [{ w, weight, since }]
+      this.autoAt = 0;
       if (old) this.save();
     },
     // ----- Saved choices, shared by every x.com tab -----
@@ -1895,6 +1925,7 @@
         });
         this.recent = this.recent.slice(-20);
       }
+      this.autoSearch();
       xSearch.refill();
       if (this.dirty) { this.dirty = false; this.save(); }
       return json;
@@ -2060,6 +2091,7 @@
         xSearch.drop(`tag:${w}`);
       } else XVSProfile.mute(this.profile, this.tagRec(w).slots); // a learned word: off for this session
       xSearch.dropWord(w);
+      this.autoAt = 0;
       this.save();
     },
     addLess(raw) {
@@ -2074,6 +2106,7 @@
       XVSProfile.remove(this.profile, `tag:${w}`);
       XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true });
       xSearch.dropWord(w);
+      this.autoAt = 0;
       this.save();
     },
     removeLess(w, quiet) {
@@ -2109,6 +2142,20 @@
       this.communities.add(id);
       const not = this.lessWords.slice(-3).map((w) => `-${w}`);
       xSearch.forTopic(`${words.join(' OR ')} ${[...not, 'filter:videos'].join(' ')}`, `community:${id}`, false, 0.5);
+    },
+    // Auto search tags: every 2 min (at a new feed page) the strongest taste-meter
+    // tags become one search; strong tags hold their place longer (reco/discover.js
+    // rotate). Same queue, spacing and X's waits as every other search.
+    autoSearch() {
+      const now = Date.now();
+      if (now - this.autoAt < 12e4) return;
+      this.autoAt = now;
+      const { set, changed } = XVSDiscover.rotate(this.auto, this.topTags(8), now);
+      this.auto = set;
+      const live = xSearch.d.queue.some((e) => !e.retired && e.owners.has('auto'));
+      if (!changed && live) return;
+      if (changed) xSearch.drop('auto');
+      if (set.length) xSearch.forTopic(`${set.map(({ w }) => (w.includes(' ') ? `"${w}"` : w)).join(' OR ')} filter:videos`, 'auto', false, 0.8);
     },
     searchTop() {
       this.init();

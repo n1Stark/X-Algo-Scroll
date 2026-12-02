@@ -121,6 +121,34 @@ const XVSDiscover = (() => {
     if (res.status >= 400 && res.status < 500) e.retired = true; // this query is refused: don't repeat it
   }
 
-  return { OPTS, create, add, remove, removeQuery, next, current, done };
+  // Auto search tags: the few strongest taste-meter tags that Tailored searches
+  // for on its own, refreshed as your taste moves. Pure: no network.
+  //   current:    [{ w, weight, since }], the tags searched now
+  //   candidates: [[w, weight]], strongest first (topTags: learned weights and
+  //               your tag levels; Less of, hidden and muted words already left out)
+  // A tag that left the candidates (removed, moved to Less of) goes at once.
+  // Otherwise a tag holds its place for a while after it joined: 3 min for a
+  // weak tag up to 12 min for the strongest. After that a challenger replaces
+  // the weakest one only when it is clearly stronger (x1.25), so close
+  // rivals don't swap back and forth.
+  const ROTATE = { size: 3, holdMin: 18e4, holdMax: 72e4, margin: 1.25 };
+  function rotate(current, candidates, now, o = ROTATE) {
+    const weightOf = new Map(candidates.filter(([, v]) => v > 0));
+    const top = Math.max(0, ...weightOf.values()) || 1;
+    const set = current.filter((t) => weightOf.has(t.w)).map((t) => ({ ...t, weight: weightOf.get(t.w) }));
+    const hold = (t) => o.holdMin + (o.holdMax - o.holdMin) * Math.min(1, t.weight / top);
+    const rivals = [...weightOf].filter(([w]) => !set.some((t) => t.w === w));
+    for (const [w, weight] of rivals) {
+      if (set.length < o.size) { set.push({ w, weight, since: now }); continue; }
+      const free = set.filter((t) => now - t.since >= hold(t)).sort((a, b) => a.weight - b.weight)[0];
+      if (!free || weight <= free.weight * o.margin) break; // rivals only get weaker from here
+      set[set.indexOf(free)] = { w, weight, since: now };
+    }
+    set.sort((a, b) => b.weight - a.weight);
+    const key = (s) => s.map((t) => t.w).sort().join('|');
+    return { set, changed: key(set) !== key(current) };
+  }
+
+  return { OPTS, ROTATE, create, add, remove, removeQuery, next, current, done, rotate };
 })();
 if (typeof module !== 'undefined') module.exports = XVSDiscover;

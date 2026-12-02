@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.90
+
+- Tailored auto search tags: every 2 min the 3 strongest Taste-meter tags become one X search. Strong tags hold their place longer (3 to 12 min); a challenger swaps in only when clearly stronger (1.25×). Removed and Less-of tags leave at once. Same queue, limits and shared tab pacing.
+
 ## 1.0.89
 
 - Seek bar: more colour in the fill, taller hit area (24 px), a slightly thicker resting line, grows to 5 px on hover, faint preview fill up to the pointer, time preview sits clear of the line.

@@ -608,3 +608,32 @@ test('Clip length runs out: the nearest length that has clips, never any length'
   assert.deepStrictEqual([ok.recs.map((x) => x.id), ok.nearest], [['f'], false]);
   assert.deepStrictEqual(byLength([r('e', 0)], 0b1).recs.map((x) => x.id), ['e']); // no lengths known at all: kept
 });
+
+// 1.0.90: auto search tags follow the taste meter; strong tags hold longer
+test('discover: auto search tags fill from the strongest, hold by strength, swap only for a clearly stronger tag', () => {
+  const R = D.ROTATE;
+  let r = D.rotate([], [['a', 1], ['b', 0.5], ['c', 0.2], ['d', 0.1]], 0);
+  assert.deepStrictEqual(r.set.map((t) => t.w), ['a', 'b', 'c']);
+  assert.ok(r.changed);
+  // a close rival never swaps in; a clearly stronger one waits for the hold
+  r = D.rotate(r.set, [['a', 1], ['b', 0.5], ['d', 0.22], ['c', 0.2]], R.holdMax + 1);
+  assert.deepStrictEqual(r.set.map((t) => t.w), ['a', 'b', 'c']);
+  assert.ok(!r.changed, 'a rival less than 1.25x stronger never swaps in');
+  r = D.rotate(r.set, [['a', 1], ['d', 0.6], ['b', 0.5], ['c', 0.2]], 1000);
+  assert.ok(!r.changed, 'within its hold the weakest tag stays');
+  const weakHold = R.holdMin + (R.holdMax - R.holdMin) * 0.2; // c at 0.2 of the top
+  r = D.rotate(r.set, [['a', 1], ['d', 0.6], ['b', 0.5], ['c', 0.2]], weakHold - 1);
+  assert.ok(!r.changed);
+  r = D.rotate(r.set, [['a', 1], ['d', 0.6], ['b', 0.5], ['c', 0.2]], weakHold + 1);
+  assert.deepStrictEqual(r.set.map((t) => t.w), ['a', 'd', 'b']);
+  // the strong tag holds longer than a weak one under the same challenger
+  const strong = [{ w: 'a', weight: 1, since: 0 }, { w: 'b', weight: 0.9, since: 0 }, { w: 'c', weight: 0.95, since: 0 }];
+  r = D.rotate(strong, [['x', 3], ['a', 1], ['c', 0.95], ['b', 0.9]], R.holdMin + 1);
+  assert.ok(!r.changed, 'strong tags (relative to the top) are still within their hold');
+  r = D.rotate(strong, [['x', 3], ['a', 1], ['c', 0.95], ['b', 0.9]], R.holdMax + 1);
+  assert.deepStrictEqual(r.set.map((t) => t.w), ['x', 'a', 'c']);
+  // a tag that leaves the candidates (removed, Less of) goes at once
+  r = D.rotate(r.set, [['x', 3], ['c', 0.95], ['b', 0.9]], R.holdMax + 2);
+  assert.deepStrictEqual(r.set.map((t) => t.w), ['x', 'c', 'b']);
+  assert.deepStrictEqual(D.rotate([], [], 0), { set: [], changed: false });
+});
