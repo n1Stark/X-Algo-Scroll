@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.103
+// @version      1.0.104
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.103'; // keep in step with @version
+  const VERSION = '1.0.104'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -4421,7 +4421,6 @@ ${ink}${clear}`;
   .taste-nav .taste-cog:hover, .taste-nav .taste-cog[aria-expanded="true"] { background: var(--press); }
   .taste-settings .choice[aria-pressed="true"], .taste-settings .menurow { box-shadow: var(--key-raised); }
   .panel.taste-settings { width: calc(184px * var(--cs, 1)); min-width: 0; }
-  .panel:is(.tastebox, .taste-settings)[data-paired] { max-height: calc((100dvh - 24px) / 2); }
   .taste-settings .menurow .mt { flex: 1; white-space: normal; }
   .chip.tog { --c: var(--line); padding-right: calc(7px * var(--cs, 1)); background: transparent; border: 0; font: inherit; font-size: calc(11.5px * var(--ts, 1)); cursor: pointer; }
   .chip.tog svg { display: none; width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: hsl(var(--taste-end, var(--acid-ring))); }
@@ -4653,27 +4652,28 @@ ${ink}${clear}`;
   .grp { padding: calc(7px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(2px * var(--cs, 1)); font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .help:focus { outline: none; }
   .help {
-    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: calc(680px * var(--cs, 1)); max-width: calc(100vw - calc(32px * var(--cs, 1)));
-    max-height: calc(100vh - calc(32px * var(--cs, 1))); overflow: auto; scrollbar-width: none;
-    transform: translate(-50%, -50%); padding: calc(4px * var(--cs, 1)); border-radius: var(--r-pop);
+    position: fixed; z-index: 2147483647; left: 0; top: 0; width: calc(680px * var(--cs, 1)); max-width: calc(100vw - calc(32px * var(--cs, 1)));
+    max-height: calc(100vh - calc(32px * var(--cs, 1))); overflow: auto; scrollbar-width: thin; overscroll-behavior: contain;
+    padding: calc(4px * var(--cs, 1)); border-radius: var(--r-pop);
     background: var(--menu, var(--card)); box-shadow: var(--shadow);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
-    animation: fade .2s var(--out);
+    animation: hin .2s var(--out);
   }
-  /* wheel guide over the real controls while help is open */
+  @keyframes hin { from { opacity: 0; transform: scale(.98); } }
+  /* wheel guide: the start tour over the real controls */
   .guide { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
   /* the same on every look and theme: white ring and a dark label, readable on any frame */
   .guide { transition: opacity .35s var(--out); }
   .guide.ending { opacity: 0; }
   .gring { position: fixed; border-radius: 50%; border: calc(1.5px * var(--cs, 1)) solid var(--guide-ring); box-shadow: var(--guide-ring-shadow);
     animation: gring .35s var(--spring) both; animation-delay: var(--d); }
-  @keyframes gring { from { opacity: 0; transform: scale(1.5); } }
+  @keyframes gring { from { opacity: 0; } } /* fades in place: no zoom */
   .gcall { position: fixed; display: flex; align-items: center; gap: calc(7px * var(--cs, 1)); padding: calc(5px * var(--cs, 1)) calc(11px * var(--cs, 1)) calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-pill); white-space: nowrap;
     background: var(--guide-bg); color: var(--guide-fg); box-shadow: var(--guide-shadow); text-shadow: none;
     font-size: calc(12px * var(--ts, 1)); font-weight: 500; animation: gin .3s var(--out) both; animation-delay: calc(var(--d) + .1s); }
   /* tour: one control at a time, its ring and label in and out together */
   .guide.tour :is(.gring, .gcall) { animation: gstep var(--step) var(--out) both; animation-delay: var(--d); }
-  @keyframes gstep { 0% { opacity: 0; transform: scale(.92); } 12% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes gstep { 0% { opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
   .gcall b { font-weight: 700; }
   .gcall svg { width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); flex: none; }
 
@@ -5911,6 +5911,19 @@ ${ink}${clear}`;
     }
 
     // Menus open beside the controls, level with their button.
+    // The controller's band: rail (or folded bar / parked pill) plus the hide/power pill,
+    // at least 320 px tall so a folded rail still leaves menus room, kept on screen.
+    function band() {
+      const r = shown().getBoundingClientRect();
+      let top = r.top;
+      let bottom = r.bottom;
+      if (shown() !== pill && pill && !pill.hidden && pill.offsetHeight) bottom = Math.max(bottom, pill.getBoundingClientRect().bottom);
+      const min = Math.min(innerHeight - 16, 320);
+      if (bottom - top < min) { const mid = (top + bottom) / 2; top = mid - min / 2; bottom = mid + min / 2; }
+      if (bottom - top > innerHeight - 16) return { top: 8, bottom: innerHeight - 8 }; // a rail taller than the window: the window is the band
+      const shift = Math.max(0, 8 - top) - Math.max(0, bottom - (innerHeight - 8));
+      return { top: top + shift, bottom: bottom + shift };
+    }
     function placeMenus() {
       const settingsOpen = !!tasteSettings && !tasteSettings.hidden && !tastePop.hidden;
       const viewportWidth = document.documentElement.clientWidth || innerWidth;
@@ -5922,16 +5935,30 @@ ${ink}${clear}`;
       }
       tastePop?.toggleAttribute('data-paired', paired);
       tasteSettings?.toggleAttribute('data-paired', paired);
+      // Every menu opens beside the controls, inside their band (top of the rail to the
+      // bottom of the hide/power pill): never above or below the controller.
+      const bd = band();
       for (const [pop, button] of menus()) {
-        if (!pop || pop.hidden || !button) continue;
+        if (!pop || pop.hidden) continue;
         const rr = shown().getBoundingClientRect();
-        const b = button.getBoundingClientRect();
+        const half = pop === tastePop && paired;
+        const room = half ? (bd.bottom - bd.top - 8) / 2 : bd.bottom - bd.top;
+        pop.style.maxHeight = `${room}px`;
+        if (pop === help) {
+          const right = rr.left + rr.width / 2 > innerWidth / 2;
+          const free = right ? rr.left - 18 : innerWidth - rr.right - 18;
+          pop.style.width = '';
+          pop.style.width = `${Math.min(pop.offsetWidth, Math.max(260, free))}px`; // its own width, or the room beside the controls
+        }
         const right = rr.left + rr.width / 2 > innerWidth / 2;
         const left = right ? rr.left - pop.offsetWidth - 10 : rr.right + 10;
         const width = pop === tastePop ? viewportWidth : innerWidth;
         pop.style.left = `${clamp(left, 8, Math.max(8, width - pop.offsetWidth - 8))}px`;
-        const maxTop = pop === tastePop && paired ? innerHeight / 2 - pop.offsetHeight - 4 : innerHeight - pop.offsetHeight - 8;
-        pop.style.top = `${clamp(b.top + b.height / 2 - pop.offsetHeight / 2, 8, maxTop)}px`;
+        const b = (button ?? shown()).getBoundingClientRect();
+        const h = Math.min(pop.offsetHeight, room);
+        const lo = bd.top;
+        const hi = (half ? bd.top + room : bd.bottom) - h;
+        pop.style.top = `${clamp(pop === help ? lo : b.top + b.height / 2 - h / 2, lo, Math.max(lo, hi))}px`;
       }
       if (settingsOpen) {
         const left = tastePop.offsetLeft;
@@ -5941,7 +5968,9 @@ ${ink}${clear}`;
         const railOnRight = railRect.left + railRect.width / 2 > viewportWidth / 2;
         const side = railOnRight ? left - w - 8 : left + tastePop.offsetWidth + 8;
         tasteSettings.style.left = `${clamp(paired ? left : side, 8, Math.max(8, viewportWidth - w - 8))}px`;
-        tasteSettings.style.top = `${paired ? innerHeight / 2 + 4 : clamp(top, 8, innerHeight - tasteSettings.offsetHeight - 8)}px`;
+        const room = paired ? (bd.bottom - bd.top - 8) / 2 : bd.bottom - bd.top;
+        tasteSettings.style.maxHeight = `${room}px`;
+        tasteSettings.style.top = `${paired ? bd.top + room + 8 : clamp(top, bd.top, Math.max(bd.top, bd.bottom - Math.min(tasteSettings.offsetHeight, room)))}px`;
       }
     }
     function openMenu(pop, button) {
@@ -5988,7 +6017,7 @@ ${ink}${clear}`;
       if (!guide) return;
       const now = performance.now();
       const tour = help.hidden && now < introUntil + 350;
-      const on = (!help.hidden || tour) && live() && !onboard.blocking();
+      const on = tour && live() && !onboard.blocking(); // Help explains the wheel in words; the rings are only the start tour
       if (!on) { if (!guide.hidden) { guide.hidden = true; guideKey = ''; } return; }
       guide.classList.toggle('tour', tour);
       guide.classList.toggle('ending', tour && now >= introUntil);
@@ -6009,8 +6038,11 @@ ${ink}${clear}`;
       guide.replaceChildren(...shown.flatMap(([, name, up, dn], i) => {
         const b = rects[i];
         const size = Math.max(b.width, b.height) + 6;
+        const round = Math.abs(b.width - b.height) < 4; // a round button gets a circle; the time readout a rounded box
+        const rw = round ? size : b.width + 8;
+        const rh = round ? size : b.height + 6;
         const ring = el('div', { class: 'gring' });
-        Object.assign(ring.style, { left: `${b.left + b.width / 2 - size / 2}px`, top: `${b.top + b.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
+        Object.assign(ring.style, { left: `${b.left + b.width / 2 - rw / 2}px`, top: `${b.top + b.height / 2 - rh / 2}px`, width: `${rw}px`, height: `${rh}px`, borderRadius: round ? '50%' : `${Math.min(rw, rh) / 2.5}px` });
         const right = b.left + b.width / 2 < innerWidth / 2; // controls on the left: labels go right
         const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(P.wheel), el('b', {}, `Scroll ${name}`), el('span', { class: 'up' }, up), el('span', { class: 'dn' }, dn));
         call.style.setProperty('--gx', right ? '-10px' : '10px');
@@ -6022,15 +6054,6 @@ ${ink}${clear}`;
         else call.style.right = `${innerWidth - (b.left + b.width / 2 - size / 2 - 12)}px`;
         return [ring, call];
       }));
-      // help sits in the room beside the labels, never under them
-      const els = tour ? [] : [...guide.querySelectorAll('.gcall')];
-      if (!els.length) { help.style.left = help.style.maxWidth = ''; return; }
-      const calls = els.map((c) => c.getBoundingClientRect());
-      const m = 16;
-      const toRight = els[0].classList.contains('r'); // labels go right of the controls, help further right
-      const lo = toRight ? Math.max(...calls.map((c) => c.right)) + m : m;
-      const hi = toRight ? innerWidth - m : Math.min(...calls.map((c) => c.left)) - m;
-      Object.assign(help.style, { left: `${(lo + hi) / 2}px`, maxWidth: `${hi - lo}px` });
     }
     function toggle(name) {
       if (name !== 'help' && settings.tucked) toggleTucked(false);
@@ -6394,53 +6417,47 @@ ${ink}${clear}`;
       };
       shortcuts.onclick = () => { settings.shortcuts = !settings.shortcuts; saveSettings(); syncShortcuts(); };
       syncShortcuts();
-      // Getting started: replay the one-time guides on demand, or have onboarding greet you again
+      // Onboarding: start it now, or have it greet you on the next start
       obAgain = el('button', { type: 'button', class: 'menurow', id: 'ob-again', role: 'switch', 'aria-checked': 'false' },
         svg(P.reel), el('span', { class: 'mt' }, 'Onboarding on next start'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       obAgain.onclick = () => {
         const on = onboard.nextStart(obAgain.getAttribute('aria-checked') !== 'true');
         obAgain.setAttribute('aria-checked', String(on));
       };
-      const startRow = (id, icon, label, fn) => {
-        const b = el('button', { type: 'button', class: 'menurow', id }, svg(icon), el('span', { class: 'mt' }, label));
-        b.onclick = fn;
-        return b;
-      };
-      const switches = el('section', {}, shortcuts, dlRow, obAgain);
-      const gettingStarted = el('section', {}, el('div', { class: 'grp' }, 'Getting started'),
-        startRow('ob-choose', P.tailored, 'Choose a feed again', () => { closeAll(false); onboard.open('choose'); }),
-        startRow('ob-replay', P.play, 'Replay introduction', () => { closeAll(false); onboard.open('replay'); }),
-        startRow('ob-wheel', P.wheel, 'Show wheel guide', () => { closeAll(false); introGuide(true); }));
+      const obStart = el('button', { type: 'button', class: 'menurow', id: 'ob-start' }, svg(P.play), el('span', { class: 'mt' }, 'Start onboarding'), el('span', { class: 'mv' }, 'Feed choice + tour'));
+      obStart.onclick = () => { closeAll(false); onboard.open('replay'); };
+      const switches = el('section', {}, obStart, obAgain, shortcuts, dlRow);
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
-          el('div', {}, switches, gettingStarted, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
+          el('div', {}, switches, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
           el('div', {},
             part('Scroll wheel', [
-              [P.down, 'On the video', 'One video per flick'],
-              [P.play, 'On play', 'Faster ↑ · slower ↓'],
-              [P.heart, 'On next', 'Like, then move'],
-              [P.line, 'On the time', '1 second per notch'],
-              [P.speaker, 'On the speaker', 'Volume ±1%'],
+              [P.down, 'On the video', '↓ next video · ↑ previous'],
+              [P.play, 'On play', '↑ faster · ↓ slower'],
+              [P.heart, 'On next', 'Likes it, then ↓ next · ↑ previous'],
+              [P.line, 'On the time', 'Seeks 1 s per notch'],
+              [P.line, 'On the progress bar', 'Seeks 2 s per notch'],
+              [P.speaker, 'On the speaker', 'Volume 1% per notch'],
             ]),
             part('Feeds', [
-              [P.related, 'Algorithmic', 'X picks videos like this'],
-              [P.chili, 'Tailored (Beta)', 'Ranked on this device; searches go to X'],
-              [P.creator, 'Creator', 'This account’s feed, then back'],
-              [P.repeat, 'Skip repeats', 'Settings · Tailored: Algorithm manager'],
+              [P.related, 'Algorithmic', 'X’s picks for the video you opened'],
+              [P.chili, 'Tailored (Beta)', 'Your own ranking, finds more via X search'],
+              [P.creator, 'Creator', 'This creator’s videos, then back'],
+              [P.repeat, 'Skip known repeats', 'Skips videos you’ve already seen'],
             ]),
             part('Caption box', [
-              [P.text, 'Top bar', 'Drag to move'],
-              [P.text, 'Click the text', 'Expand or fold'],
-              [P.expand, 'Edges · corner', 'Drag to resize, double-click resets'],
-              [P.pin, 'Pin', 'Stays on screen'],
-              [P.reel, '#tag · @user', 'Opens a new tab'],
+              [P.text, 'Drag the top bar', 'Moves the box'],
+              [P.text, 'Click the text', 'Shows all of it, or folds it'],
+              [P.expand, 'Drag an edge or corner', 'Resizes it (double-click resets)'],
+              [P.pin, 'Pin', 'Keeps it up, even with comments open'],
+              [P.reel, '#tag or @user', 'Opens in a new tab'],
             ]),
             part('Controls', [
-              [P.minimize, 'Fold', 'Only the essentials'],
-              [P.hide, 'Hide', 'Leaves time and power'],
-              [P.line, 'Time, when hidden', 'Click to bring back'],
-              [P.power, 'Power on or off', 'Controls off, X’s own viewer'],
+              [P.minimize, 'Fold', 'Shows only the main buttons'],
+              [P.hide, 'Hide', 'Leaves only the time and power'],
+              [P.line, 'Click the time', 'Brings hidden controls back'],
+              [P.power, 'Power', 'Turns controls off; you stay in the feed'],
             ]))),
         helpFoot);
 
@@ -7129,7 +7146,7 @@ ${ink}${clear}`;
         anchor: 'settings', title: 'Settings and help',
         body: `Change appearance and controls here. Open Help & shortcuts here anytime.${settings.shortcuts ? ' Press H for Help.' : ''}`,
         where: 'Controls → Settings (cog) → Help & shortcuts.',
-        foot: 'Replay this introduction from Help & shortcuts.',
+        foot: 'Start it again anytime: Help & shortcuts → Start onboarding.',
       }),
     ];
     const reactRoot = () => document.getElementById('react-root');
@@ -7200,7 +7217,7 @@ ${ink}${clear}`;
       const v = currentVideo();
       held = { clip: currentTweetId(), playing: run.kind === 'auto' || !!(v && !v.paused) }; // on entry X autoplays: that is the intent
       pauseFeed();
-      backTo = run.kind === 'auto' ? '' : `ob-${run.kind}`;
+      backTo = run.kind === 'auto' ? '' : 'ob-start';
       ui.endIntro();
       ui.closeAll(false);
       const rr = reactRoot();
