@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.92
+
+- Tailored chili redrawn: smaller chili with one clear AI sparkle.
+- Searching on X: the long-video chip shows its words: "long · full · 15 min · 30 min · 1 hr · beta".
+
 ## 1.0.91
 
 - "Reassessing" notice uses a brain icon.
