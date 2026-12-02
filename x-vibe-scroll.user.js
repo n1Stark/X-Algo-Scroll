@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.82
+// @version      1.0.83
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -21,11 +21,6 @@
   'use strict';
 
   managedDownload = managedDownload === true;
-  if (!managedDownload && !window.__xvsRan && typeof GM_download === 'function' &&
-      typeof GM_info !== 'undefined' && GM_info.downloadMode === 'browser') {
-    managedDownload = true;
-    installManagerDownloads(GM_download);
-  }
 
   // In a script-manager sandbox (Firefox), re-run this function in the page.
   // x.com's CSP runs inline scripts only with its nonce. On a hard refresh the
@@ -103,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.82'; // keep in step with @version
+  const VERSION = '1.0.83'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -3659,69 +3654,6 @@ ${ink}${clear}`;
     return '';
   }
 
-  // Runs where Tampermonkey grants GM_download. Only a real gesture on the
-  // viewer can invoke it, even when the viewer runs in a separate page world.
-  function installManagerDownloads(managerDownload) {
-    let pending = false;
-    let lastWheel = -Infinity;
-    function gesture(event) {
-      if (!event.isTrusted || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
-          !/^\/\w+\/status\/\d+\/mediaViewer\/?$/i.test(location.pathname)) return;
-      const wheel = event.type === 'wheel';
-      if (wheel ? Math.abs(event.deltaY) <= Math.abs(event.deltaX) : event.button !== 0) return;
-      const host = document.getElementById('x-scroll-mode');
-      const root = host?.shadowRoot;
-      const path = event.composedPath();
-      if (!root || !path.includes(root)) return;
-      const button = root.querySelector(wheel ? '.rail #more' : '.rail #download');
-      if (!button || button.hidden || button.disabled || !path.includes(button) || !button.getClientRects().length) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (wheel) {
-        const now = performance.now();
-        const newGesture = now - lastWheel >= 180;
-        lastWheel = now;
-        if (!newGesture || event.deltaY < 0) return;
-      }
-      if (pending) return;
-      button.removeAttribute('data-xvs-download');
-      button.dispatchEvent(new CustomEvent('xvs:download-request'));
-      const data = button.getAttribute('data-xvs-download');
-      button.removeAttribute('data-xvs-download');
-      if (!data || data.length > 2300) return;
-      let request;
-      try { request = JSON.parse(data); } catch { return; }
-      const url = downloadUrl(request?.url);
-      const id = new URLSearchParams(location.search).get('currentTweet') ?? location.pathname.split('/')[3];
-      if (!url || !/^\d{1,25}$/.test(id) || request.id !== id) return;
-      pending = true;
-      startManagedDownload(managerDownload, url, id, (result) => {
-        pending = false;
-        button.dispatchEvent(new CustomEvent('xvs:download-result', { detail: result }));
-      });
-    }
-    window.addEventListener('click', gesture, true);
-    window.addEventListener('wheel', gesture, { capture: true, passive: false });
-  }
-
-  function startManagedDownload(download, url, id, notify) {
-    let reported = false;
-    const report = (result) => {
-      if (reported) return;
-      reported = true;
-      notify(result);
-    };
-    try {
-      download({
-        url, name: `x-${id}.mp4`, anonymous: true, saveAs: false,
-        onprogress: (event) => { if (event?.loaded > 0) report('started'); },
-        onload: () => report('started'),
-        onerror: ({ error } = {}) => report(['not_enabled', 'not_permitted', 'not_whitelisted', 'not_supported'].includes(error) ? 'unavailable' : 'failed'),
-        ontimeout: () => report('failed'),
-      });
-    } catch { report('unavailable'); }
-  }
-
   // Use the live player to identify the media in posts with several videos.
   // The post supplies the MP4 variants when the player is streaming HLS.
   function currentDownloadUrl(video, id) {
@@ -5893,7 +5825,7 @@ ${ink}${clear}`;
     }
 
     function build() {
-      host = el('div', { id: 'x-scroll-mode' });
+      host = el('div', { id: 'x-scroll-mode', ...(nativeDownloads ? { 'data-native-downloads': '' } : {}) });
       root = host.attachShadow({ mode: 'open' });
       root.addEventListener('pointerdown', (e) => {
         if (e.target !== tasteInput) tasteInput = null;
@@ -6002,10 +5934,14 @@ ${ink}${clear}`;
       // Taste tunes the whole Tailored feed: it sits with the feed switch, not with the clip's actions
       const clipActions = [likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn];
       const downloadBtn = iconButton('download', 'Download current clip', 'Download current clip', P.download);
-      if (nativeDownloads || managedDownload) {
-        bindDownload(downloadBtn, false, managedDownload);
-        bindDownload(moreBtn, true, managedDownload);
+      if (nativeDownloads) {
+        bindDownload(downloadBtn, false);
+        bindDownload(moreBtn, true);
       } else {
+        // The optional X Vibe Scroll Downloader script hands the file to the
+        // browser's downloads and stops the gesture before these handlers.
+        bindDownload(downloadBtn, false, true);
+        bindDownload(moreBtn, true, true);
         downloadBtn.onclick = downloadInUserscript;
         wheelSteps(moreBtn, (direction, event) => { if (direction > 0) downloadInUserscript(event, true); });
       }

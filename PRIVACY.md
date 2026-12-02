@@ -13,6 +13,7 @@ Vibe Scroll for X (browser extension and userscript). Last updated 2026-12-02.
 - Named Taste profiles store copies of your explicit Tailored choices and a name in x.com `localStorage`. They contain no inferred session activity. Switching profiles starts fresh session learning. “Reset current Taste” clears the working choices and session while preserving named profiles. Clearing x.com site data removes the saved profiles.
 - Actions you take with its buttons (like, bookmark, repost, comments) press X's own controls, as if you clicked them on X. In the extension, clicking Download or wheeling down on Super Like sends the selected clip's direct `video.twimg.com` MP4 URL and X post ID to the browser's download manager. Downloads stay on the device and use the browser's download settings.
 - In the userscript, clicking Download or wheeling down on Super Like fetches the selected direct `video.twimg.com` MP4 without credentials or redirects, reading at most 128 MiB into memory, and saves it locally. The post ID is used locally in the file name.
+- The optional X Vibe Scroll Downloader script (`@grant GM_download`, x.com only) hands that same direct `video.twimg.com` MP4 URL to the script manager's download (anonymous, no cookies), only on a trusted click on the rail's Download button or wheel down on Super Like. It reads nothing else and sends nothing elsewhere.
 - The userscript's DownloadHelper handoff opens a regular x.com post tab when you click its link.
 
 Not affiliated with X Corp.

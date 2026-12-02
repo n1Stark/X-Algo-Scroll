@@ -108,6 +108,9 @@ test('managed downloads hand the original URL to the browser and report the firs
   const results = [];
   const url = mp4('111', 'large');
   let options;
+  const companion = fs.readFileSync(path.join(__dirname, '..', 'x-vibe-scroll-downloader.user.js'), 'utf8');
+  const fn = companion.slice(companion.indexOf('  function startManagedDownload('), companion.indexOf('  const mark = '));
+  vm.runInContext(fn, ctx);
   const start = () => ctx.startManagedDownload((value) => { options = value; }, url, '42', (status) => results.push(status));
   start();
   assert.equal(options.url, url);

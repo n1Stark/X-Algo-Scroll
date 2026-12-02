@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.83
+
+- Optional companion script **X Vibe Scroll Downloader** (`x-vibe-scroll-downloader.user.js`, `@grant GM_download`): userscript downloads go to the browser's download manager without the 128 MiB limit, like the extension. The main script stays `@grant none`; without the companion it keeps the 128 MiB in-page path. The companion stands aside when the extension is installed.
+
 ## 1.0.82
 
 - Hidden X overlay is fully off: the guard now covers every element inside X's overlay (X's buttons set their own pointer-events), adds `visibility: hidden`, so nothing in it can be clicked, hovered or reached with Tab. Vibe Scroll's own presses on X's buttons still work.
