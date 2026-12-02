@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.100
+// @version      1.0.101
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.100'; // keep in step with @version
+  const VERSION = '1.0.101'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -4956,6 +4956,13 @@ ${ink}${clear}`;
   }
   .ob-act:hover { background: var(--soft); }
   .ob-act.primary { background: var(--guide-fg); box-shadow: none; color: var(--ink); }
+  /* Algorithm manager step: your taste gradient over the guide, a chili ring */
+  .root .ob-call.hot {
+    background: linear-gradient(135deg, hsl(var(--taste-start) / .5), hsl(var(--taste-end) / .45)), var(--guide-bg);
+    box-shadow: var(--guide-shadow), inset 0 0 0 1px hsl(var(--taste-start) / .6);
+  }
+  .ob-call.hot h3::before { content: ""; display: inline-block; width: calc(7px * var(--cs, 1)); height: calc(7px * var(--cs, 1)); margin-right: calc(6px * var(--cs, 1)); border-radius: 50%; background: var(--chili); vertical-align: middle; }
+  .ob-ring.hot { border-color: var(--chili); }
   .ob-ring {
     position: absolute; border-radius: var(--r-pop); border: calc(1.5px * var(--cs, 1)) solid var(--guide-ring);
     box-shadow: var(--guide-ring-shadow); pointer-events: none; animation: gring .35s var(--spring) both;
@@ -4967,7 +4974,7 @@ ${ink}${clear}`;
 
   const ui = (() => {
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
-    let tasteBtn, tastePop, tasteSettings;
+    let tasteBtn, tastePop, tasteSettings, obAgain;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl;
     let glassOpacityRow, glassOpacityInput, glassOpacityOutput, overlayRow, resolutionRow;
@@ -5813,6 +5820,7 @@ ${ink}${clear}`;
       overlayRow.setAttribute('aria-checked', String(settings.xOverlay));
       resolutionRow.setAttribute('aria-checked', String(settings.resolutionNotice));
       skipRow.setAttribute('aria-checked', String(settings.skipRepeats));
+      skipRow.hidden = feedNow() === 'tailored'; // Tailored: More discovery in Algorithm manager
       barRow.setAttribute('aria-checked', String(settings.seekbar));
       capRow.setAttribute('aria-checked', String(settings.capOn));
       brightRow.setAttribute('aria-checked', String(settings.capBright));
@@ -5922,6 +5930,7 @@ ${ink}${clear}`;
     function openMenu(pop, button) {
       closeAll(false);
       pop.hidden = false;
+      if (pop === help) obAgain.setAttribute('aria-checked', String(!onboard.record().feedChosen));
       if (pop === panel) { view = 'main'; mainView.hidden = false; subView.hidden = true; syncPanel(); }
       button?.setAttribute('aria-expanded', 'true');
       placeMenus();
@@ -6236,7 +6245,7 @@ ${ink}${clear}`;
         syncPanel();
       };
       skipRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
-        svg(P.repeat), el('span', { class: 'mt' }, 'More discovery'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+        svg(P.repeat), el('span', { class: 'mt' }, 'Skip known repeats'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       skipRow.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); };
       barRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.line), el('span', { class: 'mt' }, 'Progress bar'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
@@ -6301,7 +6310,7 @@ ${ink}${clear}`;
       panel.append(mainView, subView);
       // ↑ ↓ move, → opens, ← goes back
       panel.addEventListener('keydown', (e) => {
-        const items = [...(view === 'main' ? mainView : subView).querySelectorAll(view === 'main' ? '.menurow' : '.back, .choice, .menurow:not([hidden])')];
+        const items = [...(view === 'main' ? mainView : subView).querySelectorAll(view === 'main' ? '.menurow:not([hidden])' : '.back, .choice, .menurow:not([hidden])')];
         const i = items.indexOf(origin(e));
         if (e.key === 'ArrowLeft' && view !== 'main') { e.preventDefault(); e.stopPropagation(); return showView('main'); }
         if (e.key === 'ArrowRight' && view === 'main' && i >= 0 && i < 2) { e.preventDefault(); e.stopPropagation(); return items[i].click(); }
@@ -6360,7 +6369,13 @@ ${ink}${clear}`;
       };
       shortcuts.onclick = () => { settings.shortcuts = !settings.shortcuts; saveSettings(); syncShortcuts(); };
       syncShortcuts();
-      // Getting started: replay the one-time guides on demand
+      // Getting started: replay the one-time guides on demand, or have onboarding greet you again
+      obAgain = el('button', { type: 'button', class: 'menurow', id: 'ob-again', role: 'switch', 'aria-checked': 'false' },
+        svg(P.reel), el('span', { class: 'mt' }, 'Onboarding on next start'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      obAgain.onclick = () => {
+        const on = onboard.nextStart(obAgain.getAttribute('aria-checked') !== 'true');
+        obAgain.setAttribute('aria-checked', String(on));
+      };
       const startRow = (id, icon, label, fn) => {
         const b = el('button', { type: 'button', class: 'menurow', id }, svg(icon), el('span', { class: 'mt' }, label));
         b.onclick = fn;
@@ -6368,8 +6383,9 @@ ${ink}${clear}`;
       };
       const gettingStarted = el('section', {}, el('div', { class: 'grp' }, 'Getting started'),
         startRow('ob-choose', P.tailored, 'Choose a feed again', () => { closeAll(false); onboard.open('choose'); }),
-        startRow('ob-replay', P.reel, 'Replay introduction', () => { closeAll(false); onboard.open('replay'); }),
-        startRow('ob-wheel', P.wheel, 'Show wheel guide', () => { closeAll(false); introGuide(true); }));
+        startRow('ob-replay', P.play, 'Replay introduction', () => { closeAll(false); onboard.open('replay'); }),
+        startRow('ob-wheel', P.wheel, 'Show wheel guide', () => { closeAll(false); introGuide(true); }),
+        obAgain);
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
@@ -6386,7 +6402,7 @@ ${ink}${clear}`;
               [P.related, 'Algorithmic', 'X picks videos like this'],
               [P.chili, 'Tailored (Beta)', 'Ranked on this device; searches go to X'],
               [P.creator, 'Creator', 'This account’s feed, then back'],
-              [P.repeat, 'More discovery', 'On: moves back or skips recognized repeats. Off: filters known queue duplicates.'],
+              [P.repeat, 'Skip known repeats', 'Settings; in Tailored: More discovery in Algorithm manager'],
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],
@@ -6890,6 +6906,7 @@ ${ink}${clear}`;
         if (name === 'taste') return tasteBtn.hidden ? null : tasteBtn;
         if (name === 'settings') return cogBtn;
         if (name === 'feedButton') return seg.querySelector('[aria-checked="true"]') ?? seg.querySelector('button');
+        if (name === 'feedButton:tailored') return settings.collapsed && !revealed ? null : seg.querySelector('[data-mode="tailored"]');
         return null;
       },
       reveal(on) {
@@ -6962,6 +6979,7 @@ ${ink}${clear}`;
     let token = 0;
     let rec = env.load();
     let shownThisVisit = false; // the automatic chooser comes at most once per viewer visit
+    let before = null; // the record Help's next-start switch replaced
     const save = (patch) => { rec = { ...rec, ...patch }; env.save(rec); }; // the memory copy holds if storage fails
     function begin(kind) {
       run = { kind, token: ++token, step: -1 };
@@ -7028,6 +7046,13 @@ ${ink}${clear}`;
         else ob.skip();
       },
       cancel(why) { if (state !== 'idle') end(why); },
+      // Help's "Onboarding on next start": on forgets completion (the chooser comes back at the
+      // next viewer entry, not now); off puts back what this page had, if a feed was ever chosen.
+      nextStart(on) {
+        if (on && rec.feedChosen) { before = rec; rec = { feedChosen: false, tour: 'pending' }; env.clear(); shownThisVisit = true; }
+        else if (!on && !rec.feedChosen && before) { rec = before; before = null; env.save(rec); }
+        return !rec.feedChosen;
+      },
       // Another tab wrote the key: a finished record suppresses a pending automatic opening.
       storage() {
         const now = env.load();
@@ -7056,8 +7081,8 @@ ${ink}${clear}`;
     const STEPS = [
       () => ({ anchor: 'feed', title: 'Change your feed', body: 'Switch feeds anytime here.', where: 'The feed switch is at the top of the controls.' }),
       () => (feedNow() === 'tailored'
-        ? { anchor: 'taste', title: 'Algorithm manager', body: 'Steer your taste, discovery and filters here.', where: 'Algorithm manager sits under the feed switch.' }
-        : { anchor: 'feed', title: 'Algorithm manager', body: 'Choose Tailored to open Algorithm manager and adjust your taste and filters.', where: 'Controls → feed switch → Tailored (Beta).' }),
+        ? { anchor: 'taste', hot: true, title: 'Algorithm manager', body: 'Your feed’s control room: steer your taste, discovery and filters. Only in the Tailored feed.', where: 'Algorithm manager sits under the feed switch.' }
+        : { anchor: 'feedButton:tailored', hot: true, title: 'Algorithm manager', body: 'Only in the Tailored feed: switch to Tailored here to steer your own algorithm.', where: 'Controls → feed switch → Tailored (Beta).' }),
       () => ({
         anchor: 'settings', title: 'Settings and help',
         body: `Change appearance and controls here. Open Help & shortcuts here anytime.${settings.shortcuts ? ' Press H for Help.' : ''}`,
@@ -7090,9 +7115,9 @@ ${ink}${clear}`;
         el('h2', { id: 'ob-title' }, 'Choose your feed'),
         el('p', { id: 'ob-intro' }, 'Start with a feed. You can change it anytime using the feed switch.'),
         choice('related', P.related, ['Algorithmic'], 'X’s own recommendations for the video you opened.'),
+        choice('tailored', P.chili, ['Tailored', el('span', { class: 'ob-beta' }, svg(P.stars), 'Beta')], 'Your own algorithm, tuned by what you like.',
+          el('span', { class: 'ob-note', id: 'ob-search' }, 'Searches X with your account to find more.')),
         choice('creator', P.creator, ['Creator'], 'More videos from this creator, then back to Algorithmic.', creatorNa),
-        choice('tailored', P.chili, ['Tailored', el('span', { class: 'ob-beta' }, svg(P.stars), 'Beta')], 'Ranked on your device using your taste. Still being refined.',
-          el('span', { class: 'ob-note', id: 'ob-search' }, 'To discover more videos, Tailored sends topic searches to X using your signed-in session.')),
         err, exitBtn);
       callCount = el('div', { class: 'ob-count' });
       callTitle = el('h3', { id: 'ob-ct' });
@@ -7166,6 +7191,11 @@ ${ink}${clear}`;
       callFoot.hidden = !s.foot;
       nextBtn.textContent = run.step === STEPS.length - 1 ? 'Done' : 'Next';
       call.dataset.anchor = s.anchor;
+      call.classList.toggle('hot', !!s.hot);
+      ring.classList.toggle('hot', !!s.hot);
+      const [, start, end] = TOKENS.tastePalettes[settings.tastePalette] ?? TOKENS.tastePalettes.neon; // the palette you picked in Algorithm manager
+      call.style.setProperty('--taste-start', start);
+      call.style.setProperty('--taste-end', end);
       placeKey = '';
       place();
       nextBtn.focus({ preventScroll: true });
@@ -7267,6 +7297,9 @@ ${ink}${clear}`;
   const onboard = createOnboarding({
     load() {
       try { return onboardParse(localStorage.getItem(ONBOARD_KEY)); } catch { return onboardParse(null); }
+    },
+    clear() {
+      try { localStorage.removeItem(ONBOARD_KEY); } catch { /* storage unavailable */ }
     },
     save(r) {
       try { localStorage.setItem(ONBOARD_KEY, JSON.stringify({ version: 1, feedChosen: r.feedChosen, tour: r.tour })); } catch { /* storage unavailable: kept for this page */ }
