@@ -63,6 +63,8 @@ const XVSProfile = (() => {
       const s = e.ev[k];
       if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
     }
+    // Like + counts as a like (also without a like on X: it is private) plus a little more.
+    if (e.ev['like-plus'] && !e.ev.like) cr += EFFECT.like[2] * e.ev['like-plus'];
     const pos = Math.min(PASSIVE_CAP, Math.max(e.ev['like-plus'] ? EFFECT.like[1] : 0, 1 - miss + Math.min(CURIOUS_CAP, curious)))
       + EFFECT['like-plus'][1] * (e.ev['like-plus'] || 0);
     if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
@@ -114,6 +116,17 @@ const XVSProfile = (() => {
       if (drop) p.posts.delete(drop[0]);
     }
     recount(p);
+  }
+
+  // A post's terms changed (comments or your reply arrived): its evidence
+  // keeps its strength and uses the new terms.
+  function refresh(p, rec, corpus) {
+    const e = p.posts.get(rec.id);
+    if (!e) return;
+    const v = F.vector(rec, corpus);
+    e.slots = Int32Array.from(rec.slots);
+    e.vals = Float32Array.from(v);
+    p._view = null;
   }
 
   // Forget one post's evidence entirely (exact undo).
@@ -201,6 +214,6 @@ const XVSProfile = (() => {
     return p;
   }
 
-  return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
+  return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, refresh, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
 })();
 if (typeof module !== 'undefined') module.exports = XVSProfile;

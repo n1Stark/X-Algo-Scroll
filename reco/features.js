@@ -7,7 +7,9 @@
 //     follows (you follow the creator), community (id of the X Community it
 //     was posted in), likes / reposts / replies / views (counts, optional),
 //     visual: [[word, confidence 0..1]] (optional, suggested tags from the
-//     video's own picture; the extension's prototype, never your Taste tags) }
+//     video's own picture; the extension's prototype, never your Taste tags),
+//     reply: your own reply's text (optional), comments: [text] (optional,
+//     other people's replies already loaded on the page) }
 // Output record:
 //   { id, creator, community, lang, createdAt, xRank, quality, buzz, follows, dur,
 //     slots: Int32Array, tf: Float32Array,      every term (what the clip says, bio, form)
@@ -24,6 +26,13 @@ const XVSFeatures = (() => {
   const BIO_WEIGHT_NO_CAPTION = 0.6;
   const FORM_WEIGHT = 0.3;
   const VISUAL_WEIGHT = 0.5; // a suggested tag is weaker than a written word
+  // Comments as topic clues (Learn from comments). Your own reply's words are
+  // about the clip: REPLY_WEIGHT each. Other people's comments are noisy: only
+  // for a clip whose caption says little (< 3 words), only words two or more
+  // comments share, the top COMMENT_TOP, at most COMMENT_WEIGHT each.
+  const REPLY_WEIGHT = 0.6;
+  const COMMENT_WEIGHT = 0.3;
+  const COMMENT_TOP = 6;
   // Quality from the video's short side: sd < 720 <= hd < 1080 <= fhd.
   const quality = (f) => { const s = Math.min(f.w, f.h); return s >= 1080 ? 'fhd' : s >= 720 ? 'hd' : 'sd'; };
   const QUALITY_SCORE = { fhd: 1, hd: 0.7, sd: 0.2 };
@@ -92,6 +101,13 @@ const XVSFeatures = (() => {
     // stronger when the caption says little.
     const bioWeight = ws.filter(Boolean).length < 3 ? BIO_WEIGHT_NO_CAPTION : BIO_WEIGHT;
     for (const w of new Set(words(post.bio).filter(Boolean))) add(w, bioWeight);
+    for (const w of new Set(words(post.reply).filter(Boolean))) add(w, REPLY_WEIGHT);
+    if (post.comments?.length && ws.filter(Boolean).length < 3) {
+      const n = new Map();
+      for (const c of post.comments) for (const w of new Set(words(c).filter(Boolean))) n.set(w, (n.get(w) || 0) + 1);
+      [...n].filter(([, k]) => k >= 2).sort((a, b) => b[1] - a[1]).slice(0, COMMENT_TOP)
+        .forEach(([w, k]) => add(w, COMMENT_WEIGHT * Math.min(1, k / 3)));
+    }
     // The video's form, as light tokens: what you like is learned like a topic.
     const f = post.form;
     if (f?.dur > 0) add(`~len:${f.dur < 15e3 ? 'short' : f.dur < 60e3 ? 'mid' : f.dur < 180e3 ? 'long' : 'xlong'}`, FORM_WEIGHT);

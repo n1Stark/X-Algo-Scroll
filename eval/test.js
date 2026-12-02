@@ -371,6 +371,17 @@ test('Like + adds 0.05 once and stays distinct from Super Like', () => {
   assert.strictEqual(entry.explicit, null);
 });
 
+test('Like + without a like on X counts as a private like and a little more', () => {
+  const { c, recs } = world();
+  const liked = P.create();
+  P.feedback(liked, recs.a0, 'like', c);
+  P.feedback(liked, recs.a0, 'like-plus', c);
+  const plain = P.create();
+  P.feedback(plain, recs.a0, 'like-plus', c);
+  assert.deepStrictEqual(P.value(plain.posts.get(recs.a0.id)), P.value(liked.posts.get(recs.a0.id)));
+  assert.ok(P.value(plain.posts.get(recs.a0.id)).topic > 0.35);
+});
+
 test('removing a search invalidates its running result without removing other queries', () => {
   const d = D.create();
   const job = D.add(d, { query: 'remove', owner: 'a' }, 0);
@@ -500,7 +511,7 @@ test('related community search words: shared by several clips and led by words y
   assert.deepStrictEqual(E.infer.queryWords(['pasta night', 'pasta garlic'], liked), []);
   void c;
 });
-test('Filter preferences: Age moves freshness, Length favours short or long clips', () => {
+test('Filter preferences: Age moves freshness, Length bands order clips outside them', () => {
   const R = E.rank;
   const { c, recs } = world();
   const p = P.create();
@@ -513,9 +524,9 @@ test('Filter preferences: Age moves freshness, Length favours short or long clip
   assert.ok(Math.abs(s({ age: 1 }, base) - s({ age: 1 }, old)) < 1e-9);
   const short = { ...base, dur: 8e3 };
   const long = { ...base, dur: 240e3 };
-  assert.ok(s({ len: -1 }, short) > s({ len: -1 }, long));
-  assert.ok(s({ len: 1 }, long) > s({ len: 1 }, short));
-  assert.ok(Math.abs(s({ len: 0 }, short) - s({ len: 0 }, long)) < 1e-9);
+  assert.ok(s({ bands: 0b1 }, short) > s({ bands: 0b1 }, long)); // under 30 s
+  assert.ok(s({ bands: 0b1000 }, long) > s({ bands: 0b1000 }, short)); // 3-10 min
+  assert.ok(Math.abs(s({ bands: 0 }, short) - s({ bands: 0 }, long)) < 1e-9);
 });
 test('Less words take a 1-10 strength like More tags', () => {
   const c = F.corpus();
@@ -526,4 +537,61 @@ test('Less words take a 1-10 strength like More tags', () => {
   P.feedback(p, spam, 'less-topic', c, { saved: true });
   const at = (level) => { p.lessLevels = new Map(level ? [...spam.slots].map((s) => [s, level]) : []); p._view = null; return E.rank.score(E.rank.context(p, c, 0, 12), clip).disliked; };
   assert.ok(at(10) > at(5) && at(5) > at(1) && at(1) > 0, `${at(1)} ${at(5)} ${at(10)}`);
+});
+
+test('Clip length bands: chosen lengths only, unknown kept, nearest band first when none fit', () => {
+  const { fitsLength, lengthFit, bandOf } = E.rank;
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 300e3, 900e3, 3600e3].map(bandOf), [0, 1, 2, 3, 4, 5]);
+  const mid = 0b001100; // 1-3 min and 3-10 min
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 300e3, 900e3, 3600e3, 0].map((d) => fitsLength(d, mid)), [false, false, true, true, false, false, true]);
+  assert.ok([10e3, 3600e3].every((d) => fitsLength(d, 0))); // any
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 900e3, 3600e3, 0].map((d) => lengthFit(d, mid)), [-2, -1, 0, -1, -2, 0]);
+  const c = E.features.corpus();
+  const p = E.profile.create();
+  const rec = (id, dur) => E.features.extract({ id, creator: id, text: 'restoring an old motorcycle engine', form: { dur } }, c);
+  const ctx = E.rank.context(p, c, 1, 12, undefined, { bands: 0b100000, age: 1 }); // 30 min +
+  assert.ok(E.rank.score(ctx, rec('a', 900e3)).total > E.rank.score(ctx, rec('b', 10e3)).total); // nearer first
+});
+
+test('Learn from comments: your reply always counts; others only for weak captions, shared words, capped', () => {
+  const F = E.features;
+  const slot = (w) => F.hash(w) & (F.DIM - 1);
+  const tfOf = (rec, w) => { const i = rec.slots.indexOf(slot(w)); return i < 0 ? 0 : rec.tf[i]; };
+  const weak = { id: '1', creator: 'a', text: 'wow 🔥' };
+  const bare = { ...weak, text: '🔥' };
+  const comments = ['that carburetor though', 'clean carburetor job', 'carburetor rebuild goals', 'first', 'rebuild it again'];
+  const r = F.extract({ ...weak, comments, reply: 'love this chrome tank' });
+  assert.ok(tfOf(r, 'carburetor') > 0 && tfOf(r, 'carburetor') <= 0.3 + 1e-6); // three comments share it
+  assert.ok(tfOf(r, 'rebuild') > 0 && tfOf(r, 'rebuild') < tfOf(r, 'carburetor')); // two share it: lighter
+  assert.strictEqual(tfOf(r, 'first'), 0); // one comment: ignored
+  assert.ok(Math.abs(tfOf(r, 'chrome') - 0.6) < 1e-6 && Math.abs(tfOf(r, 'tank') - 0.6) < 1e-6); // your reply
+  assert.strictEqual(F.extract({ ...bare, comments, reply: 'chrome tank' }).said, false); // comments never make a clip "said"
+  assert.deepStrictEqual([...r.cslots], [...F.extract(weak).cslots]); // nor its content (no inference from comments)
+  const good = F.extract({ ...weak, text: 'carburetor rebuild on a vintage honda', comments: ['cats are great', 'cats cats', 'my cats'] });
+  assert.strictEqual(tfOf(good, 'cat'), 0); // a clear caption: other people's comments are left out
+  // evidence already recorded moves to the new terms, keeping its strength
+  const c = F.corpus();
+  const p = E.profile.create();
+  const rec = F.extract(weak);
+  F.addToCorpus(c, rec);
+  E.profile.feedback(p, rec, 'like', c);
+  const before = E.profile.value(p.posts.get('1'));
+  Object.assign(rec, { slots: r.slots, tf: r.tf, _vecN: -1 });
+  E.profile.refresh(p, rec, c);
+  assert.ok(E.profile.view(p).liked[slot('carburetor')] > 0);
+  assert.deepStrictEqual(E.profile.value(p.posts.get('1')), before);
+});
+
+test('Clip length runs out: the nearest length that has clips, never any length', () => {
+  const { byLength } = E.rank;
+  const r = (id, dur) => ({ id, dur });
+  const pool = [r('a', 10e3), r('b', 45e3), r('c', 400e3), r('d', 1200e3), r('e', 0)];
+  assert.deepStrictEqual(byLength(pool, 0).recs, pool); // any
+  const long = byLength(pool, 0b100000); // 30+ min: none left -> 10-30 min only
+  assert.deepStrictEqual([long.recs.map((x) => x.id), long.nearest], [['d'], true]);
+  const after = byLength(pool.filter((x) => x.id !== 'd'), 0b100000); // then 3-10 min only
+  assert.deepStrictEqual(after.recs.map((x) => x.id), ['c']);
+  const ok = byLength([...pool, r('f', 4000e3)], 0b100000);
+  assert.deepStrictEqual([ok.recs.map((x) => x.id), ok.nearest], [['f'], false]);
+  assert.deepStrictEqual(byLength([r('e', 0)], 0b1).recs.map((x) => x.id), ['e']); // no lengths known at all: kept
 });

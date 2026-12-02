@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.0.58 (2026-12-02, test build)
+
+- Long-video search (beta): with 10–30 min or 30+ min picked and few such clips waiting, Tailored searches X for your top tags with words long videos tend to carry ("full video", "full episode", "full match", "full game", podcast, documentary, livestream, lecture, interview), at most every 5 min. X has no documented length filter, so this is a heuristic: only clips of your lengths count as found, and the search retires when two pages in a row bring none. Shown as "long videos · beta" under Searching on X; the Clip length line says so.
+
+## 1.0.57 (2026-12-02, test build)
+
+- Clip length, when your lengths run out (often with 30+ min: X sends few long videos): Tailored used to fall back to every length, so after one long clip the feed played like Any. Now it serves only the nearest length that still has clips (30+ min → 10–30 min → 3–10 min …), goes back to your lengths as soon as more arrive, and says so once: "No more clips of your lengths for now · closest lengths next". Clips with no known length are no longer mixed in while lengths are known.
+
+## 1.0.56 (2026-12-02, test build)
+
+- Filter → **Learn from comments** (off by default): your own reply's words, and words several already-loaded comments share on a clip whose caption says little, count as weak topic clues for that clip. Nothing extra is fetched; comment text is not stored. Measured: no gain in the synthetic worlds (docs/TAILORED.md), so it stays an option.
+- "Age" is now "Post age".
+
+## 1.0.55 (2026-12-02, test build)
+
+- Like + shows on every clip in Tailored, liked on X or not (once per clip). It is private: nothing is pressed or sent on X; Tailored counts it as a like plus a little more.
+
+## 1.0.54 (2026-12-02, test build)
+
+- Clip length is now a set of lengths to pick, several at once: Any, < 30 s, 30–60 s, 1–3 min, 3–10 min, 10–30 min, 30+ min (X videos can run for hours). Clips outside the picked lengths are left out; clips X gives no length for stay; when none of the picked lengths is left, the nearest lengths come first so the feed never stalls. The 1.0.51–1.0.53 slider carries over (Short only → under 1 min, Long only → 30 s and up).
+
+## 1.0.53 (2026-12-02, test build)
+
+- A tag's pop has a move button: a More of tag goes to Less of (thumbs down), a Less of word goes to More of (thumbs up).
+- Removing a tag, or moving it to Less of, stops every search that looks for it: its own, "Search my top tags", a suggestion search and a Community search.
+- The open Taste box follows the clip on screen (Current clip and From this video update when the clip changes; before, it only updated on reopen).
+- From this video has a × to close it; the bare header opens it again. Remembered.
+
+## 1.0.52 (2026-12-02, test build)
+
+- Current clip: when the clip matches your tags, it shows just those tags, as More of chips with their strength (no "Uses tags:" text). Other reasons stay as a line.
+
+## 1.0.51 (2026-12-02, test build)
+
+- Clip length weighs heavily: Short / Long clips **only** at the ends of the slider (Long only leaves out clips under 30 s, Short only leaves out clips over 1½ min; unknown length stays; if nothing of that length is left, the closest lengths come first). The middle stops reorder ("Shorter / Longer clips first"), with 4× the old weight.
+- More discovery off is now **Fewer repeats** instead of repeats allowed: a clip already served in this feed is taken out of X's next pages before it plays (no on-screen skipping). On adds: clips from earlier feeds move to the end of a page, and a repeat that still reaches the screen is skipped.
+- Footer: "Session preference based on N clips".
+
 ## 1.0.50 (2026-12-02, test build)
 
 - Less of words take the same 1–10 strength as More of tags: click a word for the pop (− / + / ten steps); the glass glows in the heart colour as it gets stronger.

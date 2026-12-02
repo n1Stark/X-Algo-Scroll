@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.50
+// @version      1.0.58
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.50'; // keep in step with @version
+  const VERSION = '1.0.58'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -116,14 +116,14 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnComments: false };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest', 'learnComments']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
@@ -359,7 +359,9 @@
   //     follows (you follow the creator), community (id of the X Community it
   //     was posted in), likes / reposts / replies / views (counts, optional),
   //     visual: [[word, confidence 0..1]] (optional, suggested tags from the
-  //     video's own picture; the extension's prototype, never your Taste tags) }
+  //     video's own picture; the extension's prototype, never your Taste tags),
+  //     reply: your own reply's text (optional), comments: [text] (optional,
+  //     other people's replies already loaded on the page) }
   // Output record:
   //   { id, creator, community, lang, createdAt, xRank, quality, buzz, follows, dur,
   //     slots: Int32Array, tf: Float32Array,      every term (what the clip says, bio, form)
@@ -376,6 +378,13 @@
     const BIO_WEIGHT_NO_CAPTION = 0.6;
     const FORM_WEIGHT = 0.3;
     const VISUAL_WEIGHT = 0.5; // a suggested tag is weaker than a written word
+    // Comments as topic clues (Learn from comments). Your own reply's words are
+    // about the clip: REPLY_WEIGHT each. Other people's comments are noisy: only
+    // for a clip whose caption says little (< 3 words), only words two or more
+    // comments share, the top COMMENT_TOP, at most COMMENT_WEIGHT each.
+    const REPLY_WEIGHT = 0.6;
+    const COMMENT_WEIGHT = 0.3;
+    const COMMENT_TOP = 6;
     // Quality from the video's short side: sd < 720 <= hd < 1080 <= fhd.
     const quality = (f) => { const s = Math.min(f.w, f.h); return s >= 1080 ? 'fhd' : s >= 720 ? 'hd' : 'sd'; };
     const QUALITY_SCORE = { fhd: 1, hd: 0.7, sd: 0.2 };
@@ -444,6 +453,13 @@
       // stronger when the caption says little.
       const bioWeight = ws.filter(Boolean).length < 3 ? BIO_WEIGHT_NO_CAPTION : BIO_WEIGHT;
       for (const w of new Set(words(post.bio).filter(Boolean))) add(w, bioWeight);
+      for (const w of new Set(words(post.reply).filter(Boolean))) add(w, REPLY_WEIGHT);
+      if (post.comments?.length && ws.filter(Boolean).length < 3) {
+        const n = new Map();
+        for (const c of post.comments) for (const w of new Set(words(c).filter(Boolean))) n.set(w, (n.get(w) || 0) + 1);
+        [...n].filter(([, k]) => k >= 2).sort((a, b) => b[1] - a[1]).slice(0, COMMENT_TOP)
+          .forEach(([w, k]) => add(w, COMMENT_WEIGHT * Math.min(1, k / 3)));
+      }
       // The video's form, as light tokens: what you like is learned like a topic.
       const f = post.form;
       if (f?.dur > 0) add(`~len:${f.dur < 15e3 ? 'short' : f.dur < 60e3 ? 'mid' : f.dur < 180e3 ? 'long' : 'xlong'}`, FORM_WEIGHT);
@@ -611,6 +627,8 @@
         const s = e.ev[k];
         if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
       }
+      // Like + counts as a like (also without a like on X: it is private) plus a little more.
+      if (e.ev['like-plus'] && !e.ev.like) cr += EFFECT.like[2] * e.ev['like-plus'];
       const pos = Math.min(PASSIVE_CAP, Math.max(e.ev['like-plus'] ? EFFECT.like[1] : 0, 1 - miss + Math.min(CURIOUS_CAP, curious)))
         + EFFECT['like-plus'][1] * (e.ev['like-plus'] || 0);
       if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
@@ -664,6 +682,17 @@
       recount(p);
     }
 
+    // A post's terms changed (comments or your reply arrived): its evidence
+    // keeps its strength and uses the new terms.
+    function refresh(p, rec, corpus) {
+      const e = p.posts.get(rec.id);
+      if (!e) return;
+      const v = F.vector(rec, corpus);
+      e.slots = Int32Array.from(rec.slots);
+      e.vals = Float32Array.from(v);
+      p._view = null;
+    }
+
     // Forget one post's evidence entirely (exact undo).
     function remove(p, id) { p.posts.delete(id); recount(p); }
     const unhide = (p, creator) => { p.hidden.delete(creator); p._view = null; };
@@ -699,6 +728,8 @@
         liked[slot] = level / 5;
         recent[slot] = level / 5;
       }
+      // ... and the strength of Less words (same 1-10 scale).
+      for (const [slot, level] of p.lessLevels || []) disliked[slot] = level / 5;
       for (const c of p.hidden) creators.set(c, -1);
       p._view = { liked, recent, disliked, creators, mass };
       return p._view;
@@ -747,7 +778,7 @@
       return p;
     }
 
-    return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
+    return { RECENT_HALF, PASSIVE_CAP, CURIOUS_CAP, EFFECT, create, value, feedback, refresh, remove, unhide, mute, unmute, view, tags, toJSON, fromJSON };
   })();
 
   // Tailored feed: what a clip is probably about when its caption says little,
@@ -861,10 +892,12 @@
   //   score = 1.0 match(session) + 1.0 match(recent) - 0.8 match(disliked)
   //         + 0.5 creator + fresh x freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
   //         + 0.15 buzz (engagement per hour) + 0.1 you follow the creator
-  //         + 0.25 len x clip length fit
+  //         - 0.5 len x band distance (only matters when no clip of your lengths is left)
   //         + creator topic + community topic (inferred, below)
   // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
-  // len: the clip length preference (-1 short .. 0 any .. 1 long).
+  // bands: the Clip length choice, a bitmask over BANDS (0 = any length).
+  // Clips outside the chosen bands are left out (fitsLength); when none of the
+  // chosen length is left, the nearest bands come first (lengthFit).
   // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
   // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
   // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
@@ -889,18 +922,43 @@
     const P = typeof XVSProfile !== 'undefined' ? XVSProfile : require('./profile.js');
     const I = typeof XVSInfer !== 'undefined' ? XVSInfer : require('./infer.js');
     const WEIGHTS = {
-      liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 0.25, shrink: 1,
+      liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 0.5, shrink: 1,
       creatorTopic: 1, creatorCap: 0.3, communityTopic: 0.5, communityCap: 0.1, unsaid: 0.5,
     };
-    const PREFS = { age: 0.5, len: 0 };
+    const PREFS = { age: 0.5, bands: 0 };
     const HOUR = 36e5;
 
     const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };
 
     // 1 under 6 hours old, then halves every 24 hours.
     const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (24 * HOUR)));
-    // -1 for a clip under 15 s .. 1 for 3 min and more (0 at about 50 s); 0 unknown.
-    const lengthOf = (dur) => (dur > 0 ? Math.max(-1, Math.min(1, Math.log2(dur / 5e4) / 1.8)) : 0);
+    // Clip length bands (ms, upper bounds): under 30 s, 30-60 s, 1-3 min,
+    // 3-10 min, 10-30 min, 30 min and more (X allows hours-long videos).
+    const BANDS = [3e4, 6e4, 18e4, 6e5, 18e5, Infinity];
+    const bandOf = (dur) => BANDS.findIndex((b) => dur < b);
+    // In a chosen band, or of unknown length (kept: X didn't say).
+    const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(bands & (1 << bandOf(dur)));
+    // Bands between a clip and the nearest chosen band (0 inside; 0 unknown).
+    const bandDistance = (dur, bands) => {
+      if (!bands || !(dur > 0)) return 0;
+      const b = bandOf(dur);
+      let d = Infinity;
+      for (let i = 0; i < BANDS.length; i++) if (bands & (1 << i)) d = Math.min(d, Math.abs(i - b));
+      return d;
+    };
+    // 0 in a chosen band; -1 per band away, at most -2.
+    const lengthFit = (dur, bands) => -Math.min(2, bandDistance(dur, bands)) || 0;
+    // The clips to serve for a length choice: the chosen lengths; when none is
+    // left, only the nearest length that has clips (never "any length").
+    // Returns { recs, nearest } (nearest: true when it fell back).
+    function byLength(recs, bands) {
+      if (!bands) return { recs, nearest: false };
+      const known = recs.filter((r) => r.dur > 0);
+      const fit = known.filter((r) => fitsLength(r.dur, bands));
+      if (fit.length || !known.length) return { recs: fit.length ? fit : recs, nearest: !fit.length && recs.length > 0 };
+      const d = Math.min(...known.map((r) => bandDistance(r.dur, bands)));
+      return { recs: known.filter((r) => bandDistance(r.dur, bands) === d), nearest: true };
+    }
     // 1 for X's first pick of a page, falling to 0 at the end; 0 for cached posts.
     const prior = (xRank, pageSize) => (Number.isFinite(xRank) && pageSize > 1 ? 1 - Math.min(xRank, pageSize - 1) / (pageSize - 1) : 0);
 
@@ -911,7 +969,7 @@
       const w = { ...WEIGHTS, ...weights };
       const pr = { ...PREFS, ...prefs };
       w.fresh *= 1 - Math.max(0, Math.min(1, pr.age));
-      w.lenPref = Math.max(-1, Math.min(1, pr.len)) * w.len;
+      w.bands = pr.bands | 0;
       const layers = [v.liked, v.recent, v.disliked];
       const nLiked = norm(v.liked);
       const dots = groups ? I.prepare(groups, layers, nLiked) : null;
@@ -962,7 +1020,7 @@
         + (w.quality || 0) * ((rec.quality ?? 0.5) - 0.5) // sharper video, a small lift
         + (w.buzz || 0) * (rec.buzz || 0)
         + (w.follows || 0) * (rec.follows ? 1 : 0)
-        + (w.lenPref || 0) * lengthOf(rec.dur);
+        + w.len * lengthFit(rec.dur, w.bands);
       const direct = w.liked * liked + w.recent * recent;
       let creatorTopic = 0;
       let communityTopic = 0;
@@ -983,7 +1041,7 @@
       };
     }
 
-    return { WEIGHTS, PREFS, freshness, lengthOf, prior, context, groupMatch, score };
+    return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
   })();
 
   // Tailored feed: choose the next slots from scored candidates. Pure.
@@ -1287,6 +1345,12 @@
   // How much each signal adds to a Taste tag (same scale as the engine).
   const TAG_AMOUNT = { like: 0.35, bookmark: 0.5, repost: 0.6, reply: 0.6, comments: 0.2, profile: 0.15, watched: 0.1, skip: -0.1 };
   // Common words that say nothing about a clip's topic, for search only.
+  // Long-video search (beta): X's search has no documented length filter, so
+  // it looks for words long videos tend to carry, with your top tags; only
+  // clips of your lengths count as found (others still feed the pool).
+  const LONG_BANDS = 0b110000; // 10-30 min, 30+ min (XVSRank.BANDS)
+  const LONG_WORDS = '"full video" OR "full episode" OR "full match" OR "full game" OR podcast OR documentary OR livestream OR lecture OR interview';
+  const isLongQuery = (q) => q.includes('"full episode"');
   const SEARCH_STOP = new Set(('off like look watch watching video videos clip clips make made makes making going gonna wanna want wants know knew see seen saw way even still really much many time times day days today tonight '
     + 'got get gets getting one two three just never ever back down only also people person thing things guy guys man men woman women when then this that what which '
     + 'same took take takes taking give gave given come came comes coming went goes doing done did does said says say tell told think thought feel felt '
@@ -1324,7 +1388,8 @@
       hidden,
       hiddenNames: Object.fromEntries(Object.entries(names).filter(([id, h]) => hidden.includes(id) && /^\w{1,15}$/.test(h))),
       explore: unit(o?.explore ?? OLD_MIX[o?.mix], 0, 1, 0.5), // Familiar <-> New
-      len: unit(o?.len, -1, 1, 0), // clip length: short -1 .. any 0 .. long 1
+      // clip length: a bitmask over XVSRank.BANDS, 0 = any (1.0.47-1.0.53 saved len -1..1)
+      bands: Number.isInteger(o?.bands) && o.bands >= 0 && o.bands < 64 ? o.bands : ({ '-1': 0b11, 1: 0b111110 })[o?.len] ?? 0,
       age: unit(o?.age, 0, 1, 0.5), // fresh 0 .. any time 1
     };
   };
@@ -1348,7 +1413,7 @@
     return savedShape({
       typed: list('typed', 40), lessWords: list('lessWords', 20), hidden: list('hidden', 500), locked: list('locked', 60),
       levels: map('levels'), lessLevels: map('lessLevels'), hiddenNames: map('hiddenNames'),
-      ...Object.fromEntries(['explore', 'len', 'age'].map((k) => [k, mine[k] !== base[k] ? mine[k] : theirs[k]])),
+      ...Object.fromEntries(['explore', 'bands', 'age'].map((k) => [k, mine[k] !== base[k] ? mine[k] : theirs[k]])),
     });
   }
   // A post's video length and size, for the engine's form tokens.
@@ -1390,7 +1455,7 @@
       this.locked = [...choices.locked];
       for (const c of choices.hidden) this.profile.hidden.add(c);
       this.hiddenNames = { ...choices.hiddenNames }; // creator id -> @handle
-      this.prefs = { explore: choices.explore, len: choices.len, age: choices.age };
+      this.prefs = { explore: choices.explore, bands: choices.bands, age: choices.age };
       this.corpus = XVSFeatures.corpus();
       for (const w of this.typed) XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, seed: true, words: [w] });
       this.applyLevels();
@@ -1398,6 +1463,7 @@
       this.pool = new Map(); // post id -> { rec, result, entry, handle, src }
       this.shown = new Set(); // ids already put into X's feed
       this.shownMedia = new Set(); // their videos: the same video reposted by another account is a repeat
+      this.notes = new Map(); // Learn from comments: post id -> { comments: Map(id -> text), reply }, this session
       this.likedMedia = new Set(); // videos you liked on X: not served again, reposts included
       this.recent = []; // records last put into the feed
       this.skipped = new Set();
@@ -1440,15 +1506,25 @@
       this.lessLevels = new Map(Object.entries(c.lessLevels));
       this.locked = [...c.locked];
       this.hiddenNames = { ...c.hiddenNames };
-      this.prefs = { explore: c.explore, len: c.len, age: c.age };
+      this.prefs = { explore: c.explore, bands: c.bands, age: c.age };
       this.applyLevels();
     },
     // Familiar <-> New, Length, Age (Taste console).
     setPref(k, v) {
       this.init();
       this.prefs = savedShape({ ...this.prefs, [k]: v });
-      this.prefs = { explore: this.prefs.explore, len: this.prefs.len, age: this.prefs.age };
+      this.prefs = { explore: this.prefs.explore, bands: this.prefs.bands, age: this.prefs.age };
+      if (!(this.prefs.bands & LONG_BANDS)) xSearch.drop('long'); else if (k === 'bands') { this.longAt = 0; this.huntLong(); }
       this.save();
+    },
+    // Long-video search (beta), at most every 5 min while 10-30 min or 30+ min
+    // is picked and few such clips are waiting.
+    huntLong() {
+      if (!(this.prefs.bands & LONG_BANDS) || Date.now() - (this.longAt || 0) < 3e5) return;
+      this.longAt = Date.now();
+      const tags = this.topTags(3).map(([w]) => (w.includes(' ') ? `"${w}"` : w));
+      xSearch.drop('long');
+      xSearch.forTopic(`${tags.length ? `(${tags.join(' OR ')}) ` : ''}(${LONG_WORDS}) filter:videos`, 'long', false, 0.8);
     },
     // Start this tab's session over now; saved choices stay.
     resetSession() {
@@ -1456,7 +1532,8 @@
       this.lastActivity = 0;
       this.ensureSession();
     },
-    // Why the clip on screen is here, in plain words.
+    // Why the clip on screen is here: the tags it matches (an array, shown as
+    // More of chips), else a line in plain words.
     reason(id) {
       if (!this.ready || !id) return '';
       const why = this.why.get(id);
@@ -1464,9 +1541,9 @@
       const it = this.pool.get(id);
       const mine = new Set(this.topTags(32).map(([w]) => w));
       const hits = [...new Set(this.tagWords(it?.src).map((w) => w.replace(/^#/, '')))].filter((w) => mine.has(w)).slice(0, 3);
-      if (hits.length) return `Uses tag${hits.length > 1 ? 's' : ''}: ${hits.join(' · ')}`;
+      if (hits.length) return hits;
       if (why === 'ranked' && it && this.groups) {
-        const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { len: this.prefs.len, age: this.prefs.age }, this.groups), it.rec);
+        const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { bands: this.prefs.bands, age: this.prefs.age }, this.groups), it.rec);
         if (s.creatorTopic > s.direct && s.creatorTopic >= s.communityTopic) return 'This creator often posts what you like';
         if (s.communityTopic > s.direct) return 'Its Community often posts what you like';
       }
@@ -1556,7 +1633,7 @@
       if (!item) {
         const rec = XVSFeatures.extract(p);
         XVSFeatures.addToCorpus(this.corpus, rec);
-        item = { rec, result, entry: null, handle: p.handle, src: { text: p.text, hashtags: p.hashtags }, media: this.mediaOf(result), liked: p.liked };
+        item = { rec, result, entry: null, handle: p.handle, src: { text: p.text, hashtags: p.hashtags }, media: this.mediaOf(result), liked: p.liked, post: p };
         this.pool.set(p.id, item);
         if (this.pool.size > POOL_MAX) this.pool.delete(this.pool.keys().next().value);
       } else if (entry) { this.pool.delete(p.id); this.pool.set(p.id, item); } // on this page again: newest, so the page's own adds never evict it
@@ -1586,13 +1663,21 @@
       // A reply you posted (X's CreateTweet answer): weighs like a repost on the post you answered.
       const made = json?.data?.create_tweet?.tweet_results?.result;
       const to = (made?.tweet ?? made)?.legacy?.in_reply_to_status_id_str;
-      if (to) this.replied(String(to));
+      if (to) this.replied(String(to), (made?.tweet ?? made)?.legacy?.full_text);
+      const learn = settings.learnComments && !to;
+      const touched = new Set();
       const walk = (o, depth) => {
         if (!o || typeof o !== 'object' || depth > 40) return;
-        if (o.__typename === 'Tweet' && o.rest_id && o.legacy) this.add(o);
+        if (o.__typename === 'Tweet' && o.rest_id && o.legacy) {
+          this.add(o);
+          // Learn from comments: replies X already loaded (a post's comments), nothing fetched
+          const parent = o.legacy.in_reply_to_status_id_str;
+          if (learn && parent && this.pool.has(String(parent)) && this.noteComment(String(parent), o.rest_id, o.note_tweet?.note_tweet_results?.result?.text ?? o.legacy.full_text)) touched.add(String(parent));
+        }
         for (const k in o) walk(o[k], depth + 1);
       };
       walk(json, 0);
+      for (const id of touched) this.enrich(id);
       if (this.dirty) { this.dirty = false; this.save(); }
     },
     // A feed page: rank its posts with the pool, drop hidden creators, and
@@ -1623,14 +1708,20 @@
         const template = JSON.parse(JSON.stringify(page[0]));
         for (const item of this.pool.values()) item.rec.xRank = Infinity;
         page.forEach((e, i) => { this.pool.get(e.entryId.slice(6)).rec.xRank = i; });
-        const candidates = [...this.pool.values()].filter((it) => this.servable(it)).map((it) => it.rec);
+        const servable = [...this.pool.values()].filter((it) => this.servable(it)).map((it) => it.rec);
+        // Clip length: only the lengths you chose; when none is left, only the
+        // nearest length that has clips (never any length), and you are told once.
+        const { recs: candidates, nearest } = XVSRank.byLength(servable, this.prefs.bands);
+        if (nearest && !this.lenOut) toast('No more clips of your lengths for now · closest lengths next', '', 'tailored');
+        this.lenOut = nearest;
+        if (nearest || candidates.filter((r) => r.dur >= 6e5).length < 3) this.huntLong();
         if (!candidates.length) continue; // nothing new to serve: X's page stays as it is (an empty page would stop X paging)
         // what creators and Communities usually post, from their clips in the pool (reco/infer.js)
         const groups = (this.groups = XVSInfer.build([...this.pool.values()].map((it) => it.rec), this.corpus, this.profile.hidden));
         const { order, explore } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
-          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { len: this.prefs.len, age: this.prefs.age }, groups,
+          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { bands: this.prefs.bands, age: this.prefs.age }, groups,
         });
         this.searchCommunity(groups);
         order.forEach((r, i) => this.why.set(r.id, explore?.[i] ? 'x' : 'ranked'));
@@ -1691,7 +1782,7 @@
           id, creator: t.user ?? t.user_id_str ?? '', ...src, lang: t.lang, createdAt: Date.parse(t.created_at) || 0,
         });
         XVSFeatures.addToCorpus(this.corpus, rec);
-        it = { rec, result: null, entry: null, handle: '', src };
+        it = { rec, result: null, entry: null, handle: '', src, post: { id, creator: rec.creator, ...src, lang: t.lang, createdAt: rec.createdAt } };
         this.pool.set(id, it);
       }
       it.handle ||= postAuthor(id).user ?? '';
@@ -1816,6 +1907,7 @@
         XVSProfile.remove(this.profile, `tag:${w}`);
         xSearch.drop(`tag:${w}`);
       } else XVSProfile.mute(this.profile, this.tagRec(w).slots); // a learned word: off for this session
+      xSearch.dropWord(w);
       this.save();
     },
     addLess(raw) {
@@ -1827,6 +1919,7 @@
       if (!this.lessWords.includes(w)) this.lessWords = [...this.lessWords, w].slice(-20);
       XVSProfile.remove(this.profile, `tag:${w}`);
       XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true });
+      xSearch.dropWord(w);
       this.save();
     },
     removeLess(w, quiet) {
@@ -1907,11 +2000,39 @@
       XVSProfile.feedback(this.profile, it.rec, kind, this.corpus, { words: this.tagWords(it.src) });
       this.save();
     },
-    replied(id) {
+    replied(id, text) {
       const it = this.pool.get(id) ?? this.item(id);
-      if (!it || !this.mark('reply', id)) return;
+      if (!it) return;
+      if (settings.learnComments && text) { this.note(id).reply = String(text).replace(/^(@\w+\s+)+/, '').slice(0, 280); this.enrich(id); } // your words, without the @names X puts first
+      if (!this.mark('reply', id)) return;
       XVSProfile.feedback(this.profile, it.rec, 'reply', this.corpus, { words: this.tagWords(it.src) });
       this.lastActivity = Date.now();
+      this.dirty = true;
+    },
+    // Learn from comments (an option, off by default): a clip's terms gain the
+    // words of your reply and of comments X already loaded (reco/features.js
+    // weighs and caps them). Kept for this session only, on this device.
+    note(id) {
+      let n = this.notes.get(id);
+      if (!n) {
+        this.notes.set(id, (n = { comments: new Map(), reply: '' }));
+        if (this.notes.size > 300) this.notes.delete(this.notes.keys().next().value);
+      }
+      return n;
+    },
+    noteComment(parent, id, text) {
+      const n = this.note(parent);
+      if (!text || n.comments.has(id) || n.comments.size >= 30) return false;
+      n.comments.set(id, String(text).replace(/^(@\w+\s+)+/, '').slice(0, 280));
+      return true;
+    },
+    enrich(id) {
+      const it = this.pool.get(id);
+      const n = this.notes.get(id);
+      if (!it?.post || !n) return;
+      const r = XVSFeatures.extract({ ...it.post, comments: [...n.comments.values()], reply: n.reply });
+      Object.assign(it.rec, { slots: r.slots, tf: r.tf, _vecN: -1 });
+      XVSProfile.refresh(this.profile, it.rec, this.corpus);
       this.dirty = true;
     },
     // First time for this kind on this post this session?
@@ -1972,14 +2093,16 @@
       step(1);
     },
   };
-  // Algorithmic and Creator: with More discovery on, posts and media already
-  // served in this feed are taken out of X's next pages before they play, so
-  // they are never skipped on screen. A page made only of repeats is kept as
+  // Algorithmic and Creator: posts and media already served in this feed are
+  // taken out of X's next pages before they play, so they are never skipped
+  // on screen (always: "fewer repeats"). More discovery on also moves clips
+  // from earlier feeds of this tab to the end of a page, and skips a repeat
+  // that still reaches the screen. A page made only of repeats is kept as
   // is, so X keeps paging and the feed can't corner itself (the on-screen skip
   // then handles it, and shows the repeat when nothing else is left).
   const repeatSeen = new WeakMap();
   function repeatXhr(xhr, url, value) {
-    if (!settings.skipRepeats || settings.off || !FEED_PAGE.test(url) || !inViewer()) return value;
+    if (settings.off || !FEED_PAGE.test(url) || !inViewer()) return value;
     const hit = repeatSeen.get(xhr);
     if (hit) return typeof value === 'string' ? hit.text ?? value : value;
     try {
@@ -2102,6 +2225,13 @@
     refill() { this.gateIn(); this.run(XVSDiscover.next(this.d, Date.now())); },
     // Support taken back (Super Like undone, tag removed).
     drop(owner) { if (XVSDiscover.remove(this.d, owner)) this.ctl?.abort(); },
+    // A word you removed or moved to Less of: every queued search that looks
+    // for it stops (its own tag search, "my top tags", a suggestion search,
+    // a Community search), not only the one it started.
+    dropWord(w) {
+      const uses = (q) => q.replace(/\s*filter:\w+/g, '').replace(/\s+-\S+/g, '').replace(/[()]/g, ' ').split(' OR ').some((x) => x.trim().replace(/^"|"$/g, '').toLowerCase() === w);
+      for (const q of this.queries()) if (uses(q)) this.removeQuery(q);
+    },
     reset() { this.ctl?.abort(); this.d = XVSDiscover.create(); },
     // What is sent: the query, limited to recent posts (Age preference: 7 days
     // when fresh .. 90 days when any time) and without creators you hid.
@@ -2134,9 +2264,12 @@
         if (!XVSDiscover.current(d, job)) { res = { ok: true }; return; } // dropped meanwhile: results discarded
         const before = new Set(tailored.pool.keys());
         tailored.capture(json);
-        const found = [...tailored.pool.keys()].filter((k) => !before.has(k) && !tailored.shown.has(k)).length;
+        const fresh = [...tailored.pool.keys()].filter((k) => !before.has(k) && !tailored.shown.has(k));
+        // the long-video search counts only clips of your lengths, so it retires when it stops finding them
+        const long = isLongQuery(job.query) ? fresh.filter((k) => XVSRank.fitsLength(tailored.pool.get(k)?.rec.dur, tailored.prefs.bands) && tailored.pool.get(k)?.rec.dur > 0).length : null;
+        const found = long ?? fresh.length;
         res = { ok: true, cursor: bottomCursor(json), found };
-        debugLog('Tailored search', { words: job.query.split(' OR ').length, next: !!job.cursor, found, pool: tailored.pool.size, queued: d.queue.length });
+        debugLog('Tailored search', { words: job.query.split(' OR ').length, next: !!job.cursor, found, ...(long !== null && { long, new: fresh.length }), pool: tailored.pool.size, queued: d.queue.length });
         if (found && !job.cursor) ui.noteDot('more');
       } catch (e) {
         if (ctl.signal.aborted) res = { ok: false, aborted: true };
@@ -2813,9 +2946,9 @@
       const media = [r, orig?.tweet ?? orig].flatMap((x) => X.mediaOf(x?.legacy ?? x)).map((m) => m?.id_str ?? m?.media_key).filter(Boolean);
       return [`t:${r.rest_id}`, ...media.map((m) => `m:${m}`)];
     },
-    // More discovery, a feed page (Algorithmic / Creator): posts already served
-    // in this feed are left out; posts served in an earlier feed of this tab
-    // move to the end of the page (still there, just later).
+    // A feed page (Algorithmic / Creator): posts already served in this feed
+    // are left out; with More discovery on, posts served in an earlier feed of
+    // this tab also move to the end of the page (still there, just later).
     filterPage(json) {
       const pin = location.pathname.match(statusPath)?.[2];
       if (pin) for (const k of this.keysOf(pin)) this.served.add(k);
@@ -2832,7 +2965,7 @@
             dropped += repeat.length;
           }
           const kept = keyed.filter(([e]) => o.entries.includes(e));
-          const old = kept.filter(([, k]) => k.some((x) => this.seen.has(x)));
+          const old = settings.skipRepeats ? kept.filter(([, k]) => k.some((x) => this.seen.has(x))) : [];
           if (old.length && old.length < kept.length) {
             const big = (e) => BigInt(e.sortIndex ?? 0);
             const vals = kept.map(([e]) => e.sortIndex).sort((x, y) => (BigInt(y) > BigInt(x) ? 1 : BigInt(y) < BigInt(x) ? -1 : 0));
@@ -3630,7 +3763,7 @@ ${ink}${clear}`;
     border-radius: 50%; background: var(--repost); opacity: 0; pointer-events: none;
   }
   .act.less .dot { background: var(--heart); }
-  /* Like + (Tailored, liked post): a small badge on the heart's corner, out of the rail's flow */
+  /* Like + (Tailored, liked or not): a small badge on the heart's corner, out of the rail's flow */
   .rail > .boost {
     position: absolute; width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%;
     display: grid; place-items: center; background: var(--heart); color: var(--on-video); cursor: pointer; transition: transform .2s var(--spring);
@@ -3642,6 +3775,13 @@ ${ink}${clear}`;
   .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1)); }
   .panel.tastebox { max-width: calc(236px * var(--cs, 1)); }
   .tastebox .grp { display: flex; align-items: baseline; justify-content: space-between; gap: calc(6px * var(--cs, 1)); }
+  .tastebox .grp .x { flex: none; align-self: center; display: grid; place-items: center; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); margin: calc(-3px * var(--cs, 1)) calc(-4px * var(--cs, 1)) calc(-3px * var(--cs, 1)) 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+  .tastebox .grp .x svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); }
+  .tastebox .grp .x:hover, .tastebox .grp .x:focus-visible { background: var(--press); color: var(--fg); outline: none; }
+  .tastebox .grp i:has(+ .x) { margin-left: auto; }
+  .tastebox .gopen { width: 100%; justify-content: flex-start; align-items: center; border: 0; background: transparent; font-family: inherit; cursor: pointer; text-align: left; }
+  .tastebox .gopen svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
+  .tastebox .gopen:hover, .tastebox .gopen:focus-visible { color: var(--fg); outline: none; }
   .tastebox .grp i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: calc(10px * var(--ts, 1)); }
   /* a tag field: small chips and the input in one box, like a form's tag input */
   .tfield {
@@ -3675,14 +3815,15 @@ ${ink}${clear}`;
   /* strength of the picked tag: a small glass pop under it, − / + or 10 steps (click or drag) */
   .tfield { position: relative; }
   .tpop {
-    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(190px * var(--cs, 1)); padding: calc(4px * var(--cs, 1));
+    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(212px * var(--cs, 1)); padding: calc(4px * var(--cs, 1));
     border-radius: var(--r-pill); background: var(--menu, var(--card)); box-shadow: var(--shadow), inset 0 0 0 calc(1px * var(--cs, 1)) var(--line);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); font-size: calc(11px * var(--ts, 1)); animation: pop .2s var(--out);
   }
   .tpop .pm { flex: none; display: grid; place-items: center; width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: var(--hover); color: var(--fg); cursor: pointer; }
   .tpop .pm svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
   .tpop .pm:hover, .tpop .pm:focus-visible { background: var(--press); outline: none; }
-  .tpop .meter { height: calc(12px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
+  .tpop .meter { min-width: 0; height: calc(12px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
+  .tpop .move { margin-left: calc(-1px * var(--cs, 1)); }
   .tpop b { flex: none; min-width: calc(14px * var(--cs, 1)); text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
   /* Familiar / New, Clip length, Age: a glass track with a few stops */
   .trange { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; font-size: calc(10.5px * var(--ts, 1)); color: var(--muted); }
@@ -3757,6 +3898,10 @@ ${ink}${clear}`;
   .twhy { display: flex; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-row); background: var(--hover); font-size: calc(11px * var(--ts, 1)); }
   .twhy b { flex: none; font-weight: 700; }
   .twhy span { color: var(--muted); min-width: 0; }
+  .twhy { align-items: center; }
+  .twhy .chips { flex: 1; padding: 0; }
+  .twhy .chip.more { cursor: default; padding-right: calc(7px * var(--cs, 1)); }
+  .twhy .chip .ct { color: var(--fg); }
   :is(.twhy, .trhint) .xlogo { display: inline-block; width: .9em; height: .9em; margin: 0 .1em; vertical-align: -.12em; color: var(--fg); }
   .tfoot { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--cs, 1)); margin: calc(8px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding-top: calc(6px * var(--cs, 1)); border-top: calc(1px * var(--cs, 1)) solid var(--line); color: var(--muted); font-size: calc(10.5px * var(--ts, 1)); }
   .tlink { flex: none; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
@@ -4169,7 +4314,7 @@ ${ink}${clear}`;
       if (!likeBtn || !inViewer()) return;
       const a = actionState();
       const used = !!tailored.profile?.posts.get(currentTweetId())?.ev['like-plus'];
-      boostLikeBtn.hidden = !(a.liked && feedNow() === 'tailored' && !used);
+      boostLikeBtn.hidden = !(feedNow() === 'tailored' && !used); // liked on X or not: private, Tailored only
       if (!boostLikeBtn.hidden) {
         boostLikeBtn.style.left = `${likeBtn.offsetLeft + likeBtn.offsetWidth - boostLikeBtn.offsetWidth * 0.85}px`;
         boostLikeBtn.style.top = `${likeBtn.offsetTop - boostLikeBtn.offsetHeight * 0.3}px`;
@@ -4374,8 +4519,11 @@ ${ink}${clear}`;
           const isLocked = locked.includes(w);
           const lock = el('button', { type: 'button', class: `pm lock${isLocked ? ' on' : ''}`, 'aria-pressed': String(isLocked), 'aria-label': isLocked ? `Unlock ${w}: sort by strength` : `Lock ${w} in place` }, svg(isLocked ? P.lock : P.unlock));
           lock.onclick = (e) => { e.stopPropagation(); tailored.toggleLock(w, kind); tasteOrder[kind] = null; redraw(); refocus('.tpop .lock'); };
+          // send the tag to the other list: More of -> Less of, Less of -> More of
+          const move = el('button', { type: 'button', class: 'pm move', 'aria-label': kind === 'more' ? `Move ${w} to Less of` : `Move ${w} to More of` }, svg(kind === 'more' ? P.less : P.more));
+          move.onclick = (e) => { e.stopPropagation(); tasteTune = null; tasteOrder.more = tasteOrder.less = null; if (kind === 'more') tailored.addLess(w); else tailored.addMore(w); redraw(); };
           paint(level);
-          pop = el('div', { class: `tpop ${kind}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock);
+          pop = el('div', { class: `tpop ${kind}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock, move);
           pop.addEventListener('click', (e) => e.stopPropagation());
         }
         const box = field(chips, placeholder, onAdd, onPop);
@@ -4405,7 +4553,7 @@ ${ink}${clear}`;
         reset.textContent = 'Sure? New session';
         setTimeout(() => { if (reset.isConnected) { delete reset.dataset.sure; reset.textContent = 'Start over'; } }, 3000);
       };
-      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Preferences based on ${noted} clip${noted === 1 ? '' : 's'} this session` : 'Watch or like a few clips to start'), reset);
+      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Session preference based on ${noted} clip${noted === 1 ? '' : 's'}` : 'Watch or like a few clips to start'), reset);
       const pr = tailored.prefs;
 
       if (tasteTab === 'filter') {
@@ -4415,18 +4563,34 @@ ${ink}${clear}`;
         const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
         const queries = xSearch.queries();
         const words = (q) => q.replace(/\s*filter:\w+/g, '').replace(/\s+-\S+/g, '').trim().split(' OR ').join(' · ') + (/filter:follows/.test(q) ? ' · people you follow' : ''); // exclusions stay out of sight
-        const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(words(q), 'q', () => xSearch.removeQuery(q), `search ${words(q)}`)));
+        const label = (q) => (isLongQuery(q) ? 'long videos · beta' : words(q));
+        const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(label(q), 'q', () => xSearch.removeQuery(q), `search ${label(q)}`)));
         const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
         go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
         const days = Math.round(7 + 83 * pr.age ** 2);
+        // Clip length: pick any lengths (several at once); none = any length
+        const LENS = ['< 30 s', '30–60 s', '1–3 min', '3–10 min', '10–30 min', '30+ min'];
+        const lenChip = (name, on, onClick) => {
+          const b = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(on) }, svg(P.check), el('span', { class: 'ct' }, name));
+          b.onclick = () => { onClick(); redraw(); refocus(`.tlens .chip[data-n="${b.dataset.n}"]`); };
+          return b;
+        };
+        const lens = el('div', { class: 'chips tlens', role: 'group', 'aria-label': 'Clip length' },
+          ...[['any', 'Any', !pr.bands, 0], ...LENS.map((name, i) => [String(i), name, !!(pr.bands & (1 << i)), pr.bands ^ (1 << i)])]
+            .map(([n, name, on, next]) => { const c = lenChip(name, on, () => tailored.setPref('bands', next)); c.dataset.n = n; return c; }));
+        const learn = el('button', { type: 'button', class: 'chip tog learn', role: 'switch', 'aria-checked': String(!!settings.learnComments) }, svg(P.check), el('span', { class: 'ct' }, 'Learn from comments'));
+        learn.onclick = () => { settings.learnComments = !settings.learnComments; saveSettings(); redraw(); refocus('.chip.learn'); };
+        const picked = LENS.filter((_, i) => pr.bands & (1 << i));
+        const lenHint = picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left${pr.bands & LONG_BANDS ? ' · searches X for long videos (beta)' : ''}` : 'Any length';
         tastePop.replaceChildren(
           tab,
           el('div', { class: 'grp' }, 'Clip length'),
-          ...range('Clip length', ['Short', 'Long'], pr.len, [-1, -0.5, 0, 0.5, 1],
-            (v) => ({ '-1': 'Short clips first', '-0.5': 'Shorter clips a bit first', 0: 'Any length', 0.5: 'Longer clips a bit first', 1: 'Long clips first' })[v], (v) => tailored.setPref('len', v), true),
-          el('div', { class: 'grp' }, 'Age'),
-          ...range('Age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
+          lens,
+          el('div', { class: 'tnone tlenhint' }, lenHint),
+          el('div', { class: 'grp' }, 'Post age'),
+          ...range('Post age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
             (v) => `${v < 0.5 ? 'Newest first' : v === 0.5 ? 'Newer first' : v < 1 ? 'Age matters little' : 'Any age'} · searches the last ${Math.round(7 + 83 * v ** 2)} days`, (v) => tailored.setPref('age', v)),
+          el('div', { class: 'tdisc' }, learn, el('span', { class: 'tnone' }, settings.learnComments ? 'Your replies and comments already open hint at a clip’s topic' : 'Off: captions, tags and how you watch only')),
           el('div', { class: 'grp' }, 'Less of', ...(tailored.lessWords.length ? [el('i', {}, lessPop ? '− / + or drag · lock keeps its place' : 'click a word for strength')] : [])),
           less,
           ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
@@ -4460,15 +4624,27 @@ ${ink}${clear}`;
         tbtn(P.search, 'Search', `Search ${w} once`, () => xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true))));
       const disc = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(!!settings.skipRepeats) }, svg(P.check), el('span', { class: 'ct' }, 'More discovery'));
       disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.tog'); };
+      // From this video: × closes it (remembered); the bare header opens it again
+      const reopen = el('button', { type: 'button', class: 'grp gopen', 'aria-expanded': 'false' }, 'From this video', svg(P.chev));
+      reopen.onclick = () => { settings.suggest = true; saveSettings(); redraw(); refocus('.grp .x'); };
       tastePop.replaceChildren(
         tab,
-        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'Current clip'), el('span', {}, ...withX(reason)))] : []),
+        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'Current clip'), Array.isArray(reason)
+          ? el('span', { class: 'chips' }, ...reason.map((w) => { // the tags it matches, as More of shows them (display only)
+            const level = levelOf(w, top.find(([t]) => t === w)?.[1] ?? 1);
+            const c = el('span', { class: `chip more${level === 10 ? ' max' : ''}`, 'aria-label': `${w}, strength ${level} of 10` }, el('span', { class: 'ct' }, w), el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)));
+            c.style.setProperty('--s', String(level / 10));
+            return c;
+          }))
+          : el('span', {}, ...withX(reason)))] : []),
         ...range('Your taste or surprises', ['Your taste', 'Surprises'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
           (v) => `${['Close to your taste', 'Mostly your taste', 'Some surprises', 'More surprises', 'Lots of surprises'][Math.round(v * 4)]} · 1 in ${exploreOpts(v).exploreEvery} from {X}’s own algorithm`, (v) => tailored.setPref('explore', v)),
-        el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'New clips first; seen ones move back' : 'Repeats allowed')),
+        el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'No repeats: seen clips move back or are skipped' : 'Fewer repeats: never twice in a feed, no skipping')),
         el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, morePop ? '− / + or drag · lock keeps its place' : 'click a tag for strength')] : [])),
         more,
-        ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once')), ...suggestionRows] : []),
+        ...(suggestions.length ? (settings.suggest
+          ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once'), xBtn('Close From this video', () => { settings.suggest = false; saveSettings(); })), ...suggestionRows]
+          : [reopen]) : []),
         foot,
       );
       placePop(more, morePop);
@@ -4774,9 +4950,10 @@ ${ink}${clear}`;
 
       likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'Show me a bit more like this', 'data-tip': 'A bit more like this' }, svg(P.plus));
+      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'More like this in Tailored (private, not a like on X)', 'data-tip': 'More like this · private, not a like on X' }, svg(P.plus));
       boostLikeBtn.onclick = () => {
-        if (feedNow() === 'tailored' && actionState().liked) { tailored.acted('like-plus'); toast('Noted: a bit more like this', '', 'tailored'); }
+        // Only Tailored learns from it; nothing is pressed or sent on X.
+        if (feedNow() === 'tailored') { tailored.acted('like-plus'); toast('Noted: more like this (only here)', '', 'tailored'); }
         syncActions();
       };
       markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
@@ -5030,7 +5207,7 @@ ${ink}${clear}`;
               [P.related, 'Algorithmic', 'X picks videos like this'],
               [P.tailored, 'Tailored', 'X’s videos re-ranked here by your Super Likes (+) and Less (−)'],
               [P.creator, 'Creator', 'This account’s feed, then back'],
-              [P.repeat, 'More discovery', 'New clips first; what you’ve seen moves back'],
+              [P.repeat, 'More discovery', 'On: no repeats, seen clips move back. Off: fewer repeats, never twice in a feed'],
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],
@@ -5527,6 +5704,7 @@ ${ink}${clear}`;
         applyQuality(currentVideo());
         keepXUiHidden();
         tailored.skipHidden();
+        ui.refreshTaste(); // an open Taste box follows the clip on screen
       }
       checkCreatorEnd();
       ui.syncQuality();

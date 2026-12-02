@@ -2,7 +2,7 @@
 
 Unlocks X's algorithmic video feed on desktop, with an extensive toolkit for a clean viewer and controls. The feed is in x.com's own web app but is switched off for desktop almost all the time. This script enables it and adds a compact control rail, plus an on-device Tailored feed.
 
-**State:** userscript 1.0.50, Firefox first (tested live), Chromium browsers work too. The extension zips are at 1.0.15 and lag behind (no Tailored feed yet).
+**State:** userscript 1.0.58, Firefox first (tested live), Chromium browsers work too. The extension zips are at 1.0.15 and lag behind (no Tailored feed yet).
 
 ## 📦 Install
 
@@ -40,7 +40,7 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 - **Like / bookmark / repost:** **L** / **B** / **R**, through X's own buttons; the button shows the new state at once. Repost is a plain repost (no quote); pressing again undoes it. Reposts are public. In Tailored, a small + on the heart means "a bit more like this".
 - **Comments:** X's own comment drawer, built into the viewer but switched off by X, as a glass panel on the right. Off by default: **T** or the blue button opens it; **T**, the button or a click outside closes it. It follows each swipe; posts and x.com links in it open in a new tab.
 - **Quality and speed:** Auto, Best or fixed height; 0.5×–2×
-- **More discovery:** posts and reposted media already served in this feed are left out of X's next pages; ones from an earlier feed move to the end; scroll-back still replays
+- **Fewer repeats / More discovery:** posts and reposted media already served in this feed are left out of X's next pages before they play; More discovery also moves ones from an earlier feed to the end; scroll-back still replays
 - **Controls:** sleep until the mouse is near, fold, hide (**E**), drag
 - **Power:** **Shift + X** hands the feed back to X
 - **Looks:** Glass (light or dark) or Minimal; size 60–130%; our own tooltips (switchable), no looping animations. Rules for contributors: [DESIGN.md](DESIGN.md)

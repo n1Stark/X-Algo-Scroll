@@ -31,13 +31,13 @@ test('removals in either tab win over stale copies', () => {
 });
 
 test('strengths and preferences: the tab that changed it wins; others untouched', () => {
-  const base = S({ typed: ['cats', 'dogs'], levels: { cats: 5 }, explore: 0.5, len: 0 });
-  const mine = S({ typed: ['cats', 'dogs'], levels: { cats: 9 }, explore: 0.5, len: -1 });
-  const theirs = S({ typed: ['cats', 'dogs'], levels: { cats: 5, dogs: 2 }, explore: 1, len: 0 });
+  const base = S({ typed: ['cats', 'dogs'], levels: { cats: 5 }, explore: 0.5, bands: 0 });
+  const mine = S({ typed: ['cats', 'dogs'], levels: { cats: 9 }, explore: 0.5, bands: 12 });
+  const theirs = S({ typed: ['cats', 'dogs'], levels: { cats: 5, dogs: 2 }, explore: 1, bands: 0 });
   const m = mergeSaved(base, mine, theirs);
   assert.deepStrictEqual(m.levels, { cats: 9, dogs: 2 });
   assert.strictEqual(m.explore, 1);
-  assert.strictEqual(m.len, -1);
+  assert.strictEqual(m.bands, 12);
 });
 
 test('the 1.0.44-1.0.46 Mix word carries over as Familiar <-> New', () => {
@@ -50,8 +50,8 @@ test('a clear in another tab empties this one too', () => {
 });
 
 test('junk in storage is cleaned', () => {
-  const s = savedShape({ typed: ['ok', 7, ''], levels: { ok: 99 }, mix: 'wild', explore: 'x', len: 9, age: null, hiddenNames: { x: 'bad name!' }, hidden: ['x'] });
-  assert.deepStrictEqual([s.typed, s.levels, s.explore, s.len, s.age, s.hiddenNames], [['ok'], {}, 0.5, 1, 0.5, {}]);
+  const s = savedShape({ typed: ['ok', 7, ''], levels: { ok: 99 }, mix: 'wild', explore: 'x', bands: 99, age: null, hiddenNames: { x: 'bad name!' }, hidden: ['x'] });
+  assert.deepStrictEqual([s.typed, s.levels, s.explore, s.bands, s.age, s.hiddenNames], [['ok'], {}, 0.5, 0, 0.5, {}]);
 });
 
 test('Less strengths and locks are saved and merged like More strengths', () => {
@@ -63,4 +63,9 @@ test('Less strengths and locks are saved and merged like More strengths', () => 
   assert.deepStrictEqual(m.locked, ['cats']);
   assert.deepStrictEqual(S({ lessWords: ['x'], lessLevels: { x: 11, y: 4 }, locked: ['zz'] }).lessLevels, {}); // out of range or not a Less word
   assert.deepStrictEqual(S({ lessWords: ['x'], locked: ['zz', 'x'] }).locked, ['x']);
+});
+
+test('the 1.0.47-1.0.53 length slider carries over as bands', () => {
+  assert.deepStrictEqual([-1, -0.5, 0, 0.5, 1].map((len) => savedShape({ len }).bands), [0b11, 0, 0, 0, 0b111110]);
+  assert.strictEqual(savedShape({ len: 1, bands: 4 }).bands, 4); // a saved choice wins
 });
