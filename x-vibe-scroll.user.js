@@ -4711,11 +4711,11 @@ ${ink}${clear}`;
 
       curEl = el('span', {}, '0:00');
       durEl = el('span', {}, '0:00');
-      const time = el('div', { class: 'time wtip', 'aria-hidden': 'true', 'data-tip': '±1 s' }, curEl, durEl);
+      const time = el('div', { class: 'time wtip', 'aria-hidden': 'true', 'data-tip': '±2 s' }, curEl, durEl);
       time.addEventListener('wheel', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 1 : -1);
+        seekBy(e.deltaY < 0 ? 2 : -2);
       }, { passive: false });
 
       volBtn = iconButton('vol', 'Volume', 'Volume', P.speaker, { 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'volpop' });
@@ -4740,12 +4740,12 @@ ${ink}${clear}`;
       powerBtn.onclick = () => setPower(settings.off);
       pillCur = el('span', {}, '0:00');
       pillDur = el('span', {}, '0:00');
-      pillTime = el('button', { type: 'button', class: 'time wtip', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': '±1 s' }, pillCur, pillDur);
+      pillTime = el('button', { type: 'button', class: 'time wtip', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': '±2 s' }, pillCur, pillDur);
       pillTime.onclick = () => toggleCollapsed(true);
       pillTime.addEventListener('wheel', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 1 : -1);
+        seekBy(e.deltaY < 0 ? 2 : -2);
       }, { passive: false });
       pill.append(tuckBtn, pillTime, powerBtn);
       makeDraggable(pill);

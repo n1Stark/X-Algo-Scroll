@@ -11,6 +11,7 @@
 - Related Communities as a candidate source: when a Community's clips mostly match your taste, Tailored searches X once per session for the words its clips share with your taste, behind your own searches in the queue.
 - Taste button moved under the feed switch, so it reads as a control for the whole Tailored feed (it was under Less). It stays visible when the controls are folded.
 - Comments: selecting text (drag, double or triple click) no longer opens the post, so it can be copied. A plain click still opens the post in a new tab, a quarter second later (time to tell it from a double click). A click on text you just selected clears the selection first.
+- Wheel on the time: ±2 s per step (was ±1 s).
 - Fix: a clip X served again could be pushed out of the pool by the same page's new clips and break the page's ranking.
 - Visual tags (assessment only, nothing shipped in the userscript): see docs/VISUAL-TAGS.md.
 
