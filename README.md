@@ -2,7 +2,7 @@
 
 Unlocks X's algorithmic video feed on desktop, with an extensive toolkit for a clean viewer and controls. The feed is in x.com's own web app but is switched off for desktop almost all the time. This script enables it and adds a compact control rail, plus an on-device Tailored feed.
 
-**State:** userscript 1.0.58, Firefox first (tested live), Chromium browsers work too. The extension zips are at 1.0.15 and lag behind (no Tailored feed yet).
+**State:** userscript 1.0.59, Firefox first (tested live), Chromium browsers work too. The extension zips are at 1.0.15 and lag behind (no Tailored feed yet).
 
 ## 📦 Install
 
@@ -32,7 +32,7 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 - **Algorithmic feed:** X's own next-video feed for the starting post
 - **Creator feed:** the author's videos, then Algorithmic (**C** switches)
 - **Tailored feed:** X's feed re-ranked on this device toward your taste, with clips found by X's own video search. Learns from Super Like / Less (**+** / **−**), likes, bookmarks, reposts, your replies and what you watch to the end; ranks fresh, fast-rising clips and people you follow higher. What it learns stays in the tab (gone when the tab closes); typed tags, Less words, hidden creators and Mix are saved and shared by your x.com tabs. Details: [docs/TAILORED.md](docs/TAILORED.md)
-- **Taste console** (tag button, Tailored): **Steer** = why the current clip is playing, Your taste ↔ Surprises, More discovery, More of tags (strength 1–10 and lock, under the tag), tags from this video; **Filter** = clip length, age, Less of words (strength 1–10 and lock), hidden creators, live searches. Start over = new session (tags and settings stay). Settings → Reset all Tailored taste wipes everything in every tab.
+- **Taste console** (tag button, Tailored): **Steer** = why the current clip is playing, Your taste ↔ Surprises, More discovery, Learn from comments, More of tags (strength 1–10 and lock: a locked tag can't change until unlocked), tags from this video; **Filter** = clip length (< 30 s … 3–10 min, and over), post age, Less of words (strength 1–10 and lock), hidden creators, live searches. Start over = new session (tags and settings stay). Settings → Reset all Tailored taste wipes everything in every tab; Settings → Tag colors picks the glow palette.
 - **No repeats in Tailored:** clips already served, the same video reposted by another account, and videos you liked on X are not served again.
 - **Navigation:** wheel (1 flick = 1 video), drag, **↑ / ↓**
 - **Wheel on controls:** play = speed, next = like + move, time = ±2 s, speaker = ±1%

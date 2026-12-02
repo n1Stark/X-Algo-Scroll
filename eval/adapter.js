@@ -205,12 +205,39 @@ env.fetchImpl = async (url, init) => {
   assert.ok(tailored.pool.get('821').rec.slots.includes(slot('basalt')), 'your reply words added');
   assert.ok(XVSProfile.view(tailored.profile).liked[slot('basalt')] > 0, 'and the reply evidence uses them');
   settings.learnComments = false;
-  // Long-video search (beta): picking 30+ min queues it; dropping the long lengths removes it.
-  tailored.setPref('bands', 0b100000);
+  // Long-video search (beta): picking "and over" queues it; dropping the long lengths removes it.
+  tailored.setPref('bands', 0b10000);
   assert.ok(xSearch.d.queue.some((e) => e.owners.has('long') && /"full episode"/.test(e.query) && /filter:videos/.test(e.query)), 'long-video search queued');
   tailored.setPref('bands', 0b1);
   assert.ok(!xSearch.d.queue.some((e) => e.owners.has('long')), 'long-video search dropped');
   tailored.setPref('bands', 0);
+  // Lock: a locked tag can't change (strength, move, remove) until unlocked; never trimmed.
+  tailored.addMore('basalt');
+  tailored.adjustTag('basalt', 7);
+  tailored.toggleLock('basalt', 'more');
+  const before = env.toasts.length;
+  tailored.adjustTag('basalt', 2);
+  tailored.removeMore('basalt');
+  tailored.addLess('basalt');
+  assert.ok(tailored.typed.includes('basalt') && tailored.levels.get('basalt') === 7 && !tailored.lessWords.includes('basalt'), 'locked More tag unchanged');
+  assert.strictEqual(env.toasts.length - before, 3, 'each blocked change says why');
+  for (let i = 0; i < 45; i++) tailored.addMore(`filler${i}`);
+  assert.ok(tailored.typed.includes('basalt') && tailored.typed.length === 40, 'locked tag survives the 40-tag cap');
+  assert.ok(tailored.topTags(32).some(([w]) => w === 'basalt'), 'locked tag always listed');
+  tailored.addLess('drama');
+  tailored.adjustLess('drama', 8);
+  tailored.toggleLock('drama', 'less');
+  tailored.adjustLess('drama', 2);
+  tailored.removeLess('drama');
+  tailored.addMore('drama');
+  assert.ok(tailored.lessWords.includes('drama') && tailored.lessLevels.get('drama') === 8 && !tailored.typed.includes('drama'), 'locked Less word unchanged');
+  tailored.toggleLock('basalt', 'more');
+  tailored.toggleLock('drama', 'less');
+  tailored.adjustTag('basalt', 3);
+  tailored.addLess('drama2');
+  tailored.removeLess('drama');
+  assert.ok(tailored.levels.get('basalt') === 3 && !tailored.lessWords.includes('drama'), 'unlocked: changes again');
+  for (let i = 0; i < 45; i++) tailored.removeMore(`filler${i}`);
   console.log('taste tags:', tailored.topTags(5).map(([w, v]) => `${w}:${v.toFixed(2)}`).join(' '));
   console.log('queries:', xSearch.queries());
   console.log('ADAPTER OK; search calls', calls, 'blocked until +', Math.round((xSearch.d.blockedUntil - Date.now()) / 1000), 's');

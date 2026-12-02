@@ -66,6 +66,10 @@ test('Less strengths and locks are saved and merged like More strengths', () => 
 });
 
 test('the 1.0.47-1.0.53 length slider carries over as bands', () => {
-  assert.deepStrictEqual([-1, -0.5, 0, 0.5, 1].map((len) => savedShape({ len }).bands), [0b11, 0, 0, 0, 0b111110]);
+  assert.deepStrictEqual([-1, -0.5, 0, 0.5, 1].map((len) => savedShape({ len }).bands), [0b11, 0, 0, 0, 0b11110]);
   assert.strictEqual(savedShape({ len: 1, bands: 4 }).bands, 4); // a saved choice wins
+});
+
+test('1.0.54-1.0.58 10-30 min and 30+ min become "and over"', () => {
+  assert.deepStrictEqual([0b010000, 0b100000, 0b110000, 0b101000, 0b000100].map((bands) => savedShape({ bands }).bands), [0b10000, 0b10000, 0b10000, 0b11000, 0b100]);
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.58
+// @version      1.0.59
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.58'; // keep in step with @version
+  const VERSION = '1.0.59'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -112,11 +112,19 @@
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const LOOKS = [['glass', 'Glass', 'See-through panels'], ['minimal', 'Minimal', 'No panels, white on video']];
+  // Tag colors: the glow on More of tags, strength meters and switches (values in TOKENS.palettes)
+  const PALETTES = [
+    ['acid', 'Acid', 'lime into cyan'], ['sunset', 'Sunset', 'last light on the beach'], ['bubblegum', 'Bubblegum', 'chewed, then blown'],
+    ['lava', 'Lava lamp', 'a slow orange blob'], ['deepsea', 'Deep sea', 'glowing things down there'], ['toxic', 'Toxic', 'do not lick'],
+    ['vapor', 'Vaporwave', 'a mall in 1994'], ['candycorn', 'Candy corn', 'love it or hate it'], ['martian', 'Martian', 'red planet, green guys'],
+    ['glacier', 'Glacier', 'very cold, very blue'], ['mango', 'Mango lassi', 'sweet, a bit tangy'], ['grape', 'Grape soda', 'tastes purple'],
+    ['frog', 'Radioactive frog', 'ribbit, but brighter'], ['mintchoc', 'Mint choc', 'the divisive scoop'],
+  ];
   const TEXT_SCALES = [0.6, 0.75, 0.85, 1, 1.15, 1.3];
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnComments: false };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', palette: 'acid', guide: true, suggest: true, learnComments: false };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
@@ -130,6 +138,7 @@
     }
     if (saved.theme === 'light' || saved.theme === 'dark') settings.theme = saved.theme;
     if (LOOKS.some(([k]) => k === saved.look)) settings.look = saved.look;
+    if (PALETTES.some(([k]) => k === saved.palette)) settings.palette = saved.palette;
     if (typeof saved.size === 'number') settings.size = TEXT_SCALES.find((v) => v >= saved.size) ?? 1.3; // the old textScale is dropped: its 100% was smaller
     const cp = saved.capSpot;
     if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capSpot = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
@@ -896,8 +905,10 @@
   //         + creator topic + community topic (inferred, below)
   // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
   // bands: the Clip length choice, a bitmask over BANDS (0 = any length).
-  // Clips outside the chosen bands are left out (fitsLength); when none of the
-  // chosen length is left, the nearest bands come first (lengthFit).
+  // The last band is "and over": alone it means 10 min and more; with shorter
+  // bands it also lets in every clip longer than the longest one picked
+  // (expandBands). Clips outside the chosen bands are left out (fitsLength);
+  // when none of the chosen length is left, the nearest bands come first.
   // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
   // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
   // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
@@ -933,14 +944,23 @@
     // 1 under 6 hours old, then halves every 24 hours.
     const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (24 * HOUR)));
     // Clip length bands (ms, upper bounds): under 30 s, 30-60 s, 1-3 min,
-    // 3-10 min, 10-30 min, 30 min and more (X allows hours-long videos).
-    const BANDS = [3e4, 6e4, 18e4, 6e5, 18e5, Infinity];
+    // 3-10 min, and over (10 min and more: X allows hours-long videos).
+    const BANDS = [3e4, 6e4, 18e4, 6e5, Infinity];
+    const OVER = 1 << (BANDS.length - 1);
     const bandOf = (dur) => BANDS.findIndex((b) => dur < b);
+    // "and over" with shorter bands: every band above the longest one picked.
+    const expandBands = (bands) => {
+      bands |= 0;
+      if (!(bands & OVER) || !(bands & (OVER - 1))) return bands;
+      const top = 31 - Math.clz32(bands & (OVER - 1));
+      return bands | (((1 << BANDS.length) - 1) & ~((2 << top) - 1));
+    };
     // In a chosen band, or of unknown length (kept: X didn't say).
-    const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(bands & (1 << bandOf(dur)));
+    const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(expandBands(bands) & (1 << bandOf(dur)));
     // Bands between a clip and the nearest chosen band (0 inside; 0 unknown).
     const bandDistance = (dur, bands) => {
       if (!bands || !(dur > 0)) return 0;
+      bands = expandBands(bands);
       const b = bandOf(dur);
       let d = Infinity;
       for (let i = 0; i < BANDS.length; i++) if (bands & (1 << i)) d = Math.min(d, Math.abs(i - b));
@@ -1041,7 +1061,7 @@
       };
     }
 
-    return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
+    return { WEIGHTS, PREFS, BANDS, OVER, bandOf, expandBands, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
   })();
 
   // Tailored feed: choose the next slots from scored candidates. Pure.
@@ -1348,7 +1368,7 @@
   // Long-video search (beta): X's search has no documented length filter, so
   // it looks for words long videos tend to carry, with your top tags; only
   // clips of your lengths count as found (others still feed the pool).
-  const LONG_BANDS = 0b110000; // 10-30 min, 30+ min (XVSRank.BANDS)
+  const LONG_BANDS = 0b10000; // "and over": 10 min and more (XVSRank.OVER)
   const LONG_WORDS = '"full video" OR "full episode" OR "full match" OR "full game" OR podcast OR documentary OR livestream OR lecture OR interview';
   const isLongQuery = (q) => q.includes('"full episode"');
   const SEARCH_STOP = new Set(('off like look watch watching video videos clip clips make made makes making going gonna wanna want wants know knew see seen saw way even still really much many time times day days today tonight '
@@ -1388,8 +1408,9 @@
       hidden,
       hiddenNames: Object.fromEntries(Object.entries(names).filter(([id, h]) => hidden.includes(id) && /^\w{1,15}$/.test(h))),
       explore: unit(o?.explore ?? OLD_MIX[o?.mix], 0, 1, 0.5), // Familiar <-> New
-      // clip length: a bitmask over XVSRank.BANDS, 0 = any (1.0.47-1.0.53 saved len -1..1)
-      bands: Number.isInteger(o?.bands) && o.bands >= 0 && o.bands < 64 ? o.bands : ({ '-1': 0b11, 1: 0b111110 })[o?.len] ?? 0,
+      // clip length: a bitmask over XVSRank.BANDS, 0 = any (1.0.47-1.0.53 saved len -1..1;
+      // 1.0.54-1.0.58 had 10-30 min and 30+ min as two bits: both are now "and over")
+      bands: ((b) => (b & 0b1111) | (b & 0b110000 ? 0b10000 : 0))(Number.isInteger(o?.bands) && o.bands >= 0 && o.bands < 64 ? o.bands : ({ '-1': 0b11, 1: 0b111110 })[o?.len] ?? 0),
       age: unit(o?.age, 0, 1, 0.5), // fresh 0 .. any time 1
     };
   };
@@ -1517,8 +1538,8 @@
       if (!(this.prefs.bands & LONG_BANDS)) xSearch.drop('long'); else if (k === 'bands') { this.longAt = 0; this.huntLong(); }
       this.save();
     },
-    // Long-video search (beta), at most every 5 min while 10-30 min or 30+ min
-    // is picked and few such clips are waiting.
+    // Long-video search (beta), at most every 5 min while "and over" is picked
+    // and few clips of 10 min and more are waiting.
     huntLong() {
       if (!(this.prefs.bands & LONG_BANDS) || Date.now() - (this.longAt || 0) < 3e5) return;
       this.longAt = Date.now();
@@ -1842,12 +1863,28 @@
     adjustLess(word, level) {
       this.init();
       this.lastActivity = Date.now();
-      if (!this.lessWords.includes(word)) return;
+      if (!this.lessWords.includes(word) || this.held(word)) return;
       this.lessLevels.set(word, clamp(level, 1, 10));
       this.applyLevels();
       this.save();
     },
-    // A locked tag keeps its place in the list (locked first, in the order you locked them).
+    // A locked tag can't change until you unlock it: no strength change, no
+    // move to the other list, no removing. It keeps its place (locked first,
+    // in the order you locked them) and is never trimmed from the lists.
+    held(word, quiet) {
+      if (!this.locked.includes(word)) return false;
+      if (!quiet) toast(`${word} is locked · unlock it to change it`, '', 'tailored');
+      return true;
+    },
+    // newest last, at most n; the oldest unlocked go first
+    keep(list, n) {
+      const out = [...list];
+      while (out.length > n) {
+        const i = out.findIndex((w) => !this.locked.includes(w));
+        out.splice(i < 0 ? 0 : i, 1);
+      }
+      return out;
+    },
     toggleLock(word, kind) {
       this.init();
       if (this.locked.includes(word)) this.locked = this.locked.filter((w) => w !== word);
@@ -1860,7 +1897,8 @@
     adjustTag(word, level) {
       this.init();
       this.lastActivity = Date.now();
-      if (!this.typed.includes(word)) this.typed = [...this.typed, word].slice(-40);
+      if (this.held(word)) return;
+      if (!this.typed.includes(word)) this.typed = this.keep([...this.typed, word], 40);
       this.levels.set(word, clamp(level, 1, 10));
       for (const key of this.levels.keys()) if (!this.typed.includes(key)) this.levels.delete(key);
       const rec = this.tagRec(word);
@@ -1879,7 +1917,8 @@
         out.set(w, (out.get(w) || 0) + v);
       }
       for (const [w, level] of this.levels) out.set(w, level / 5);
-      return [...out].filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
+      const held = (w) => (this.locked.includes(w) ? 1 : 0); // locked tags always make the list
+      return [...out].filter(([, v]) => v > 0.05).sort((a, b) => held(b[0]) - held(a[0]) || b[1] - a[1]).slice(0, n).sort((a, b) => b[1] - a[1]);
     },
     // A typed tag as an engine record: the word as text and as a hashtag.
     tagRec(w) { return XVSFeatures.extract({ id: `tag:${w}`, creator: '', text: w, hashtags: [w] }); },
@@ -1889,9 +1928,10 @@
       if (!w) return;
       this.init();
       this.lastActivity = Date.now();
+      if (this.held(w, this.typed.includes(w))) return; // already a locked More tag: nothing to do
       this.removeLess(w, true);
       XVSProfile.unmute(this.profile, this.tagRec(w).slots);
-      if (!this.typed.includes(w)) this.typed = [...this.typed, w].slice(-40);
+      if (!this.typed.includes(w)) this.typed = this.keep([...this.typed, w], 40);
       XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, words: [w] });
       this.save();
       xSearch.forTopic(`${w} filter:videos`, `tag:${w}`, true);
@@ -1899,7 +1939,7 @@
     removeMore(w) {
       this.init();
       this.lastActivity = Date.now();
-      this.locked = this.locked.filter((x) => x !== w);
+      if (this.held(w)) return;
       if (this.typed.includes(w)) {
         this.typed = this.typed.filter((x) => x !== w);
         this.levels.delete(w);
@@ -1915,8 +1955,9 @@
       if (!w) return;
       this.init();
       this.lastActivity = Date.now();
+      if (this.held(w, this.lessWords.includes(w))) return;
       if (this.typed.includes(w)) this.removeMore(w);
-      if (!this.lessWords.includes(w)) this.lessWords = [...this.lessWords, w].slice(-20);
+      if (!this.lessWords.includes(w)) this.lessWords = this.keep([...this.lessWords, w], 20);
       XVSProfile.remove(this.profile, `tag:${w}`);
       XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true });
       xSearch.dropWord(w);
@@ -1925,10 +1966,9 @@
     removeLess(w, quiet) {
       this.init();
       this.lastActivity = Date.now();
-      if (!this.lessWords.includes(w)) return;
+      if (!this.lessWords.includes(w) || this.held(w)) return;
       this.lessWords = this.lessWords.filter((x) => x !== w);
       this.lessLevels.delete(w);
-      this.locked = this.locked.filter((x) => x !== w);
       this.applyLevels();
       XVSProfile.remove(this.profile, `tag:${w}`);
       if (!quiet) this.save();
@@ -2064,7 +2104,7 @@
         XVSProfile.unhide(this.profile, prev.rec.creator);
         XVSProfile.feedback(this.profile, prev.rec, 'less-topic', this.corpus);
         xSearch.drop(prev.rec.id);
-        if (prev.src) this.lessWords = [...this.lessWords, ...this.topicWords(prev.src, 2)].filter((w, i, a) => a.indexOf(w) === i).slice(-20);
+        if (prev.src) this.lessWords = this.keep([...this.lessWords, ...this.topicWords(prev.src, 2)].filter((w, i, a) => a.indexOf(w) === i && !(this.typed.includes(w) && this.locked.includes(w))), 20);
         this.save();
         ui.noteDot('less');
         return toast('Topic instead', '', 'less');
@@ -3139,6 +3179,24 @@
       // corner radii, scaled with Size: pills (rail, chips, buttons), popups, menu rows, small tags
       'r-pill': 'calc(999px * var(--cs, 1))', 'r-pop': 'calc(16px * var(--cs, 1))', 'r-row': 'calc(10px * var(--cs, 1))', 'r-tag': 'calc(6px * var(--cs, 1))',
     },
+    // Tag colors (Settings > Tag colors): start and end of the strength gradient, and its ring/glow;
+    // each replaces acid-lime, acid-cyan and acid-ring (HSL parts)
+    palettes: {
+      acid: { from: '95 100% 55%', to: '175 100% 55%', ring: '150 100% 55%' },
+      sunset: { from: '35 100% 60%', to: '330 100% 65%', ring: '10 100% 62%' },
+      bubblegum: { from: '320 100% 75%', to: '195 100% 70%', ring: '305 100% 72%' },
+      lava: { from: '12 100% 55%', to: '48 100% 55%', ring: '25 100% 55%' },
+      deepsea: { from: '195 100% 55%', to: '250 100% 70%', ring: '215 100% 62%' },
+      toxic: { from: '75 100% 50%', to: '285 90% 62%', ring: '95 100% 50%' },
+      vapor: { from: '290 100% 70%', to: '180 100% 60%', ring: '260 100% 72%' },
+      candycorn: { from: '52 100% 60%', to: '22 100% 55%', ring: '40 100% 58%' },
+      martian: { from: '5 90% 58%', to: '135 90% 50%', ring: '20 95% 56%' },
+      glacier: { from: '185 85% 80%', to: '215 100% 65%', ring: '200 100% 75%' },
+      mango: { from: '38 100% 60%', to: '88 80% 58%', ring: '52 100% 58%' },
+      grape: { from: '268 100% 66%', to: '320 100% 66%', ring: '282 100% 70%' },
+      frog: { from: '128 100% 50%', to: '62 100% 55%', ring: '110 100% 55%' },
+      mintchoc: { from: '160 75% 62%', to: '25 55% 48%', ring: '155 85% 55%' },
+    },
     // Glass, dark (default)
     dark: {
       card: 'rgba(16, 18, 22, .6)', capcard: 'rgba(16, 18, 22, .5)', solid: '#16181c',
@@ -3573,6 +3631,7 @@ ${ink}${clear}`;
     tip: '<path d="M5 6.5h14a1.5 1.5 0 011.5 1.5v7a1.5 1.5 0 01-1.5 1.5h-7l-4 3v-3H5A1.5 1.5 0 013.5 15V8A1.5 1.5 0 015 6.5z"/>',
     size: '<path d="M3.5 18l4.5-12 4.5 12M5.2 13.5h5.6"/><path d="M14.5 18l3-8 3 8M15.6 15.3h3.8"/>',
     sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+    swatch: '<path d="M12 3.5a8.5 8.5 0 100 17c1.2 0 1.8-.8 1.8-1.7 0-1.4-1.3-1.6-1.3-2.8 0-1 .8-1.6 1.9-1.6h2.2a3.9 3.9 0 003.9-3.9C20.5 6.6 16.7 3.5 12 3.5z"/><circle cx="8" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>',
     eye: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/>',
     power: '<path d="M12 4v7.5"/><path d="M7.2 7.3a7 7 0 109.6 0"/>',
     hide: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 4.5l15 15"/>',
@@ -3862,6 +3921,9 @@ ${ink}${clear}`;
   .tpop.less .meter i.on { background: color-mix(in srgb, var(--heart) calc(35% + 65% * var(--p)), transparent); box-shadow: 0 0 calc(6px * var(--p) * var(--p) * var(--cs, 1)) color-mix(in srgb, var(--heart) calc(60% * var(--p)), transparent); }
   .chip .lk { flex: none; width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); color: var(--muted); }
   .tpop .lock.on { background: var(--press); }
+  .tpop .pm:disabled { opacity: .35; cursor: default; background: var(--hover); }
+  .tpop.held .meter { opacity: .45; cursor: default; }
+  .chip.held { padding-right: calc(7px * var(--cs, 1)); }
   .tdisc { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; }
   .tdisc .tnone { padding: 0; }
   .chip.q { --c: var(--line); background: transparent; }
@@ -4024,6 +4086,15 @@ ${ink}${clear}`;
   .choice svg { width: calc(15px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); flex: none; color: var(--fg); visibility: hidden; }
   .choice[aria-checked="true"] { font-weight: 600; }
   .choice[aria-checked="true"] svg { visibility: visible; }
+  .choice.pal { gap: calc(10px * var(--cs, 1)); min-height: calc(34px * var(--cs, 1)); }
+  .choice.pal .pn { flex: 1; display: flex; flex-direction: column; line-height: 1.15; }
+  .choice.pal .hint { margin: 0; padding: 0; }
+  .sw { flex: none; display: flex; gap: calc(3px * var(--cs, 1)); }
+  .sw i {
+    width: calc(13px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); border-radius: calc(3px * var(--cs, 1));
+    background: linear-gradient(100deg, hsl(var(--acid-lime) / calc(.15 + .6 * var(--s))), hsl(var(--acid-cyan) / calc(.15 + .6 * var(--s))));
+    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(var(--acid-ring) / calc(.2 + .6 * var(--s))), 0 0 calc(6px * var(--s) * var(--s) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.5 * var(--s) * var(--s)));
+  }
   .note { max-width: calc(220px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(6px * var(--cs, 1)) calc(33px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); white-space: normal; }
   .switch { flex: none; width: calc(26px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); border-radius: var(--r-pill); background: transparent; box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--muted); position: relative; transition: background .2s, box-shadow .2s; }
   .switch::after { content: ""; position: absolute; top: calc(2px * var(--cs, 1)); left: calc(2px * var(--cs, 1)); width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); border-radius: 50%; background: var(--muted); transition: transform .25s var(--spring), background .2s; }
@@ -4156,7 +4227,7 @@ ${ink}${clear}`;
     let tasteBtn, tastePop;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
-    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
+    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, paletteValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null], [tastePop, tasteBtn]];
     const shown = () => (settings.tucked || settings.off ? pill : rail); // powered off: the parked power button
 
@@ -4462,13 +4533,14 @@ ${ink}${clear}`;
           if (level === 10) c.classList.add('max');
           if (locked.includes(w)) c.insertBefore(svg(P.lock, 'lk'), c.lastChild);
           c.insertBefore(el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)), c.lastChild);
+          if (locked.includes(w)) { c.querySelector('.x').remove(); c.classList.add('held'); } // locked: no ×, nothing changes until unlocked
           Object.assign(c.dataset, { tag: w });
           for (const [k, v2] of Object.entries({ tabindex: '0', role: 'button', 'aria-label': `${w}, strength ${level} of 10${locked.includes(w) ? ', locked' : ''}`, 'aria-expanded': String(tasteTune === `${kind}:${w}`) })) c.setAttribute(k, v2);
           const tune = (byKey) => { tasteTune = tasteTune === `${kind}:${w}` ? null : `${kind}:${w}`; redraw(); if (byKey) refocus(tasteTune ? '.tpop .meter' : sel(w)); };
           c.onclick = (e) => { if (!e.target.closest('.x')) tune(false); };
           c.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tune(true); }
-            if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onRemove(w); redraw(); }
+            if ((e.key === 'Delete' || e.key === 'Backspace') && !locked.includes(w)) { e.preventDefault(); onRemove(w); redraw(); }
           });
           if (live && kind === 'more' && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
           return c;
@@ -4479,7 +4551,7 @@ ${ink}${clear}`;
           let level = sorted.find(([t]) => t === w)[1];
           const steps = Array.from({ length: 10 }, () => el('i', {}));
           const num = el('b', {}, String(level));
-          const meter = el('div', { class: 'meter', role: 'slider', tabindex: '0', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10' }, ...steps);
+          const meter = el('div', { class: 'meter', role: 'slider', tabindex: '0', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10', ...(locked.includes(w) ? { 'aria-disabled': 'true' } : {}) }, ...steps);
           const paint = (n) => {
             steps.forEach((s2, i) => { s2.classList.toggle('on', i < n); s2.style.setProperty('--p', String((i + 1) / 10)); });
             meter.setAttribute('aria-valuenow', String(n));
@@ -4489,11 +4561,13 @@ ${ink}${clear}`;
             c?.classList.toggle('max', n === 10);
             if (c?.querySelector('.lv')) c.querySelector('.lv').textContent = String(n);
           };
-          const commit = (n) => { n = clamp(n, 1, 10); if (n !== level) { level = n; onLevel(w, n); } paint(n); };
+          const isLocked = locked.includes(w);
+          const commit = (n) => { n = isLocked ? level : clamp(n, 1, 10); if (n !== level) { level = n; onLevel(w, n); } paint(n); };
           const at = (e) => { const r = meter.getBoundingClientRect(); return clamp(Math.ceil(((e.clientX - r.left) / r.width) * 10), 1, 10); };
           let pending = level;
           meter.addEventListener('pointerdown', (e) => {
             e.preventDefault(); e.stopPropagation();
+            if (isLocked) return;
             meter.focus({ preventScroll: true });
             meter.setPointerCapture?.(e.pointerId);
             meter.classList.add('drag');
@@ -4512,18 +4586,17 @@ ${ink}${clear}`;
             if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); }
           });
           const step = (d, label, icon) => {
-            const b = el('button', { type: 'button', class: 'pm', 'aria-label': `${label} ${w}` }, svg(icon));
+            const b = el('button', { type: 'button', class: 'pm', 'aria-label': `${label} ${w}`, ...(isLocked ? { disabled: '' } : {}) }, svg(icon));
             b.onclick = (e) => { e.stopPropagation(); commit(level + d); };
             return b;
           };
-          const isLocked = locked.includes(w);
-          const lock = el('button', { type: 'button', class: `pm lock${isLocked ? ' on' : ''}`, 'aria-pressed': String(isLocked), 'aria-label': isLocked ? `Unlock ${w}: sort by strength` : `Lock ${w} in place` }, svg(isLocked ? P.lock : P.unlock));
+          const lock = el('button', { type: 'button', class: `pm lock${isLocked ? ' on' : ''}`, 'aria-pressed': String(isLocked), 'aria-label': isLocked ? `Unlock ${w} to change it` : `Lock ${w}: no changes until unlocked` }, svg(isLocked ? P.lock : P.unlock));
           lock.onclick = (e) => { e.stopPropagation(); tailored.toggleLock(w, kind); tasteOrder[kind] = null; redraw(); refocus('.tpop .lock'); };
           // send the tag to the other list: More of -> Less of, Less of -> More of
-          const move = el('button', { type: 'button', class: 'pm move', 'aria-label': kind === 'more' ? `Move ${w} to Less of` : `Move ${w} to More of` }, svg(kind === 'more' ? P.less : P.more));
+          const move = el('button', { type: 'button', class: 'pm move', 'aria-label': kind === 'more' ? `Move ${w} to Less of` : `Move ${w} to More of`, ...(isLocked ? { disabled: '' } : {}) }, svg(kind === 'more' ? P.less : P.more));
           move.onclick = (e) => { e.stopPropagation(); tasteTune = null; tasteOrder.more = tasteOrder.less = null; if (kind === 'more') tailored.addLess(w); else tailored.addMore(w); redraw(); };
           paint(level);
-          pop = el('div', { class: `tpop ${kind}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock, move);
+          pop = el('div', { class: `tpop ${kind}${isLocked ? ' held' : ''}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock, move);
           pop.addEventListener('click', (e) => e.stopPropagation());
         }
         const box = field(chips, placeholder, onAdd, onPop);
@@ -4558,7 +4631,7 @@ ${ink}${clear}`;
 
       if (tasteTab === 'filter') {
         const [less, lessPop] = tagList('less', tailored.lessWords.map((w) => [w, tailored.lessLevels.get(w) ?? 5]), (w) => tailored.removeLess(w), (w, n) => tailored.adjustLess(w, n),
-          'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.length ? () => tailored.removeLess(tailored.lessWords[tailored.lessWords.length - 1]) : null);
+          'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.some((w) => !tailored.locked.includes(w)) ? () => tailored.removeLess(tailored.lessWords.filter((w) => !tailored.locked.includes(w)).pop()) : null);
         const hidden = [...tailored.profile.hidden];
         const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
         const queries = xSearch.queries();
@@ -4569,7 +4642,8 @@ ${ink}${clear}`;
         go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
         const days = Math.round(7 + 83 * pr.age ** 2);
         // Clip length: pick any lengths (several at once); none = any length
-        const LENS = ['< 30 s', '30–60 s', '1–3 min', '3–10 min', '10–30 min', '30+ min'];
+        // "and over": alone 10+ min; with shorter lengths, anything longer than the longest picked
+        const LENS = ['< 30 s', '30–60 s', '1–3 min', '3–10 min', 'and over'];
         const lenChip = (name, on, onClick) => {
           const b = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(on) }, svg(P.check), el('span', { class: 'ct' }, name));
           b.onclick = () => { onClick(); redraw(); refocus(`.tlens .chip[data-n="${b.dataset.n}"]`); };
@@ -4578,10 +4652,10 @@ ${ink}${clear}`;
         const lens = el('div', { class: 'chips tlens', role: 'group', 'aria-label': 'Clip length' },
           ...[['any', 'Any', !pr.bands, 0], ...LENS.map((name, i) => [String(i), name, !!(pr.bands & (1 << i)), pr.bands ^ (1 << i)])]
             .map(([n, name, on, next]) => { const c = lenChip(name, on, () => tailored.setPref('bands', next)); c.dataset.n = n; return c; }));
-        const learn = el('button', { type: 'button', class: 'chip tog learn', role: 'switch', 'aria-checked': String(!!settings.learnComments) }, svg(P.check), el('span', { class: 'ct' }, 'Learn from comments'));
-        learn.onclick = () => { settings.learnComments = !settings.learnComments; saveSettings(); redraw(); refocus('.chip.learn'); };
-        const picked = LENS.filter((_, i) => pr.bands & (1 << i));
-        const lenHint = picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left${pr.bands & LONG_BANDS ? ' · searches X for long videos (beta)' : ''}` : 'Any length';
+        const steps = LENS.slice(0, -1).filter((_, i) => pr.bands & (1 << i));
+        const over = !!(pr.bands & LONG_BANDS);
+        const picked = over ? (steps.length ? [...steps.slice(0, -1), `${steps[steps.length - 1]} and longer`] : ['10+ min']) : steps;
+        const lenHint = picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left${over ? ' · searches X for long videos (beta)' : ''}` : 'Any length';
         tastePop.replaceChildren(
           tab,
           el('div', { class: 'grp' }, 'Clip length'),
@@ -4590,8 +4664,7 @@ ${ink}${clear}`;
           el('div', { class: 'grp' }, 'Post age'),
           ...range('Post age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
             (v) => `${v < 0.5 ? 'Newest first' : v === 0.5 ? 'Newer first' : v < 1 ? 'Age matters little' : 'Any age'} · searches the last ${Math.round(7 + 83 * v ** 2)} days`, (v) => tailored.setPref('age', v)),
-          el('div', { class: 'tdisc' }, learn, el('span', { class: 'tnone' }, settings.learnComments ? 'Your replies and comments already open hint at a clip’s topic' : 'Off: captions, tags and how you watch only')),
-          el('div', { class: 'grp' }, 'Less of', ...(tailored.lessWords.length ? [el('i', {}, lessPop ? '− / + or drag · lock keeps its place' : 'click a word for strength')] : [])),
+          el('div', { class: 'grp' }, 'Less of', ...(tailored.lessWords.length ? [el('i', {}, lessPop ? (tailored.locked.includes(lessPop.dataset.tag) ? 'locked · unlock to change it' : '− / + or drag · lock freezes it') : 'click a word for strength')] : [])),
           less,
           ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
           el('div', { class: 'grp' }, 'Searching on X', el('i', {}, `last ${days} days`)),
@@ -4603,11 +4676,11 @@ ${ink}${clear}`;
         return;
       }
 
-      // Steer: Current clip, Your taste <-> Surprises, More discovery, More of (strength pops under the tag), From this video
+      // Steer: Current clip, Your taste <-> Surprises, More discovery, Learn from comments, More of (strength pops under the tag), From this video
       const top = tailored.topTags(32);
       const levelOf = (w, v) => tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
       const [more, morePop] = tagList('more', top.map(([w, v]) => [w, levelOf(w, v)]), (w) => tailored.removeMore(w), (w, n) => tailored.adjustTag(w, n),
-        top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null, live);
+        top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.some(([w]) => !tailored.locked.includes(w)) ? () => tailored.removeMore(top.filter(([w]) => !tailored.locked.includes(w)).pop()[0]) : null, live);
       tasteSeen = new Set(top.map(([w]) => w));
       const reason = tailored.reason(currentTweetId());
       const current = tailored.pool.get(currentTweetId());
@@ -4622,8 +4695,10 @@ ${ink}${clear}`;
       const suggestionRows = suggestions.map((w) => el('div', { class: 'trow' }, el('span', { class: 'tw' }, w),
         tbtn(P.plus, 'Tag', `Add ${w} to More of`, () => tailored.addMore(w)),
         tbtn(P.search, 'Search', `Search ${w} once`, () => xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true))));
-      const disc = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(!!settings.skipRepeats) }, svg(P.check), el('span', { class: 'ct' }, 'More discovery'));
-      disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.tog'); };
+      const disc = el('button', { type: 'button', class: 'chip tog disc', role: 'switch', 'aria-checked': String(!!settings.skipRepeats) }, svg(P.check), el('span', { class: 'ct' }, 'More discovery'));
+      disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.disc'); };
+      const learn = el('button', { type: 'button', class: 'chip tog learn', role: 'switch', 'aria-checked': String(!!settings.learnComments) }, svg(P.check), el('span', { class: 'ct' }, 'Learn from comments'));
+      learn.onclick = () => { settings.learnComments = !settings.learnComments; saveSettings(); redraw(); refocus('.chip.learn'); };
       // From this video: × closes it (remembered); the bare header opens it again
       const reopen = el('button', { type: 'button', class: 'grp gopen', 'aria-expanded': 'false' }, 'From this video', svg(P.chev));
       reopen.onclick = () => { settings.suggest = true; saveSettings(); redraw(); refocus('.grp .x'); };
@@ -4640,7 +4715,8 @@ ${ink}${clear}`;
         ...range('Your taste or surprises', ['Your taste', 'Surprises'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
           (v) => `${['Close to your taste', 'Mostly your taste', 'Some surprises', 'More surprises', 'Lots of surprises'][Math.round(v * 4)]} · 1 in ${exploreOpts(v).exploreEvery} from {X}’s own algorithm`, (v) => tailored.setPref('explore', v)),
         el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'No repeats: seen clips move back or are skipped' : 'Fewer repeats: never twice in a feed, no skipping')),
-        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, morePop ? '− / + or drag · lock keeps its place' : 'click a tag for strength')] : [])),
+        el('div', { class: 'tdisc' }, learn, el('span', { class: 'tnone' }, settings.learnComments ? 'Your replies and comments already open hint at a clip’s topic' : 'Off: captions, tags and how you watch only')),
+        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, morePop ? (tailored.locked.includes(morePop.dataset.tag) ? 'locked · unlock to change it' : '− / + or drag · lock freezes it') : 'click a tag for strength')] : [])),
         more,
         ...(suggestions.length ? (settings.suggest
           ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once'), xBtn('Close From this video', () => { settings.suggest = false; saveSettings(); })), ...suggestionRows]
@@ -4719,12 +4795,14 @@ ${ink}${clear}`;
       if (rail) place();
       wrap.classList.toggle('notips', !settings.tips);
       wrap.dataset.look = settings.look;
+      paintTags(wrap, settings.palette);
       syncTheme();
     }
     function syncPanel() {
       if (!panel) return;
       speedValue.textContent = settings.speed === 1 ? 'Normal' : `${settings.speed}×`;
       lookValue.textContent = LOOKS.find(([k]) => k === settings.look)[1];
+      paletteValue.textContent = (PALETTES.find(([k]) => k === settings.palette) ?? PALETTES[0])[1];
       skipRow.setAttribute('aria-checked', String(settings.skipRepeats));
       barRow.setAttribute('aria-checked', String(settings.seekbar));
       capRow.setAttribute('aria-checked', String(settings.capOn));
@@ -4741,6 +4819,10 @@ ${ink}${clear}`;
         fillList(LOOKS.map(([k, label, hint]) => choiceRow(label, settings.look === k, () => { settings.look = k; saveSettings(); syncLook(); syncPanel(); }, hint)));
         setNote('');
       }
+      if (view === 'palette') {
+        fillList(PALETTES.map(([k, label, hint]) => paletteRow(k, label, hint)));
+        setNote('The glow on More of tags, strength steps and switches');
+      }
       if (view === 'speed') {
         fillList(SPEEDS.map((v) => choiceRow(v === 1 ? 'Normal' : `${v}×`, v === settings.speed, () => setSpeed(v))));
         setNote('');
@@ -4754,6 +4836,21 @@ ${ink}${clear}`;
       subList.replaceChildren(...rows);
       if (hadFocus) subList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
     }
+    // a palette's three values on an element: everything inside glows in it
+    function paintTags(node, key) {
+      const pal = TOKENS.palettes[key] ?? TOKENS.palettes.acid;
+      node.style.setProperty('--acid-lime', pal.from);
+      node.style.setProperty('--acid-cyan', pal.to);
+      node.style.setProperty('--acid-ring', pal.ring);
+    }
+    // Tag colors row: name, a little joke, and three sample tags (weak, mid, full strength)
+    function paletteRow(key, label, hint) {
+      const sample = el('span', { class: 'sw', 'aria-hidden': 'true' }, ...[0.3, 0.6, 1].map((v) => { const i = el('i', {}); i.style.setProperty('--s', String(v)); return i; }));
+      paintTags(sample, key);
+      const b = el('button', { type: 'button', class: 'choice pal', role: 'menuitemradio', 'aria-checked': String(settings.palette === key), 'aria-label': `${label}: ${hint}` }, el('span', { class: 'pn' }, el('span', {}, label), el('span', { class: 'hint' }, hint)), sample, svg(P.check));
+      b.onclick = () => { settings.palette = key; saveSettings(); syncLook(); syncPanel(); };
+      return b;
+    }
     function choiceRow(label, checked, onPick, hint) {
       const b = el('button', { type: 'button', class: 'choice', role: 'menuitemradio', 'aria-checked': String(checked) }, el('span', {}, label), ...(hint ? [el('span', { class: 'hint' }, hint)] : []), svg(P.check));
       b.onclick = onPick;
@@ -4765,7 +4862,7 @@ ${ink}${clear}`;
       view = next;
       mainView.hidden = next !== 'main';
       subView.hidden = next === 'main';
-      subTitle.textContent = { speed: 'Playback speed', quality: 'Video quality', look: 'Look' }[next] ?? '';
+      subTitle.textContent = { speed: 'Playback speed', quality: 'Video quality', look: 'Look', palette: 'Tag colors' }[next] ?? '';
       syncPanel();
       (panel.querySelector(next === 'main' ? '.menurow' : '.choice[aria-checked="true"]') ?? panel.querySelector('button'))?.focus({ preventScroll: true });
       placeMenus();
@@ -5076,6 +5173,7 @@ ${ink}${clear}`;
       };
       speedValue = el('span', { class: 'mv' });
       lookValue = el('span', { class: 'mv' });
+      paletteValue = el('span', { class: 'mv' });
       qualityValue = el('span', { class: 'mv' });
       skipRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.repeat), el('span', { class: 'mt' }, 'More discovery'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
@@ -5133,7 +5231,7 @@ ${ink}${clear}`;
       mainView = el('div', {},
         menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
         menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
-        skipRow, barRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), themeRow, sizeRow, clearRow, keysRow);
+        skipRow, barRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), menuRow(P.swatch, 'Tag colors', paletteValue, () => showView('palette')), themeRow, sizeRow, clearRow, keysRow);
       subTitle = el('span');
       const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
       back.onclick = () => showView('main');

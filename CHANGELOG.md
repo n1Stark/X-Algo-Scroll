@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.59 (2026-12-02, test build)
+
+- Clip length: 10–30 min and 30+ min are one step, **and over**. Alone it means 10 min and more; with shorter steps it also lets in every clip longer than the longest one picked (3–10 min + and over = 3 min and more). The long-video search (beta) runs while it is picked. Saved 10–30 / 30+ choices become "and over".
+- Lock: a locked tag can't change until you unlock it: no strength change, no move to the other list, no ×, no Backspace/Delete, and typing it into the other list is refused with a short notice. Locked tags are never trimmed from the lists (40 More, 20 Less) and always listed.
+- Learn from comments moved to Steer.
+- Settings → **Tag colors**: 14 palettes for the tag glow, strength steps, sliders and switches (Acid, Sunset, Bubblegum, Lava lamp, Deep sea, Toxic, Vaporwave, Candy corn, Martian, Glacier, Mango lassi, Grape soda, Radioactive frog, Mint choc), each with three sample tags. Values live in `TOKENS.palettes`.
+
 ## 1.0.58 (2026-12-02, test build)
 
 - Long-video search (beta): with 10–30 min or 30+ min picked and few such clips waiting, Tailored searches X for your top tags with words long videos tend to carry ("full video", "full episode", "full match", "full game", podcast, documentary, livestream, lecture, interview), at most every 5 min. X has no documented length filter, so this is a heuristic: only clips of your lengths count as found, and the search retires when two pages in a row bring none. Shown as "long videos · beta" under Searching on X; the Clip length line says so.
