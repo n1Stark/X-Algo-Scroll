@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.59
+// @version      1.0.80
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -9,7 +9,10 @@
 // @updateURL    https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @match        https://x.com/*
-// @grant        none
+// @grant        GM_download
+// @grant        GM_info
+// @grant        unsafeWindow
+// @grant        GM_addElement
 // @run-at       document-start
 // @sandbox      raw
 // @inject-into  page
@@ -17,8 +20,15 @@
 
 // X Vibe Scroll. Runs in the page world at document start: reads X's state
 // and sets its feature switches before X boots.
-(function xvs() {
+(function xvs(managedDownload) {
   'use strict';
+
+  managedDownload = managedDownload === true;
+  if (!managedDownload && !window.__xvsRan && typeof GM_download === 'function' &&
+      typeof GM_info !== 'undefined' && GM_info.downloadMode === 'browser') {
+    managedDownload = true;
+    installManagerDownloads(GM_download);
+  }
 
   // In a script-manager sandbox (Firefox), re-run this function in the page.
   // x.com's CSP runs inline scripts only with its nonce. On a hard refresh the
@@ -26,7 +36,8 @@
   // worker serves the page, the header stays, and a script without the nonce
   // is blocked. So the element carries the nonce of X's own scripts: wait for
   // the first one (the parser runs observers before it runs that script).
-  if (window.wrappedJSObject && window.wrappedJSObject !== window) {
+  const pageWindow = window.wrappedJSObject ?? (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window);
+  if (pageWindow !== window) {
     let mo;
     let done = false;
     const run = () => {
@@ -35,14 +46,19 @@
       mo?.disconnect();
       const s = document.createElement('script');
       s.nonce = document.querySelector('script[nonce]')?.nonce ?? '';
-      s.textContent = `(${xvs})();`;
+      s.textContent = `(${xvs})(${managedDownload});`;
       (document.head || document.documentElement || document).appendChild(s);
       s.remove();
-      if (!window.wrappedJSObject?.__xvsRan) console.warn('[X Scroll Mode] Blocked by the page.', { nonce: !!s.nonce, sw: !!navigator.serviceWorker?.controller });
+      if (!pageWindow.__xvsRan && typeof GM_addElement === 'function') {
+        try { GM_addElement('script', { textContent: s.textContent })?.remove(); } catch { /* continue with the injection diagnostic */ }
+      }
+      if (!pageWindow.__xvsRan) console.warn('[X Scroll Mode] Page injection did not initialize.');
     };
-    if (document.querySelector('script[nonce]')) run();
+    if (document.querySelector('script[nonce]') || (document.documentElement && typeof GM_addElement === 'function')) run();
     else {
-      mo = new MutationObserver(() => document.querySelector('script[nonce]') && run());
+      mo = new MutationObserver(() => {
+        if (document.querySelector('script[nonce]') || (document.documentElement && typeof GM_addElement === 'function')) run();
+      });
       mo.observe(document, { childList: true, subtree: true });
       document.addEventListener('DOMContentLoaded', run, { once: true });
     }
@@ -50,6 +66,8 @@
   }
   if (window.__xvsRan) return;
   window.__xvsRan = true;
+  const nativeDownloads = window.__xvsNativeDownloads === true;
+  if (nativeDownloads) delete window.__xvsNativeDownloads;
   // Diagnostics, off by default: localStorage['x-vibe-scroll:debug'] = '1' (counts only).
   const debugOn = (() => { try { return localStorage.getItem('x-vibe-scroll:debug') === '1'; } catch { return false; } })();
   const debugLog = (...a) => { if (debugOn) console.info('[X Scroll Mode]', ...a); };
@@ -88,7 +106,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.59'; // keep in step with @version
+  const VERSION = '1.0.80'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -100,7 +118,7 @@
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const fiberOf = (node) => {
-    const key = Object.keys(node).find((k) => k.startsWith(X.fiberKey));
+    const key = Object.keys(node ?? {}).find((k) => k.startsWith(X.fiberKey));
     return key ? node[key] : null;
   };
 
@@ -112,33 +130,26 @@
   const SETTINGS_KEY = 'x-scroll-mode:settings';
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const LOOKS = [['glass', 'Glass', 'See-through panels'], ['minimal', 'Minimal', 'No panels, white on video']];
-  // Tag colors: the glow on More of tags, strength meters and switches (values in TOKENS.palettes)
-  const PALETTES = [
-    ['acid', 'Acid', 'lime into cyan'], ['sunset', 'Sunset', 'last light on the beach'], ['bubblegum', 'Bubblegum', 'chewed, then blown'],
-    ['lava', 'Lava lamp', 'a slow orange blob'], ['deepsea', 'Deep sea', 'glowing things down there'], ['toxic', 'Toxic', 'do not lick'],
-    ['vapor', 'Vaporwave', 'a mall in 1994'], ['candycorn', 'Candy corn', 'love it or hate it'], ['martian', 'Martian', 'red planet, green guys'],
-    ['glacier', 'Glacier', 'very cold, very blue'], ['mango', 'Mango lassi', 'sweet, a bit tangy'], ['grape', 'Grape soda', 'tastes purple'],
-    ['frog', 'Radioactive frog', 'ribbit, but brighter'], ['mintchoc', 'Mint choc', 'the divisive scoop'],
-  ];
   const TEXT_SCALES = [0.6, 0.75, 0.85, 1, 1.15, 1.3];
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', palette: 'acid', guide: true, suggest: true, learnComments: false };
+  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnReplies: false, tastePalette: 'neon', shortcuts: true, glassOpacity: 40 };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    if (Number.isFinite(saved.glassOpacity)) settings.glassOpacity = Math.min(100, Math.max(25, Math.round(saved.glassOpacity)));
+    if (typeof saved.tastePalette === 'string') settings.tastePalette = saved.tastePalette;
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest', 'learnComments']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['resolutionNotice', 'xOverlay', 'skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest', 'learnReplies', 'shortcuts']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
     }
     if (saved.theme === 'light' || saved.theme === 'dark') settings.theme = saved.theme;
     if (LOOKS.some(([k]) => k === saved.look)) settings.look = saved.look;
-    if (PALETTES.some(([k]) => k === saved.palette)) settings.palette = saved.palette;
     if (typeof saved.size === 'number') settings.size = TEXT_SCALES.find((v) => v >= saved.size) ?? 1.3; // the old textScale is dropped: its 100% was smaller
     const cp = saved.capSpot;
     if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capSpot = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
@@ -158,7 +169,7 @@
   // Where C and the end of a creator feed go back to.
   let mainFeed = settings.feed === 'tailored' ? 'tailored' : 'related';
   addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyX' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !inViewer()) return;
+    if (!settings.shortcuts || ui.editingTaste() || e.isComposing || e.code !== 'KeyX' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !inViewer()) return;
     const t = e.composedPath?.()[0] ?? e.target;
     if (t instanceof Element && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]')) return;
     e.preventDefault();
@@ -233,13 +244,28 @@
   function findStore() {
     if (typeof store?.getState === 'function') return store;
     const root = document.getElementById('react-root');
-    const key = root && Object.keys(root).find((k) => k.startsWith('__reactContainer'));
-    const stack = [key && root[key]];
-    for (let n = 0; stack.length && n < 20000; n++) {
+    const stack = [];
+    const seen = new Set();
+    for (const node of [root, document.getElementById('root'), document.body, document.documentElement]) {
+      for (const key of Object.keys(node ?? {})) {
+        if (key.startsWith('__reactContainer') || key === '_reactRootContainer') stack.push(node[key]);
+      }
+    }
+    for (let fiber = fiberOf(videoOnScreen()) ?? fiberOf(feedEl()); fiber && !seen.has(fiber); fiber = fiber.return) {
+      seen.add(fiber);
+      stack.push(fiber);
+    }
+    seen.clear();
+    for (let n = 0; stack.length && n < 24000; n++) {
       const f = stack.pop();
-      if (!f) continue;
-      if (typeof f.memoizedProps?.store?.getState === 'function') return (store = f.memoizedProps.store);
-      stack.push(f.sibling, f.child);
+      if (!f || seen.has(f)) continue;
+      seen.add(f);
+      const props = f.memoizedProps;
+      for (const candidate of [props?.store, props?.value?.store, props?.value]) {
+        if (typeof candidate?.getState !== 'function') continue;
+        try { if (candidate.getState()?.featureSwitch) return (store = candidate); } catch { /* store not initialized */ }
+      }
+      stack.push(f._internalRoot?.current, f.current, f.stateNode?.current, f.sibling, f.child);
     }
     return null;
   }
@@ -593,6 +619,7 @@
     const PASSIVE_CAP = 0.5; // a Super Like is 1
     const CURIOUS_CAP = 0.1;
     const CREATOR_PASSIVE_CAP = 0.15;
+    const STACK_SHARE = 0.35; // extra actions on one post reinforce the strongest signal
     const MAX_POSTS = 200;
     // kind: [class, topic amount, creator delta]
     const EFFECT = {
@@ -628,6 +655,8 @@
       let miss = 1;
       let curious = 0;
       let cr = 0;
+      let strongestTopic = 0;
+      let strongestCreator = 0;
       let neg = 0;
       let negCr = 0;
       for (const k in e.ev) {
@@ -635,12 +664,25 @@
         const [cls, t, c] = EFFECT[k];
         const s = e.ev[k];
         if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
+        if (t > 0) {
+          strongestTopic = Math.max(strongestTopic, cls === 'curious' ? Math.min(CURIOUS_CAP, t * s) : t * s);
+          strongestCreator = Math.max(strongestCreator, c * s);
+        }
       }
       // Like + counts as a like (also without a like on X: it is private) plus a little more.
-      if (e.ev['like-plus'] && !e.ev.like) cr += EFFECT.like[2] * e.ev['like-plus'];
-      const pos = Math.min(PASSIVE_CAP, Math.max(e.ev['like-plus'] ? EFFECT.like[1] : 0, 1 - miss + Math.min(CURIOUS_CAP, curious)))
-        + EFFECT['like-plus'][1] * (e.ev['like-plus'] || 0);
-      if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
+      const boost = e.ev['like-plus'] || 0;
+      const likeFloor = boost ? EFFECT.like[1] : 0;
+      if (boost && !e.ev.like) {
+        const creatorLike = EFFECT.like[2] * boost;
+        cr += creatorLike;
+        strongestCreator = Math.max(strongestCreator, creatorLike);
+      }
+      const topicBase = Math.min(PASSIVE_CAP, Math.max(likeFloor, strongestTopic));
+      const combinedTopic = Math.min(PASSIVE_CAP, Math.max(likeFloor, 1 - miss + Math.min(CURIOUS_CAP, curious)));
+      const pos = topicBase + STACK_SHARE * Math.max(0, combinedTopic - topicBase) + EFFECT['like-plus'][1] * boost;
+      const creatorBase = Math.min(CREATOR_PASSIVE_CAP, strongestCreator);
+      const creator = creatorBase + STACK_SHARE * (Math.min(CREATOR_PASSIVE_CAP, cr) - creatorBase);
+      if (pos > 0) return { topic: pos, creator };
       return { topic: neg, creator: negCr };
     }
 
@@ -905,10 +947,8 @@
   //         + creator topic + community topic (inferred, below)
   // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
   // bands: the Clip length choice, a bitmask over BANDS (0 = any length).
-  // The last band is "and over": alone it means 10 min and more; with shorter
-  // bands it also lets in every clip longer than the longest one picked
-  // (expandBands). Clips outside the chosen bands are left out (fitsLength);
-  // when none of the chosen length is left, the nearest bands come first.
+  // Clips outside the chosen bands are left out (fitsLength); when none of the
+  // chosen length is left, the nearest bands come first (lengthFit).
   // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
   // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
   // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
@@ -944,23 +984,14 @@
     // 1 under 6 hours old, then halves every 24 hours.
     const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (24 * HOUR)));
     // Clip length bands (ms, upper bounds): under 30 s, 30-60 s, 1-3 min,
-    // 3-10 min, and over (10 min and more: X allows hours-long videos).
-    const BANDS = [3e4, 6e4, 18e4, 6e5, Infinity];
-    const OVER = 1 << (BANDS.length - 1);
+    // 3-10 min, 10-30 min, 30 min and more (X allows hours-long videos).
+    const BANDS = [3e4, 6e4, 18e4, 6e5, 18e5, Infinity];
     const bandOf = (dur) => BANDS.findIndex((b) => dur < b);
-    // "and over" with shorter bands: every band above the longest one picked.
-    const expandBands = (bands) => {
-      bands |= 0;
-      if (!(bands & OVER) || !(bands & (OVER - 1))) return bands;
-      const top = 31 - Math.clz32(bands & (OVER - 1));
-      return bands | (((1 << BANDS.length) - 1) & ~((2 << top) - 1));
-    };
     // In a chosen band, or of unknown length (kept: X didn't say).
-    const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(expandBands(bands) & (1 << bandOf(dur)));
+    const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(bands & (1 << bandOf(dur)));
     // Bands between a clip and the nearest chosen band (0 inside; 0 unknown).
     const bandDistance = (dur, bands) => {
       if (!bands || !(dur > 0)) return 0;
-      bands = expandBands(bands);
       const b = bandOf(dur);
       let d = Infinity;
       for (let i = 0; i < BANDS.length; i++) if (bands & (1 << i)) d = Math.min(d, Math.abs(i - b));
@@ -1061,7 +1092,7 @@
       };
     }
 
-    return { WEIGHTS, PREFS, BANDS, OVER, bandOf, expandBands, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
+    return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
   })();
 
   // Tailored feed: choose the next slots from scored candidates. Pure.
@@ -1368,7 +1399,13 @@
   // Long-video search (beta): X's search has no documented length filter, so
   // it looks for words long videos tend to carry, with your top tags; only
   // clips of your lengths count as found (others still feed the pool).
-  const LONG_BANDS = 0b10000; // "and over": 10 min and more (XVSRank.OVER)
+  const LONG_BANDS = 0b110000; // 10-30 min, 30+ min (XVSRank.BANDS)
+  function effectiveBands(bands) {
+    if (!(bands & LONG_BANDS)) return bands;
+    const first = [0, 1, 2, 3].find((i) => bands & (1 << i)) ?? 4;
+    return 63 & (63 << first);
+  }
+
   const LONG_WORDS = '"full video" OR "full episode" OR "full match" OR "full game" OR podcast OR documentary OR livestream OR lecture OR interview';
   const isLongQuery = (q) => q.includes('"full episode"');
   const SEARCH_STOP = new Set(('off like look watch watching video videos clip clips make made makes making going gonna wanna want wants know knew see seen saw way even still really much many time times day days today tonight '
@@ -1381,6 +1418,8 @@
     + 'yes yeah wow omg lol lmao bro guys literally actually literally basically right left full part side end start well now soon later '
     + 'something anything nothing everything someone anyone everyone always sometimes often around ago away live real true').split(' '));
   const TAILORED_KEY = 'x-vibe-scroll:tailored'; // saved choices: typed tags, Less words, hidden creators
+  const TASTE_PROFILES_KEY = 'x-vibe-scroll:tailored-profiles';
+  const TASTE_PROFILE_LIMIT = 20;
   const SESSION_KEY = 'x-vibe-scroll:tailored-session'; // this tab's session: what you did, inferred
   const SESSION_IDLE = 6 * 36e5; // a session left alone this long starts over (restored tabs)
   const GATE_KEY = 'x-vibe-scroll:search-gate'; // search spacing and X's waits, shared by all tabs
@@ -1391,6 +1430,7 @@
     ? { exploreEvery: Math.round(12 - 12 * v), variety: 0.1 + 0.2 * v }
     : { exploreEvery: Math.round(6 - 6 * (v - 0.5)), variety: 0.2 + 0.3 * (v - 0.5) });
   const OLD_MIX = { focus: 0, balanced: 0.5, explore: 1 }; // 1.0.44-1.0.46 saved a word
+  const DEFAULT_POST_AGE = 0.75;
   const unit = (x, lo, hi, d) => (Number.isFinite(+x) && x !== null && x !== '' ? Math.max(lo, Math.min(hi, Math.round(+x * 100) / 100)) : d);
   // Saved choices, as stored (one shape for reading, merging and writing)
   const savedShape = (o) => {
@@ -1408,10 +1448,9 @@
       hidden,
       hiddenNames: Object.fromEntries(Object.entries(names).filter(([id, h]) => hidden.includes(id) && /^\w{1,15}$/.test(h))),
       explore: unit(o?.explore ?? OLD_MIX[o?.mix], 0, 1, 0.5), // Familiar <-> New
-      // clip length: a bitmask over XVSRank.BANDS, 0 = any (1.0.47-1.0.53 saved len -1..1;
-      // 1.0.54-1.0.58 had 10-30 min and 30+ min as two bits: both are now "and over")
-      bands: ((b) => (b & 0b1111) | (b & 0b110000 ? 0b10000 : 0))(Number.isInteger(o?.bands) && o.bands >= 0 && o.bands < 64 ? o.bands : ({ '-1': 0b11, 1: 0b111110 })[o?.len] ?? 0),
-      age: unit(o?.age, 0, 1, 0.5), // fresh 0 .. any time 1
+      // clip length: a bitmask over XVSRank.BANDS, 0 = any (1.0.47-1.0.53 saved len -1..1)
+      bands: Number.isInteger(o?.bands) && o.bands >= 0 && o.bands < 64 ? o.bands : ({ '-1': 0b11, 1: 0b111110 })[o?.len] ?? 0,
+      age: unit(o?.age, 0, 1, DEFAULT_POST_AGE), // fresh 0 .. any time 1
     };
   };
   // Three-way merge: what this tab changed since it last read (base -> mine)
@@ -1431,9 +1470,23 @@
       }
       return out;
     };
+    const locked = list('locked', 60);
+    const preserveLocked = (key, levelKey, limit) => {
+      const keep = theirs[key].filter((word) => theirs.locked.includes(word) && locked.includes(word));
+      const values = list(key, limit).filter((word) => !keep.includes(word) &&
+        !(theirs.locked.includes(word) && locked.includes(word)));
+      const levels = map(levelKey);
+      for (const word of keep) {
+        if (Object.hasOwn(theirs[levelKey], word)) levels[word] = theirs[levelKey][word];
+        else delete levels[word];
+      }
+      return [[...values.slice(Math.max(0, values.length + keep.length - limit)), ...keep], levels];
+    };
+    const [typed, levels] = preserveLocked('typed', 'levels', 40);
+    const [lessWords, lessLevels] = preserveLocked('lessWords', 'lessLevels', 20);
     return savedShape({
-      typed: list('typed', 40), lessWords: list('lessWords', 20), hidden: list('hidden', 500), locked: list('locked', 60),
-      levels: map('levels'), lessLevels: map('lessLevels'), hiddenNames: map('hiddenNames'),
+      typed, lessWords, hidden: list('hidden', 500), locked, levels, lessLevels,
+      hiddenNames: map('hiddenNames'),
       ...Object.fromEntries(['explore', 'bands', 'age'].map((k) => [k, mine[k] !== base[k] ? mine[k] : theirs[k]])),
     });
   }
@@ -1447,6 +1500,14 @@
   const POOL_MAX = 300;
   const readJSON = (store, key) => { try { return JSON.parse(store.getItem(key) || 'null'); } catch { return null; } };
   const cleanList = (a, n) => (Array.isArray(a) ? a.filter((w) => typeof w === 'string' && w && w.length <= 40).slice(-n) : []);
+  const profileName = (value) => typeof value === 'string' ? value.trim().slice(0, 32) : '';
+  const savedProfiles = () => {
+    const data = readJSON(localStorage, TASTE_PROFILES_KEY);
+    if (!Array.isArray(data)) return [];
+    return data.slice(0, TASTE_PROFILE_LIMIT)
+      .filter((item) => profileName(item?.name) && item.choices && typeof item.choices === 'object')
+      .map((item) => ({ name: profileName(item.name), choices: savedShape(item.choices) }));
+  };
   // Session layers and saved choices (docs/TAILORED.md, "What is kept"):
   //  - inferred evidence (Super Likes, Less on a topic, likes, watching, ...)
   //    lives in sessionStorage: kept on refresh and viewer exit, gone when the
@@ -1460,8 +1521,11 @@
       if (this.ready) return this.ensureSession();
       this.ready = true;
       const saved = readJSON(localStorage, TAILORED_KEY);
+      this.activeProfile = profileName(saved?.profileName);
+      this.profileSwitch = saved?.profileSwitch ?? null;
       const sess = readJSON(sessionStorage, SESSION_KEY);
-      const live = sess?.v === 2 && Date.now() - (+sess.at || 0) < SESSION_IDLE;
+      const live = sess?.v === 2 && (sess.profileSwitch ?? null) === this.profileSwitch &&
+        Date.now() - (+sess.at || 0) < SESSION_IDLE;
       this.lastActivity = live ? +sess.at : Date.now();
       this.profile = XVSProfile.fromJSON(live ? sess.profile : null);
       this.seeded = new Set(live && Array.isArray(sess.seeded) ? sess.seeded.map(String).slice(-3000) : []); // signals counted this session
@@ -1484,15 +1548,19 @@
       this.pool = new Map(); // post id -> { rec, result, entry, handle, src }
       this.shown = new Set(); // ids already put into X's feed
       this.shownMedia = new Set(); // their videos: the same video reposted by another account is a repeat
-      this.notes = new Map(); // Learn from comments: post id -> { comments: Map(id -> text), reply }, this session
+      this.notes = new Map(); // Optional reply text, scoped to this session.
       this.likedMedia = new Set(); // videos you liked on X: not served again, reposts included
       this.recent = []; // records last put into the feed
       this.skipped = new Set();
       this.lastLess = null;
       this.watching = null;
       this.served = 0; // slots filled this visit, so explore slots continue across pages
+      this.longAt = 0;
+      this.lenOut = false;
+      this.dirty = false;
       this.stats = { pages: 0, relevantInPool: 0, relevantServed: 0 };
       this.why = new Map(); // post id -> 'x' (X's pick) | 'ranked'
+      this.groups = null;
       this.communities = new Set(); // related Communities already searched this session
       if (old) this.save();
     },
@@ -1500,13 +1568,63 @@
     choicesNow() {
       return savedShape({ typed: this.typed, levels: Object.fromEntries(this.levels), lessWords: this.lessWords, lessLevels: Object.fromEntries(this.lessLevels), locked: this.locked, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames, ...this.prefs });
     },
+    saveProfile(name) {
+      name = profileName(name);
+      if (!name) return 'Enter a profile name';
+      this.init();
+      this.syncSaved();
+      const list = savedProfiles();
+      const index = list.findIndex((item) => item.name.toLowerCase() === name.toLowerCase());
+      if (index === -1 && list.length >= TASTE_PROFILE_LIMIT) return 'Profile limit reached';
+      list[index === -1 ? list.length : index] = { name: list[index]?.name ?? name, choices: this.choicesNow() };
+      try { localStorage.setItem(TASTE_PROFILES_KEY, JSON.stringify(list)); }
+      catch { return 'Couldn’t save profile'; }
+      return '';
+    },
+    editProfile(from, to = '') {
+      const list = savedProfiles();
+      const index = list.findIndex((item) => item.name === from);
+      if (index < 0) return 'Profile no longer exists';
+      if (to && list.some((item, i) => i !== index && item.name.toLowerCase() === to.toLowerCase())) return 'That profile name is already in use';
+      const previous = JSON.stringify(list);
+      if (to) list[index].name = to;
+      else list.splice(index, 1);
+      const stored = readJSON(localStorage, TAILORED_KEY);
+      try {
+        localStorage.setItem(TASTE_PROFILES_KEY, JSON.stringify(list));
+        if (stored?.profileName === from) {
+          try { localStorage.setItem(TAILORED_KEY, JSON.stringify({ ...stored, profileName: to })); }
+          catch (error) { localStorage.setItem(TASTE_PROFILES_KEY, previous); throw error; }
+        }
+      } catch { return 'Couldn’t change profile'; }
+      this.syncSaved();
+      return '';
+    },
+    applyProfile(name) {
+      const entry = savedProfiles().find((item) => item.name === name);
+      if (!entry || !this.on()) return false;
+      try {
+        localStorage.setItem(TAILORED_KEY, JSON.stringify({
+          v: 2, ...entry.choices, profileName: entry.name, profileSwitch: crypto.randomUUID(),
+        }));
+      } catch { return false; }
+      this.forget(true);
+      return true;
+    },
     // Merge this tab's changes into storage, then take on the other tabs' changes.
     syncSaved() {
       if (!this.ready) return;
-      const theirs = savedShape(readJSON(localStorage, TAILORED_KEY));
+      const stored = readJSON(localStorage, TAILORED_KEY);
+      if ((stored?.profileSwitch ?? null) !== this.profileSwitch) { this.forget(true); return; }
+      this.activeProfile = profileName(stored?.profileName);
+      const theirs = savedShape(stored);
       const merged = mergeSaved(this.base, this.choicesNow(), theirs);
       if (JSON.stringify(merged) !== JSON.stringify(theirs)) {
-        try { localStorage.setItem(TAILORED_KEY, JSON.stringify({ v: 2, ...merged })); } catch { /* storage unavailable */ }
+        try {
+          localStorage.setItem(TAILORED_KEY, JSON.stringify({
+            v: 2, ...merged, profileName: this.activeProfile, profileSwitch: this.profileSwitch,
+          }));
+        } catch { /* storage unavailable */ }
       }
       this.base = merged;
       this.applySaved(merged);
@@ -1538,8 +1656,8 @@
       if (!(this.prefs.bands & LONG_BANDS)) xSearch.drop('long'); else if (k === 'bands') { this.longAt = 0; this.huntLong(); }
       this.save();
     },
-    // Long-video search (beta), at most every 5 min while "and over" is picked
-    // and few clips of 10 min and more are waiting.
+    // Long-video search (beta), at most every 5 min while 10-30 min or 30+ min
+    // is picked and few such clips are waiting.
     huntLong() {
       if (!(this.prefs.bands & LONG_BANDS) || Date.now() - (this.longAt || 0) < 3e5) return;
       this.longAt = Date.now();
@@ -1564,7 +1682,7 @@
       const hits = [...new Set(this.tagWords(it?.src).map((w) => w.replace(/^#/, '')))].filter((w) => mine.has(w)).slice(0, 3);
       if (hits.length) return hits;
       if (why === 'ranked' && it && this.groups) {
-        const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { bands: this.prefs.bands, age: this.prefs.age }, this.groups), it.rec);
+        const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { bands: effectiveBands(this.prefs.bands), age: this.prefs.age }, this.groups), it.rec);
         if (s.creatorTopic > s.direct && s.creatorTopic >= s.communityTopic) return 'This creator often posts what you like';
         if (s.communityTopic > s.direct) return 'Its Community often posts what you like';
       }
@@ -1593,7 +1711,7 @@
       this.ensureSession();
       this.syncSaved();
       try {
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ v: 2, at: this.lastActivity, profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000) }));
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ v: 2, profileSwitch: this.profileSwitch, at: this.lastActivity, profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000) }));
       } catch { /* storage unavailable */ }
       try { ui.refreshTaste(); } catch { /* the UI isn't built yet (posts seeded at start) */ }
     },
@@ -1602,17 +1720,30 @@
     // event) and forget their session too (forget()). A wait X asked for is
     // X's rule, not your data, so it still holds.
     clear() {
+      this.init();
+      this.syncSaved();
+      if (this.locked.length) return false;
       try { localStorage.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
       try { localStorage.removeItem(GATE_KEY); } catch { /* storage unavailable */ }
       this.forget();
+      return true;
     },
-    forget() {
+    forget(keepQueue = false) {
+      const { shown, shownMedia, why } = this;
       try { sessionStorage.removeItem(SESSION_KEY); } catch { /* storage unavailable */ }
-      const wait = xSearch.d.blockedUntil;
+      const { last, blockedUntil } = xSearch.d;
       xSearch.reset();
-      if (wait > Date.now()) { xSearch.d.blockedUntil = wait; xSearch.gateOut(); }
+      xSearch.gateIn();
+      if (blockedUntil > xSearch.d.blockedUntil) {
+        xSearch.d.blockedUntil = blockedUntil;
+        xSearch.d.last = Math.max(xSearch.d.last, last);
+        xSearch.gateOut();
+      }
       this.ready = false;
       this.init();
+      // The browser already has these clips queued. Keep their repeat and source
+      // labels while discarding the previous profile's candidate pool and evidence.
+      if (keepQueue && shown) Object.assign(this, { shown, shownMedia, why });
       try { ui.refreshTaste(); } catch { /* the UI isn't built yet */ }
     },
     failed: false,
@@ -1685,20 +1816,12 @@
       const made = json?.data?.create_tweet?.tweet_results?.result;
       const to = (made?.tweet ?? made)?.legacy?.in_reply_to_status_id_str;
       if (to) this.replied(String(to), (made?.tweet ?? made)?.legacy?.full_text);
-      const learn = settings.learnComments && !to;
-      const touched = new Set();
       const walk = (o, depth) => {
         if (!o || typeof o !== 'object' || depth > 40) return;
-        if (o.__typename === 'Tweet' && o.rest_id && o.legacy) {
-          this.add(o);
-          // Learn from comments: replies X already loaded (a post's comments), nothing fetched
-          const parent = o.legacy.in_reply_to_status_id_str;
-          if (learn && parent && this.pool.has(String(parent)) && this.noteComment(String(parent), o.rest_id, o.note_tweet?.note_tweet_results?.result?.text ?? o.legacy.full_text)) touched.add(String(parent));
-        }
+        if (o.__typename === 'Tweet' && o.rest_id && o.legacy) this.add(o);
         for (const k in o) walk(o[k], depth + 1);
       };
       walk(json, 0);
-      for (const id of touched) this.enrich(id);
       if (this.dirty) { this.dirty = false; this.save(); }
     },
     // A feed page: rank its posts with the pool, drop hidden creators, and
@@ -1732,7 +1855,7 @@
         const servable = [...this.pool.values()].filter((it) => this.servable(it)).map((it) => it.rec);
         // Clip length: only the lengths you chose; when none is left, only the
         // nearest length that has clips (never any length), and you are told once.
-        const { recs: candidates, nearest } = XVSRank.byLength(servable, this.prefs.bands);
+        const { recs: candidates, nearest } = XVSRank.byLength(servable, effectiveBands(this.prefs.bands));
         if (nearest && !this.lenOut) toast('No more clips of your lengths for now · closest lengths next', '', 'tailored');
         this.lenOut = nearest;
         if (nearest || candidates.filter((r) => r.dur >= 6e5).length < 3) this.huntLong();
@@ -1742,7 +1865,7 @@
         const { order, explore } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
-          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { bands: this.prefs.bands, age: this.prefs.age }, groups,
+          opts: { ...XVSCompose.OPTS, ...exploreOpts(this.prefs.explore) }, prefs: { bands: effectiveBands(this.prefs.bands), age: this.prefs.age }, groups,
         });
         this.searchCommunity(groups);
         order.forEach((r, i) => this.why.set(r.id, explore?.[i] ? 'x' : 'ranked'));
@@ -1862,43 +1985,36 @@
     // A Less word's strength, 1-10 (as More tags).
     adjustLess(word, level) {
       this.init();
+      if (this.locked.includes(word)) return;
       this.lastActivity = Date.now();
-      if (!this.lessWords.includes(word) || this.held(word)) return;
+      if (!this.lessWords.includes(word)) return;
       this.lessLevels.set(word, clamp(level, 1, 10));
       this.applyLevels();
       this.save();
     },
-    // A locked tag can't change until you unlock it: no strength change, no
-    // move to the other list, no removing. It keeps its place (locked first,
-    // in the order you locked them) and is never trimmed from the lists.
-    held(word, quiet) {
-      if (!this.locked.includes(word)) return false;
-      if (!quiet) toast(`${word} is locked · unlock it to change it`, '', 'tailored');
-      return true;
+    // At capacity replace the oldest unlocked entry; keep all locked tags.
+    withTag(list, word, limit) {
+      if (list.includes(word)) return list;
+      if (list.length < limit) return [...list, word];
+      const i = list.findIndex((tag) => !this.locked.includes(tag));
+      return i < 0 ? list : [...list.slice(0, i), ...list.slice(i + 1), word];
     },
-    // newest last, at most n; the oldest unlocked go first
-    keep(list, n) {
-      const out = [...list];
-      while (out.length > n) {
-        const i = out.findIndex((w) => !this.locked.includes(w));
-        out.splice(i < 0 ? 0 : i, 1);
-      }
-      return out;
-    },
+    // A locked tag keeps its place in the list (locked first, in the order you locked them).
     toggleLock(word, kind) {
       this.init();
       if (this.locked.includes(word)) this.locked = this.locked.filter((w) => w !== word);
       else {
-        if (kind === 'more' && !this.typed.includes(word)) this.adjustTag(word, clamp(Math.round((this.topTags(80).find(([w]) => w === word)?.[1] ?? 1) * 5), 1, 10)); // a learned tag becomes yours
-        this.locked = [...this.locked, word].slice(-60);
+        if (kind === 'more' && !this.levels.has(word)) this.adjustTag(word, clamp(Math.round((this.topTags(80).find(([w]) => w === word)?.[1] ?? 1) * 5), 1, 10)); // a learned tag becomes yours
+        if (this.typed.includes(word) || this.lessWords.includes(word)) this.locked = [...this.locked, word];
       }
       this.save();
     },
     adjustTag(word, level) {
       this.init();
+      if (this.locked.includes(word)) return;
       this.lastActivity = Date.now();
-      if (this.held(word)) return;
-      if (!this.typed.includes(word)) this.typed = this.keep([...this.typed, word], 40);
+      this.typed = this.withTag(this.typed, word, 40);
+      if (!this.typed.includes(word)) return;
       this.levels.set(word, clamp(level, 1, 10));
       for (const key of this.levels.keys()) if (!this.typed.includes(key)) this.levels.delete(key);
       const rec = this.tagRec(word);
@@ -1917,8 +2033,7 @@
         out.set(w, (out.get(w) || 0) + v);
       }
       for (const [w, level] of this.levels) out.set(w, level / 5);
-      const held = (w) => (this.locked.includes(w) ? 1 : 0); // locked tags always make the list
-      return [...out].filter(([, v]) => v > 0.05).sort((a, b) => held(b[0]) - held(a[0]) || b[1] - a[1]).slice(0, n).sort((a, b) => b[1] - a[1]);
+      return [...out].filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
     },
     // A typed tag as an engine record: the word as text and as a hashtag.
     tagRec(w) { return XVSFeatures.extract({ id: `tag:${w}`, creator: '', text: w, hashtags: [w] }); },
@@ -1927,19 +2042,21 @@
       const w = this.cleanTag(raw);
       if (!w) return;
       this.init();
+      if (this.locked.includes(w)) return;
       this.lastActivity = Date.now();
-      if (this.held(w, this.typed.includes(w))) return; // already a locked More tag: nothing to do
       this.removeLess(w, true);
       XVSProfile.unmute(this.profile, this.tagRec(w).slots);
-      if (!this.typed.includes(w)) this.typed = this.keep([...this.typed, w], 40);
+      this.typed = this.withTag(this.typed, w, 40);
+      if (!this.typed.includes(w)) return;
       XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, words: [w] });
       this.save();
       xSearch.forTopic(`${w} filter:videos`, `tag:${w}`, true);
     },
     removeMore(w) {
       this.init();
+      if (this.locked.includes(w)) return;
       this.lastActivity = Date.now();
-      if (this.held(w)) return;
+      this.locked = this.locked.filter((x) => x !== w);
       if (this.typed.includes(w)) {
         this.typed = this.typed.filter((x) => x !== w);
         this.levels.delete(w);
@@ -1954,10 +2071,11 @@
       const w = this.cleanTag(raw);
       if (!w) return;
       this.init();
+      if (this.locked.includes(w)) return;
       this.lastActivity = Date.now();
-      if (this.held(w, this.lessWords.includes(w))) return;
       if (this.typed.includes(w)) this.removeMore(w);
-      if (!this.lessWords.includes(w)) this.lessWords = this.keep([...this.lessWords, w], 20);
+      this.lessWords = this.withTag(this.lessWords, w, 20);
+      if (!this.lessWords.includes(w)) return;
       XVSProfile.remove(this.profile, `tag:${w}`);
       XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true });
       xSearch.dropWord(w);
@@ -1965,10 +2083,12 @@
     },
     removeLess(w, quiet) {
       this.init();
+      if (this.locked.includes(w)) return;
       this.lastActivity = Date.now();
-      if (!this.lessWords.includes(w) || this.held(w)) return;
+      if (!this.lessWords.includes(w)) return;
       this.lessWords = this.lessWords.filter((x) => x !== w);
       this.lessLevels.delete(w);
+      this.locked = this.locked.filter((x) => x !== w);
       this.applyLevels();
       XVSProfile.remove(this.profile, `tag:${w}`);
       if (!quiet) this.save();
@@ -2043,7 +2163,7 @@
     replied(id, text) {
       const it = this.pool.get(id) ?? this.item(id);
       if (!it) return;
-      if (settings.learnComments && text) { this.note(id).reply = String(text).replace(/^(@\w+\s+)+/, '').slice(0, 280); this.enrich(id); } // your words, without the @names X puts first
+      if (settings.learnReplies && text) { this.note(id).reply = String(text).replace(/^(@\w+\s+)+/, '').slice(0, 280); this.enrich(id); } // your words, without the @names X puts first
       if (!this.mark('reply', id)) return;
       XVSProfile.feedback(this.profile, it.rec, 'reply', this.corpus, { words: this.tagWords(it.src) });
       this.lastActivity = Date.now();
@@ -2055,22 +2175,16 @@
     note(id) {
       let n = this.notes.get(id);
       if (!n) {
-        this.notes.set(id, (n = { comments: new Map(), reply: '' }));
+        this.notes.set(id, (n = { reply: '' }));
         if (this.notes.size > 300) this.notes.delete(this.notes.keys().next().value);
       }
       return n;
-    },
-    noteComment(parent, id, text) {
-      const n = this.note(parent);
-      if (!text || n.comments.has(id) || n.comments.size >= 30) return false;
-      n.comments.set(id, String(text).replace(/^(@\w+\s+)+/, '').slice(0, 280));
-      return true;
     },
     enrich(id) {
       const it = this.pool.get(id);
       const n = this.notes.get(id);
       if (!it?.post || !n) return;
-      const r = XVSFeatures.extract({ ...it.post, comments: [...n.comments.values()], reply: n.reply });
+      const r = XVSFeatures.extract({ ...it.post, reply: n.reply });
       Object.assign(it.rec, { slots: r.slots, tf: r.tf, _vecN: -1 });
       XVSProfile.refresh(this.profile, it.rec, this.corpus);
       this.dirty = true;
@@ -2104,7 +2218,7 @@
         XVSProfile.unhide(this.profile, prev.rec.creator);
         XVSProfile.feedback(this.profile, prev.rec, 'less-topic', this.corpus);
         xSearch.drop(prev.rec.id);
-        if (prev.src) this.lessWords = this.keep([...this.lessWords, ...this.topicWords(prev.src, 2)].filter((w, i, a) => a.indexOf(w) === i && !(this.typed.includes(w) && this.locked.includes(w))), 20);
+        if (prev.src) for (const word of this.topicWords(prev.src, 2)) if (!this.locked.includes(word)) this.lessWords = this.withTag(this.lessWords, word, 20);
         this.save();
         ui.noteDot('less');
         return toast('Topic instead', '', 'less');
@@ -2276,7 +2390,7 @@
     // What is sent: the query, limited to recent posts (Age preference: 7 days
     // when fresh .. 90 days when any time) and without creators you hid.
     fresh(query) {
-      const days = Math.round(7 + 83 * (tailored.prefs?.age ?? 0.5) ** 2);
+      const days = Math.round(7 + 83 * (tailored.prefs?.age ?? DEFAULT_POST_AGE) ** 2);
       const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
       const hid = Object.values(tailored.hiddenNames ?? {}).slice(-3).map((h) => `-from:${h}`);
       return [query, ...hid, `since:${since}`].join(' ');
@@ -2301,7 +2415,7 @@
         });
         if (!r.ok) { res = { ok: false, status: r.status, retryAfter: retryMs(r) }; throw new Error(`search answered ${r.status}`); }
         const json = await r.json();
-        if (!XVSDiscover.current(d, job)) { res = { ok: true }; return; } // dropped meanwhile: results discarded
+        if (d !== this.d || !XVSDiscover.current(d, job)) { res = { ok: true }; return; } // dropped meanwhile: results discarded
         const before = new Set(tailored.pool.keys());
         tailored.capture(json);
         const fresh = [...tailored.pool.keys()].filter((k) => !before.has(k) && !tailored.shown.has(k));
@@ -2370,9 +2484,11 @@
   // Saved choices removed (Clear Tailored data in another tab, or the site's
   // data cleared): forget everything here too.
   addEventListener('storage', (e) => {
-    if ((e.key !== null && e.key !== TAILORED_KEY) || !tailored.ready) return;
-    if (e.newValue === null) { tailored.forget(); return; }
-    tailored.syncSaved();
+    if (!tailored.ready || (e.key !== null && e.key !== TAILORED_KEY && e.key !== TASTE_PROFILES_KEY)) return;
+    if (e.key !== TASTE_PROFILES_KEY) {
+      if (e.newValue === null && !readJSON(localStorage, TAILORED_KEY)) { tailored.forget(); return; }
+      tailored.syncSaved();
+    }
     try { ui.refreshTaste(); } catch { /* the UI isn't built yet */ }
   });
 
@@ -2506,8 +2622,7 @@
   }
 
   // Enables the width patch and switches. Returns the state, or null on failure.
-  function prepare(mode) {
-    const state = getState();
+  function prepare(mode, state = getState()) {
     if (!state) {
       toast('X has changed: app state not found', 'React root / Redux store not found');
       return null;
@@ -2532,14 +2647,32 @@
     }, 5000);
   }
 
-  function open(mode = settings.feed, video = videoOnScreen()) {
+  let openingFeed = false;
+  async function open(mode = settings.feed, video = videoOnScreen()) {
+    if (openingFeed) return;
     if (!video) {
       ui.nudgeStart();
       return toast('Scroll a video into view first');
     }
     const post = postFor(video);
     if (!post) return toast('Couldn’t find this video’s post', 'no status link in the post');
-    const state = prepare(mode);
+    const from = location.href;
+    let available = getState();
+    if (!available) {
+      openingFeed = true;
+      try {
+        for (let attempt = 0; attempt < 6 && !available; attempt++) {
+          await later(100);
+          if (location.href !== from) return;
+          available = getState();
+        }
+      } finally { openingFeed = false; }
+    }
+    if (!available && !inViewer()) {
+      location.assign(viewerUrl(post.user, post.id, mode));
+      return;
+    }
+    const state = prepare(mode, available);
     if (!state) return;
     forget(state, post.id);
     repeats.newFeed();
@@ -3103,8 +3236,8 @@
     return null;
   }
   const xUiSwitch = () => xViewerContext()?.setTweetContentHidden ?? null;
-  // X shows its own overlay on every new video. Keep it invisible until the
-  // user clicks the video; the next video hides it again.
+  // Hide X's overlay while Vibe Scroll is active. The setting can restore
+  // the old behavior where a video click reveals it until the next clip.
   const GUARD = '[data-testid^="immersive-tweet-ui-content-container-"] { opacity: 0 !important; pointer-events: none !important; }';
   const guardEl = document.createElement('style');
   guardEl.textContent = GUARD;
@@ -3153,49 +3286,51 @@
   // eval/design.test.js fails the build on a colour literal anywhere else.
   const TOKENS = {
     // same in every look and theme
+    tastePalettes: {
+      neon: ['Neon Sherbet', '325 95% 64%', '42 100% 59%'],
+      slime: ['Swamp Disco', '89 94% 48%', '176 100% 48%'],
+      comet: ['Blue Comet', '195 100% 58%', '257 100% 72%'],
+      melon: ['Melon Glitch', '352 100% 67%', '96 90% 52%'],
+      peach: ['Peach Static', '18 100% 66%', '310 93% 71%'],
+      ghost: ['Ghost Radio', '175 80% 67%', '285 93% 72%'],
+      lava: ['Lava Lamp', '4 100% 62%', '50 100% 59%'],
+      candy: ['Candy Orbit', '311 92% 68%', '210 96% 67%'],
+      beet: ['Beet Juice', '336 84% 55%', '268 87% 68%'],
+      tide: ['Tidal Taffy', '211 100% 57%', '153 90% 57%'],
+      citrus: ['Citrus UFO', '57 100% 54%', '173 89% 54%'],
+      berry: ['Berry Fizz', '278 96% 68%', '2 98% 72%'],
+    },
     base: {
       heart: '#f91880', mark: '#1d9bf0', repost: '#00ba7c', warn: '#ffad1f',
+      chili: '#f04444',
+      'resolution-sd': '#f5a36b', 'resolution-hd': '#55c9ed', 'resolution-full-hd': '#69db9a', 'resolution-uhd': '#bc9cff',
       ink: '#0f1419', // X's near-black
       'on-video': '#ffffff', // white straight on the video (parked power button, guide)
       halo: 'drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .6))',
       'halo-soft': 'drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 1px 2px rgba(0, 0, 0, .5))',
       'halo-thin': 'drop-shadow(0 0 1px rgba(0, 0, 0, .9))',
-      'halo-text': '0 0 1px rgba(0, 0, 0, .9), 0 1px 3px rgba(0, 0, 0, .65)',
+      'halo-text': '0 1px 2px rgba(0, 0, 0, .72)',
       'hero-shadow': '0 calc(2px * var(--cs, 1)) calc(8px * var(--cs, 1)) rgba(0, 0, 0, .18)',
       'start-bg': 'rgba(15, 20, 25, .62)', 'start-fg': '#ffffff',
       'start-shadow': '0 2px 10px rgba(0, 0, 0, .25), 0 0 0 1px rgba(255, 255, 255, .1)',
       'start-glass': 'blur(12px)', 'start-key': 'rgba(255, 255, 255, .12)', 'start-key-line': 'rgba(255, 255, 255, .18)',
       'power-ring': 'rgba(255, 255, 255, .35)',
       'toast-glass': 'blur(16px) saturate(1.4)',
-      'seek-track': 'rgba(255, 255, 255, .16)', 'seek-buffer': 'rgba(255, 255, 255, .22)', 'seek-fill': '#f5f7f8',
+      'seek-track': 'rgba(255, 255, 255, .16)', 'seek-buffer': 'rgba(255, 255, 255, .22)',
       'seek-knob': '#ffffff', 'seek-knob-shadow': '0 1px 4px rgba(0, 0, 0, .4)',
       // wheel guide: one high-contrast style on every look
       'guide-ring': '#ffffff', 'guide-ring-shadow': '0 0 0 1px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .35)',
       'guide-bg': 'rgba(10, 12, 14, .86)', 'guide-fg': '#ffffff', 'guide-muted': 'rgba(255, 255, 255, .8)', 'guide-shadow': '0 4px 14px rgba(0, 0, 0, .35)',
       // Taste tags: acid gradient by strength (HSL parts, used as hsl(var(--x) / alpha))
       'acid-lime': '95 100% 55%', 'acid-cyan': '175 100% 55%', 'acid-mint': '160 100% 55%', 'acid-ring': '150 100% 55%',
+      'caption-dark-top': 'rgba(13, 19, 27, .34)', 'caption-dark-bottom': 'rgba(7, 11, 17, .44)',
+      'caption-ink': '#f5f8fb', 'caption-muted': '#d8e2e9',
+      'dark-ink-shadow': '0 1px 2px rgba(3, 9, 15, .76)',
+      'light-ink-shadow': '0 1px 2px rgba(246, 252, 255, .66)',
       'acid-magenta': '300 100% 70%', 'acid-magenta-glow': '300 100% 62%',
       spring: 'cubic-bezier(.34, 1.56, .64, 1)', out: 'cubic-bezier(.2, .8, .2, 1)',
       // corner radii, scaled with Size: pills (rail, chips, buttons), popups, menu rows, small tags
       'r-pill': 'calc(999px * var(--cs, 1))', 'r-pop': 'calc(16px * var(--cs, 1))', 'r-row': 'calc(10px * var(--cs, 1))', 'r-tag': 'calc(6px * var(--cs, 1))',
-    },
-    // Tag colors (Settings > Tag colors): start and end of the strength gradient, and its ring/glow;
-    // each replaces acid-lime, acid-cyan and acid-ring (HSL parts)
-    palettes: {
-      acid: { from: '95 100% 55%', to: '175 100% 55%', ring: '150 100% 55%' },
-      sunset: { from: '35 100% 60%', to: '330 100% 65%', ring: '10 100% 62%' },
-      bubblegum: { from: '320 100% 75%', to: '195 100% 70%', ring: '305 100% 72%' },
-      lava: { from: '12 100% 55%', to: '48 100% 55%', ring: '25 100% 55%' },
-      deepsea: { from: '195 100% 55%', to: '250 100% 70%', ring: '215 100% 62%' },
-      toxic: { from: '75 100% 50%', to: '285 90% 62%', ring: '95 100% 50%' },
-      vapor: { from: '290 100% 70%', to: '180 100% 60%', ring: '260 100% 72%' },
-      candycorn: { from: '52 100% 60%', to: '22 100% 55%', ring: '40 100% 58%' },
-      martian: { from: '5 90% 58%', to: '135 90% 50%', ring: '20 95% 56%' },
-      glacier: { from: '185 85% 80%', to: '215 100% 65%', ring: '200 100% 75%' },
-      mango: { from: '38 100% 60%', to: '88 80% 58%', ring: '52 100% 58%' },
-      grape: { from: '268 100% 66%', to: '320 100% 66%', ring: '282 100% 70%' },
-      frog: { from: '128 100% 50%', to: '62 100% 55%', ring: '110 100% 55%' },
-      mintchoc: { from: '160 75% 62%', to: '25 55% 48%', ring: '155 85% 55%' },
     },
     // Glass, dark (default)
     dark: {
@@ -3206,6 +3341,12 @@
       shadow: '0 6px 22px rgba(0, 0, 0, .3)', glass: 'blur(18px) saturate(1.4)',
       'seg-thumb-shadow': '0 calc(1px * var(--cs, 1)) calc(4px * var(--cs, 1)) rgba(0, 0, 0, .16)',
       'switch-knob-on': '#0f1419',
+      'glass-head': 'rgba(66, 82, 91, .79)', 'glass-body': 'rgba(27, 37, 45, .83)', 'glass-foot': 'rgba(15, 23, 31, .88)',
+      'glass-edge-top': 'rgba(211, 237, 247, .28)', 'glass-edge-bottom': 'rgba(118, 146, 164, .11)',
+      'glass-depth': 'rgba(10, 18, 28, .28)', 'glass-sheen': 'rgba(226, 248, 255, .05)',
+      'drawer-glass': 'rgba(16, 24, 33, .48)', 'drawer-blur': 'blur(12px) saturate(1.18)',
+      'key-top': 'rgba(192, 218, 230, .20)', 'key-bottom': 'rgba(19, 29, 40, .55)',
+      'key-well': 'rgba(10, 18, 28, .52)', 'key-lip': 'rgba(178, 213, 232, .25)',
       'drawer-ink': '#e7e9ea', 'drawer-line': 'rgba(255, 255, 255, .1)',
     },
     // Glass, light
@@ -3218,6 +3359,12 @@
       // the chosen feed is a dark chip, easy to read on a bright video
       'seg-bg': 'rgba(0, 0, 0, .1)', 'seg-thumb': '#0f1419', 'seg-thumb-shadow': 'none', 'seg-on': '#ffffff',
       'switch-knob-on': '#ffffff',
+      'glass-head': 'rgba(244, 252, 255, .88)', 'glass-body': 'rgba(194, 214, 223, .85)', 'glass-foot': 'rgba(157, 184, 199, .90)',
+      'glass-edge-top': 'rgba(255, 255, 255, .60)', 'glass-edge-bottom': 'rgba(42, 71, 93, .20)',
+      'glass-depth': 'rgba(29, 57, 77, .19)', 'glass-sheen': 'rgba(255, 255, 255, .17)',
+      'drawer-glass': 'rgba(221, 238, 247, .52)', 'drawer-blur': 'blur(16px) saturate(1.22)',
+      'key-top': 'rgba(255, 255, 255, .62)', 'key-bottom': 'rgba(88, 125, 148, .35)',
+      'key-well': 'rgba(61, 97, 122, .20)', 'key-lip': 'rgba(255, 255, 255, .54)',
       'drawer-ink': '#0f1419', 'drawer-line': 'rgba(15, 20, 25, .1)',
     },
     // Minimal: no panels; everything white with a dark halo (always dark)
@@ -3246,12 +3393,13 @@
     const B = TOKENS.base;
     const T = light ? TOKENS.light : TOKENS.dark;
     const panel = minimal ? 'background: transparent; box-shadow: none;'
-      : `background: ${T.card}; -webkit-backdrop-filter: ${T.glass}; backdrop-filter: ${T.glass}; box-shadow: ${T.shadow};`;
+      : `background: color-mix(in srgb, ${T['drawer-glass']} ${settings.glassOpacity}%, transparent); -webkit-backdrop-filter: ${T['drawer-blur']}; backdrop-filter: ${T['drawer-blur']}; box-shadow: inset 0 1px ${T['glass-edge-top']}, 0 3px 12px ${T['glass-depth']};`;
     const ink = minimal ? `${X.drawer} * { color: ${TOKENS.minimal.fg} !important; border-color: ${TOKENS.minimal.line} !important; text-shadow: ${B['halo-text']}; }
 ${X.drawer} svg { filter: ${B['halo-thin']}; }`
       : light !== xLight ? `${X.drawer} * { color: ${T['drawer-ink']} !important; border-color: ${T['drawer-line']} !important; }` : '';
+    const legibility = minimal ? '' : `text-shadow: ${B[light ? 'light-ink-shadow' : 'dark-ink-shadow']};`;
     const clear = minimal || light !== xLight ? `\n${X.drawer} div:not([role="button"]) { background-color: transparent !important; }` : '';
-    const css = `${X.drawer} { position: fixed !important; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; ${panel} }
+    const css = `${X.drawer} { position: fixed !important; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; ${panel} ${legibility} }
 ${X.drawer} > * { flex: 1 1 auto; width: 100% !important; min-height: 0; background: transparent !important; border: 0 !important; }
 ${X.drawer} :is([data-testid="cellInnerDiv"], article) { background: transparent !important; }
 ${ink}${clear}`;
@@ -3352,6 +3500,10 @@ ${ink}${clear}`;
     } else stealthTimer = setTimeout(() => stealthEl?.remove(), 900); // after X's fade-out
   }
   const later = (ms) => new Promise((res) => setTimeout(res, ms));
+  function actionButtonPostId(button) {
+    const overlay = button?.closest(X_UI);
+    return overlay?.dataset.testid?.match(/^immersive-tweet-ui-content-container-(\d+)$/)?.[1];
+  }
   async function poll(sel, tries, ms) {
     let b = xButton(sel);
     for (let i = 0; !b && i < tries; i++) {
@@ -3365,7 +3517,8 @@ ${ink}${clear}`;
   // confirm: the menu item to pick after the press (repost), clicked before X's UI hides again.
   async function pressX(sel, onSel, confirm, id) {
     const press = async (b) => {
-      if (currentTweetId() !== id) return null;
+      const buttonId = sel === X.like ? actionButtonPostId(b) : null;
+      if (currentTweetId() !== id || (buttonId && buttonId !== id)) return null;
       const was = b.dataset.testid === onSel;
       if (!confirm) { b.click(); return was; }
       // X's menu stays invisible while we pick from it
@@ -3400,6 +3553,26 @@ ${ink}${clear}`;
   // let the next-wheel like twice, i.e. unlike). kind -> { id, on, until }
   const pressed = {};
   const PRESS_HOLD = 4000;
+  const LIKE_HOLD = 30000;
+  const knownLikes = new Map();
+  function rememberLike(id, state) {
+    knownLikes.delete(id);
+    knownLikes.set(id, state);
+    if (knownLikes.size > 200) knownLikes.delete(knownLikes.keys().next().value);
+  }
+  function likeState(id, fromStore, button) {
+    if (!id) return false;
+    const buttonId = actionButtonPostId(button);
+    const native = buttonId === id ? button.dataset.testid === X.liked : undefined;
+    const actual = typeof fromStore === 'boolean' ? fromStore : native;
+    const previous = knownLikes.get(id);
+    if (previous?.until && Date.now() <= previous.until && fromStore !== previous.on) return previous.on;
+    if (typeof actual === 'boolean') {
+      if (previous?.on !== actual || previous.until) rememberLike(id, { on: actual });
+      return actual;
+    }
+    return previous?.on ?? false;
+  }
   function actionState() {
     const id = currentTweetId();
     const t = id && getState()?.entities?.tweets?.entities?.[id];
@@ -3417,7 +3590,7 @@ ${ink}${clear}`;
     };
     return {
       canLike: !!like || !!t,
-      liked: held('like', t?.favorited ?? t?.legacy?.favorited ?? (like ? like.dataset.testid === X.liked : false)),
+      liked: likeState(id, t?.favorited ?? t?.legacy?.favorited, like),
       canMark: !!mark || !!t,
       marked: held('bookmark', t?.bookmarked ?? t?.legacy?.bookmarked ?? (mark ? mark.dataset.testid === X.bookmarked : false)),
       canRepost: !!rt || !!t,
@@ -3433,7 +3606,10 @@ ${ink}${clear}`;
       const id = currentTweetId();
       if (!id) return;
       const was = await pressX(sel, onSel, confirm, id);
-      if (was !== null) pressed[kind] = { id, on: !was, until: Date.now() + PRESS_HOLD };
+      if (was !== null) {
+        if (kind === 'like') rememberLike(id, { on: !was, until: Date.now() + LIKE_HOLD });
+        else pressed[kind] = { id, on: !was, until: Date.now() + PRESS_HOLD };
+      }
       if (currentTweetId() !== id) return; // you moved on: nothing to report
       if (was === null) return toast(`Couldn’t reach X’s ${kind} button`, 'no X action button for the video on screen', 'warn');
       ui.pulse(kind, !was);
@@ -3449,13 +3625,14 @@ ${ink}${clear}`;
     let ready = true;
     let quiet;
     target.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       e.preventDefault();
       e.stopPropagation();
       clearTimeout(quiet);
       quiet = setTimeout(() => (ready = true), 180);
       if (!ready) return;
       ready = false;
-      fn(e.deltaY > 0 ? 1 : -1);
+      fn(e.deltaY > 0 ? 1 : -1, e);
     }, { passive: false });
   }
 
@@ -3472,6 +3649,243 @@ ${ink}${clear}`;
     step(dir);
   }
 
+  function downloadUrl(raw) {
+    if (typeof raw !== 'string' || raw.length > 2048) return '';
+    try {
+      const url = new URL(raw);
+      if (url.origin === 'https://video.twimg.com' && !url.username && !url.password && !url.hash &&
+          /^\/(?:ext_tw_video|amplify_video|tweet_video)\/\d+\/[\w/-]+\.mp4$/.test(url.pathname)) return url.href;
+    } catch { /* the player can expose a blob or an empty source */ }
+    return '';
+  }
+
+  // Runs where Tampermonkey grants GM_download. Only a real gesture on the
+  // viewer can invoke it, even when the viewer runs in a separate page world.
+  function installManagerDownloads(managerDownload) {
+    let pending = false;
+    let lastWheel = -Infinity;
+    function gesture(event) {
+      if (!event.isTrusted || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+          !/^\/\w+\/status\/\d+\/mediaViewer\/?$/i.test(location.pathname)) return;
+      const wheel = event.type === 'wheel';
+      if (wheel ? Math.abs(event.deltaY) <= Math.abs(event.deltaX) : event.button !== 0) return;
+      const host = document.getElementById('x-scroll-mode');
+      const root = host?.shadowRoot;
+      const path = event.composedPath();
+      if (!root || !path.includes(root)) return;
+      const button = root.querySelector(wheel ? '.rail #more' : '.rail #download');
+      if (!button || button.hidden || button.disabled || !path.includes(button) || !button.getClientRects().length) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (wheel) {
+        const now = performance.now();
+        const newGesture = now - lastWheel >= 180;
+        lastWheel = now;
+        if (!newGesture || event.deltaY < 0) return;
+      }
+      if (pending) return;
+      button.removeAttribute('data-xvs-download');
+      button.dispatchEvent(new CustomEvent('xvs:download-request'));
+      const data = button.getAttribute('data-xvs-download');
+      button.removeAttribute('data-xvs-download');
+      if (!data || data.length > 2300) return;
+      let request;
+      try { request = JSON.parse(data); } catch { return; }
+      const url = downloadUrl(request?.url);
+      const id = new URLSearchParams(location.search).get('currentTweet') ?? location.pathname.split('/')[3];
+      if (!url || !/^\d{1,25}$/.test(id) || request.id !== id) return;
+      pending = true;
+      startManagedDownload(managerDownload, url, id, (result) => {
+        pending = false;
+        button.dispatchEvent(new CustomEvent('xvs:download-result', { detail: result }));
+      });
+    }
+    window.addEventListener('click', gesture, true);
+    window.addEventListener('wheel', gesture, { capture: true, passive: false });
+  }
+
+  function startManagedDownload(download, url, id, notify) {
+    let reported = false;
+    const report = (result) => {
+      if (reported) return;
+      reported = true;
+      notify(result);
+    };
+    try {
+      download({
+        url, name: `x-${id}.mp4`, anonymous: true, saveAs: false,
+        onprogress: (event) => { if (event?.loaded > 0) report('started'); },
+        onload: () => report('started'),
+        onerror: ({ error } = {}) => report(['not_enabled', 'not_permitted', 'not_whitelisted', 'not_supported'].includes(error) ? 'unavailable' : 'failed'),
+        ontimeout: () => report('failed'),
+      });
+    } catch { report('unavailable'); }
+  }
+
+  // Use the live player to identify the media in posts with several videos.
+  // The post supplies the MP4 variants when the player is streaming HLS.
+  function currentDownloadUrl(video, id) {
+    const direct = downloadUrl(video.currentSrc);
+    const playerSource = direct || findHls(video)?.url || video.currentSrc;
+    const playing = X.mediaIdInUrl.exec(playerSource ?? '')?.[1];
+    const tweets = getState()?.entities?.tweets?.entities;
+    const tweet = tweets?.[id];
+    const pooled = tailored.pool?.get(id)?.result;
+    const groups = new Map();
+    for (const source of [tweet, pooled]) {
+      const post = source?.tweet ?? source;
+      const original = (post?.legacy ?? post)?.retweeted_status_result?.result;
+      const retweet = tweets?.[(post?.legacy ?? post)?.retweeted_status_id_str];
+      for (const item of [post, original?.tweet ?? original, retweet]) {
+        for (const media of X.mediaOf(item)) {
+          if (!media?.video_info) continue;
+          const variants = (media.video_info.variants ?? []).map((variant) => ({
+            url: downloadUrl(variant?.url), bitrate: Number(variant?.bitrate) || 0,
+          })).filter((variant) => variant.url);
+          const mediaId = X.mediaIdInUrl.exec(variants[0]?.url ?? '')?.[1] ??
+            String(media.id_str ?? media.media_key ?? '').match(/\d+$/)?.[0];
+          if (!mediaId) return '';
+          const best = variants.sort((a, b) => b.bitrate - a.bitrate)[0];
+          if (!groups.has(mediaId) || best?.bitrate > (groups.get(mediaId)?.bitrate ?? -1)) groups.set(mediaId, best);
+        }
+      }
+    }
+    if (playing) {
+      if (groups.size && !groups.has(playing)) return '';
+      return groups.get(playing)?.url ?? direct;
+    }
+    if (groups.size !== 1) return '';
+    return groups.values().next().value?.url ?? '';
+  }
+
+  function bindDownload(button, andSkip, managed = false) {
+    let request;
+    button.addEventListener('xvs:download-request', () => {
+      button.removeAttribute('data-xvs-download');
+      request = null;
+      if (!live() || (andSkip && feedNow() !== 'tailored')) return;
+      const id = currentTweetId() || location.pathname.match(statusPath)?.[2];
+      const video = currentVideo();
+      if (!video || !/^\d{1,25}$/.test(id ?? '') || (andSkip && !tailored.current())) {
+        toast('Couldn’t identify this clip', '', 'download');
+        return;
+      }
+      const url = currentDownloadUrl(video, id);
+      if (!url) {
+        if (managed) ui.showToast('No direct MP4', 'download', downloadPostUrl(id));
+        else toast('No matching MP4 for this clip', '', 'download');
+        return;
+      }
+      request = { id, video, url, ...(managed ? { postUrl: downloadPostUrl(id) } : {}) };
+      button.setAttribute('data-xvs-download', JSON.stringify({ id, url }));
+      if (managed) toast('Requesting browser download', '', 'download');
+    });
+    button.addEventListener('xvs:download-result', (e) => {
+      if (!request) return;
+      const clip = request;
+      request = null;
+      if (managed && e.detail === 'unavailable') {
+        bufferUserscriptDownload(clip, button, andSkip);
+        return;
+      }
+      if (e.detail !== 'started') {
+        toast('Couldn’t start download', '', 'download');
+        return;
+      }
+      toast('Download started', '', 'download');
+      if (andSkip) finishDownloadAndSkip(clip);
+    });
+  }
+
+  function finishDownloadAndSkip({ id, video, url }) {
+    if (!live() || feedNow() !== 'tailored' || currentTweetId() !== id ||
+        currentVideo() !== video || currentDownloadUrl(video, id) !== url) return;
+    if (!tailored.isMarked(id)) tailored.more();
+    step(1);
+  }
+
+  const USER_DOWNLOAD_LIMIT = 128 * 1024 * 1024;
+  async function readDownload(response) {
+    if (response.status !== 200 || !/^video\/mp4(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+      await response.body?.cancel();
+      throw new Error('X didn’t return a full MP4');
+    }
+    if (Number(response.headers.get('content-length')) > USER_DOWNLOAD_LIMIT) {
+      await response.body?.cancel();
+      return null;
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let bytes = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > USER_DOWNLOAD_LIMIT) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+      if (!bytes) throw new Error('X returned an empty MP4');
+      return new Blob(chunks, { type: 'video/mp4' });
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  let userscriptDownloadPending = false;
+  function downloadPostUrl(id) {
+    const post = currentPost();
+    const postPath = post?.id === id ? post.user : 'i/web';
+    return `https://x.com/${postPath}/status/${id}`;
+  }
+  function downloadInUserscript(event, andSkip = false) {
+    const button = event.currentTarget;
+    if (!event.isTrusted || !live() || userscriptDownloadPending || button.disabled) return;
+    if (andSkip && (feedNow() !== 'tailored' || !tailored.current())) return;
+    const id = currentTweetId() || location.pathname.match(statusPath)?.[2];
+    const video = currentVideo();
+    if (!video || !/^\d{1,25}$/.test(id ?? '')) {
+      toast('Couldn’t identify this clip', '', 'download');
+      return;
+    }
+    const postUrl = downloadPostUrl(id);
+    const url = currentDownloadUrl(video, id);
+    if (!url) { ui.showToast('No direct MP4', 'download', postUrl); return; }
+    return bufferUserscriptDownload({ id, video, url, postUrl }, button, andSkip);
+  }
+
+  async function bufferUserscriptDownload({ id, video, url, postUrl = downloadPostUrl(id) }, button, andSkip) {
+    if (userscriptDownloadPending) return;
+    userscriptDownloadPending = true;
+    if (!andSkip) button.disabled = true;
+    toast('Preparing download', '', 'download');
+    try {
+      const response = await nativeFetch.call(window, url, {
+        mode: 'cors', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(120000),
+      });
+      const clip = await readDownload(response);
+      if (!clip) { ui.showToast('Clip exceeds 128 MiB', 'download', postUrl); return; }
+      const link = document.createElement('a');
+      const objectUrl = URL.createObjectURL(clip);
+      link.href = objectUrl;
+      link.download = `x-${id}.mp4`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+      toast('Video sent to browser downloads', '', 'download');
+      if (andSkip) finishDownloadAndSkip({ id, video, url });
+    } catch {
+      toast('Couldn’t download this MP4', '', 'download');
+    } finally {
+      userscriptDownloadPending = false;
+      if (!andSkip) button.disabled = false;
+    }
+  }
+
   // A click outside that only closes our open menu goes nowhere else:
   // X never sees it, so its overlay doesn't open.
   let eatClick = false;
@@ -3485,7 +3899,7 @@ ${ink}${clear}`;
   }
   // A real click on the video shows X's overlay (X toggles it itself).
   addEventListener('click', (e) => {
-    if (!live() || !e.isTrusted || ui.owns(origin(e)) || onXControl(origin(e))) return;
+    if (!settings.xOverlay || !live() || !e.isTrusted || ui.owns(origin(e)) || onXControl(origin(e))) return;
     if (feedEl()?.contains(e.target)) xUiGuard(false);
   }, true);
 
@@ -3512,7 +3926,7 @@ ${ink}${clear}`;
       ui.closeAll(false);
       xUiGuard(false);
       if (inViewer() && urlMode() === 'creator') switchFeed(mainFeed);
-    } else wake();
+    } else { if (inViewer()) keepXUiHidden(); wake(); }
     ui.syncPower();
     toast(on ? 'Controls on' : 'Controls off · Shift + X or ⏻ turns them back on', '', 'power');
   }
@@ -3549,8 +3963,13 @@ ${ink}${clear}`;
     (e) => {
       const t = origin(e);
       // Esc closes open menus before reaching X
-      if (e.key === 'Escape' && inViewer() && ui.anyOpen()) return stop(e, () => ui.closeAll(true));
-      if (e.ctrlKey || e.metaKey || e.altKey || typing(t)) return;
+      if (e.key === 'Escape' && inViewer() && ui.anyOpen()) return stop(e, ui.closeTopMenu);
+      if (ui.editingTaste()) {
+        // X may take focus just before the clip-change tick. Don't send a stray key to its viewer.
+        if (!ui.owns(t)) return stop(e, () => ui.refreshTaste());
+        return;
+      }
+      if (!settings.shortcuts || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typing(t)) return;
       if (!inViewer()) {
         if ((e.key === 'v' || e.key === 'V') && !e.shiftKey && !e.repeat && videoOnScreen()) stop(e, () => open());
         return;
@@ -3608,6 +4027,7 @@ ${ink}${clear}`;
     heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0112 7.3 4.3 4.3 0 0119.5 10c0 5.6-7.5 10-7.5 10z"/>',
     repost: '<path d="M4.5 9l3-3 3 3M7.5 6v9.5a2 2 0 002 2H13"/><path d="M19.5 15l-3 3-3-3M16.5 18V8.5a2 2 0 00-2-2H11"/>',
     talk: '<path d="M12 4.5c4.4 0 8 2.9 8 6.5s-3.6 6.5-8 6.5c-.9 0-1.8-.1-2.6-.4L5 19l1.1-3.6C4.8 14.2 4 12.7 4 11c0-3.6 3.6-6.5 8-6.5z" stroke-linejoin="round"/>',
+    download: '<path d="M12 4v11m-4-4 4 4 4-4M5 16v3h14v-3" stroke-linecap="round" stroke-linejoin="round"/>',
     mark: '<path d="M7 4.5h10a.5.5 0 01.5.5v14.6l-6-4.1-5.5 4.1V5a.5.5 0 01.5-.5z" transform="translate(.5 0)"/>',
     minimize: '<path d="M14 4v6h6M10 20v-6H4"/>',
     expand: '<path d="M14 4h6v6M10 20H4v-6"/>',
@@ -3618,8 +4038,10 @@ ${ink}${clear}`;
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
     close: '<path d="M7 7l10 10M17 7L7 17"/>',
+    pen: '<path d="M5 19l4-.9L19.3 7.8l-3.1-3.1L5.9 15zM14.5 6.4l3.1 3.1" stroke-linejoin="round"/>',
     search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
-    taste: '<path d="M3.5 12.3V4.5a1 1 0 011-1h7.8l8.2 8.2a1 1 0 010 1.4l-7.4 7.4a1 1 0 01-1.4 0z" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.4"/>',
+    palette: '<path d="M12 3a9 9 0 100 18h1a1.7 1.7 0 001.2-2.9 1.7 1.7 0 011.2-2.9H18a3 3 0 003-3A9 9 0 0012 3z"/><circle cx="7.5" cy="10" r=".8" fill="currentColor"/><circle cx="11" cy="7" r=".8" fill="currentColor"/><circle cx="15.5" cy="8" r=".8" fill="currentColor"/>',
+    chili: '<path d="M16 7c0-2 1.4-3.6 3.5-4M17 7c2.4 0 3.7 1.9 3.2 4.2-.9 4.2-4.6 7.6-9.5 8.8-2.9.7-5.5.4-7.4-.2 4.7-1.2 7.4-4.3 8.7-8.8.7-2.5 2.1-4 5-4Z" stroke-linecap="round" stroke-linejoin="round"/>',
     less: '<g transform="rotate(180 12 12)"><path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/></g>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     chev: '<path d="M9.5 6l6 6-6 6"/>',
@@ -3631,7 +4053,6 @@ ${ink}${clear}`;
     tip: '<path d="M5 6.5h14a1.5 1.5 0 011.5 1.5v7a1.5 1.5 0 01-1.5 1.5h-7l-4 3v-3H5A1.5 1.5 0 013.5 15V8A1.5 1.5 0 015 6.5z"/>',
     size: '<path d="M3.5 18l4.5-12 4.5 12M5.2 13.5h5.6"/><path d="M14.5 18l3-8 3 8M15.6 15.3h3.8"/>',
     sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
-    swatch: '<path d="M12 3.5a8.5 8.5 0 100 17c1.2 0 1.8-.8 1.8-1.7 0-1.4-1.3-1.6-1.3-2.8 0-1 .8-1.6 1.9-1.6h2.2a3.9 3.9 0 003.9-3.9C20.5 6.6 16.7 3.5 12 3.5z"/><circle cx="8" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>',
     eye: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/>',
     power: '<path d="M12 4v7.5"/><path d="M7.2 7.3a7 7 0 109.6 0"/>',
     hide: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 4.5l15 15"/>',
@@ -3674,6 +4095,9 @@ ${ink}${clear}`;
     ${tokenCss({ ...TOKENS.base, ...TOKENS.dark })}
     font: 500 calc(13px * var(--ts, 1))/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
     color: var(--fg);
+    --track-start: hsl(var(--taste-start, var(--acid-lime)) / .70);
+    --track-end: hsl(var(--taste-end, var(--acid-cyan)) / .95);
+    --track-gradient: linear-gradient(90deg, var(--track-start), var(--track-end));
     -webkit-font-smoothing: antialiased;
   }
   .root[data-theme="light"] {
@@ -3829,17 +4253,20 @@ ${ink}${clear}`;
   }
   .rail > .boost svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); stroke-width: 3; }
   .rail > .boost:hover { transform: scale(1.2); }
-  .rail.folded > .boost { display: none; }
   /* Taste console: compact like every popup (.panel sizes to content; capped here) */
-  .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1)); }
-  .panel.tastebox { max-width: calc(236px * var(--cs, 1)); }
+  .panel.tastebox {
+    width: min(calc(236px * var(--cs, 1)), calc(270px * var(--ts, 1)), calc(100vw - 16px));
+    padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1));
+    scrollbar-width: thin;
+  }
   .tastebox .grp { display: flex; align-items: baseline; justify-content: space-between; gap: calc(6px * var(--cs, 1)); }
   .tastebox .grp .x { flex: none; align-self: center; display: grid; place-items: center; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); margin: calc(-3px * var(--cs, 1)) calc(-4px * var(--cs, 1)) calc(-3px * var(--cs, 1)) 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
   .tastebox .grp .x svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); }
   .tastebox .grp .x:hover, .tastebox .grp .x:focus-visible { background: var(--press); color: var(--fg); outline: none; }
   .tastebox .grp i:has(+ .x) { margin-left: auto; }
   .tastebox .gopen { width: 100%; justify-content: flex-start; align-items: center; border: 0; background: transparent; font-family: inherit; cursor: pointer; text-align: left; }
-  .tastebox .gopen svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
+  .tastebox .gopen svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); transition: transform .16s var(--out); }
+  .tastebox .gopen[aria-expanded="true"] svg { transform: rotate(90deg); }
   .tastebox .gopen:hover, .tastebox .gopen:focus-visible { color: var(--fg); outline: none; }
   .tastebox .grp i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: calc(10px * var(--ts, 1)); }
   /* a tag field: small chips and the input in one box, like a form's tag input */
@@ -3847,34 +4274,79 @@ ${ink}${clear}`;
     display: flex; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--cs, 1)); margin: calc(2px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0;
     padding: calc(4px * var(--cs, 1)); border-radius: var(--r-row); background: var(--soft); box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--line); cursor: text;
   }
-  .tfield:focus-within { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--muted); }
+  .tfield:has(.tin:focus), .profile-form:focus-within { background-color: var(--press); }
   .tin {
     flex: 1 1 calc(60px * var(--cs, 1)); min-width: calc(60px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)) calc(4px * var(--cs, 1));
     border: 0; background: transparent; color: var(--fg); font: inherit; font-size: calc(11.5px * var(--ts, 1)); outline: none;
   }
+  .tin:focus-visible { outline: none; }
   .tin::placeholder { color: var(--muted); }
+  .profile-form, .profile-picker {
+    display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); margin: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1));
+    border-radius: var(--r-row); background-color: var(--soft); padding: calc(4px * var(--cs, 1));
+  }
+  .profile-picker { display: block; padding: 0; background: transparent; font-size: calc(11.5px * var(--ts, 1)); }
+  .profile-picker:has(#taste-profile[aria-expanded="true"]) { background: var(--hover); }
+  .profile-picker .menurow { font-size: calc(11.5px * var(--ts, 1)); white-space: normal; }
+  .profile-picker .menurow .mt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile-picker #taste-profile {
+    width: max-content; max-width: min(100%, calc(138px * var(--cs, 1)));
+    min-height: calc(19px * var(--cs, 1)); gap: calc(5px * var(--cs, 1));
+    padding-inline: calc(7px * var(--cs, 1)); background-color: var(--hover);
+    font-size: calc(10.5px * var(--ts, 1));
+  }
+  .profile-picker #taste-profile .chev { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); margin-left: 0; }
+  .profile-picker .menurow[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .profile-picker .menurow .chev { flex: none; }
+  .profile-list { max-height: calc(118px * var(--cs, 1)); overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+  .profile-row { display: flex; align-items: center; gap: calc(3px * var(--cs, 1)); padding-inline: calc(4px * var(--cs, 1)); }
+  .profile-row .menurow { min-width: 0; flex: 1; padding-inline-end: calc(7px * var(--cs, 1)); }
+  .profile-row .menurow svg { flex: none; width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); }
+  .profile-row .tbtn { flex: none; }
+  .profile-row .tbtn.profile-icon { min-width: calc(20px * var(--cs, 1)); justify-content: center; padding-inline: calc(4px * var(--cs, 1)); }
+  .profile-row .profile-icon[aria-pressed="true"] { background-color: var(--press); box-shadow: var(--key-pressed); }
+  .profile-row .profile-icon svg { width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); }
+  .profile-row .tbtn[data-confirm] { color: var(--heart); }
+  .profile-picker .profile-form { margin: calc(3px * var(--cs, 1)) 0 0; }
+  .profile-form .tbtn[disabled] { opacity: .55; cursor: default; }
   .chips { display: flex; flex-wrap: wrap; gap: calc(4px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)); }
+  .chip:is(.more, .less, .who, .q) {
+    min-width: 0; min-height: calc(17px * var(--cs, 1)); align-self: center;
+    padding-inline: calc(5px * var(--cs, 1)) calc(2px * var(--cs, 1));
+    font-size: calc(10.5px * var(--ts, 1));
+  }
   .chip {
     display: inline-flex; align-items: center; gap: calc(3px * var(--cs, 1)); max-width: 100%; min-height: calc(20px * var(--cs, 1));
     padding: 0 calc(2px * var(--cs, 1)) 0 calc(7px * var(--cs, 1)); border-radius: var(--r-tag);
     background: var(--hover); color: var(--fg); font-size: calc(11.5px * var(--ts, 1)); font-weight: 500;
-    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c, transparent); outline: none;
+    border: 0; outline: none;
   }
-  .chip:focus-visible { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg); }
   /* More tags: tinted by strength (--s 0.1..1); 6+ dark text, 10 the lime-cyan gradient */
   /* More tags are glass: a lime-cyan tint, ring and glow that power up with strength (--s 0.1..1) */
+  .palette-swatch { flex: none; width: calc(34px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); border-radius: var(--r-tag); border: 1px solid var(--line); background: linear-gradient(100deg, hsl(var(--taste-start)), hsl(var(--taste-end))); }
   .chip.more {
-    --a: calc(.05 + .3 * var(--s, 1) * var(--s, 1));
-    background: linear-gradient(100deg, hsl(var(--acid-lime) / var(--a)), hsl(var(--acid-cyan) / var(--a)));
-    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(var(--acid-ring) / calc(.2 + .6 * var(--s, 1))), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.45 * var(--s, 1) * var(--s, 1)));
+    --power: calc(var(--s, 1) * var(--s, 1) * var(--s, 1));
+    --a: calc(.055 + .29 * var(--power));
+    --strength-sat: calc(.20 + .80 * var(--s, 1));
+    --blend: calc(78% - 53% * var(--power));
+    --glow-size: calc((2px + 18px * var(--power)) * var(--cs, 1));
+    --glow-alpha: calc(.675 * var(--power));
+    background: linear-gradient(105deg, hsl(var(--taste-start, var(--acid-lime)) / var(--a)), hsl(var(--taste-end, var(--acid-cyan)) / var(--a)) var(--blend));
+    background: linear-gradient(105deg,
+      hsl(from hsl(var(--taste-start, var(--acid-lime))) h calc(s * var(--strength-sat)) l / var(--a)),
+      hsl(from hsl(var(--taste-end, var(--acid-cyan))) h calc(s * var(--strength-sat)) l / var(--a)) var(--blend));
+    background-color: var(--hover);
+    font-weight: 600;
+    box-shadow: 0 0 var(--glow-size) hsl(var(--taste-end, var(--acid-ring)) / var(--glow-alpha));
     cursor: pointer;
   }
-  .chip.more.max { font-weight: 600; }
-  .chip.more[aria-expanded="true"] { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.45 * var(--s, 1) * var(--s, 1))); }
+  .chip.more.max { font-weight: 700; }
+  .chip.more[aria-expanded="true"], .chip.less[aria-expanded="true"] { background-color: var(--press); }
+  .chip:focus-visible { outline: calc(1.5px * var(--cs, 1)) solid var(--fg); outline-offset: calc(1px * var(--cs, 1)); }
   /* strength of the picked tag: a small glass pop under it, − / + or 10 steps (click or drag) */
   .tfield { position: relative; }
   .tpop {
-    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(212px * var(--cs, 1)); padding: calc(4px * var(--cs, 1));
+    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(212px * var(--cs, 1)); max-width: calc(100% - 8px); padding: calc(4px * var(--cs, 1));
     border-radius: var(--r-pill); background: var(--menu, var(--card)); box-shadow: var(--shadow), inset 0 0 0 calc(1px * var(--cs, 1)) var(--line);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); font-size: calc(11px * var(--ts, 1)); animation: pop .2s var(--out);
   }
@@ -3889,17 +4361,24 @@ ${ink}${clear}`;
   .trange > span { flex: none; }
   .trk { position: relative; flex: 1; height: calc(6px * var(--cs, 1)); margin: calc(5px * var(--cs, 1)) 0; border-radius: var(--r-pill); background: var(--soft); box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--line); cursor: pointer; touch-action: none; outline: none; }
   .trk::before { content: ""; position: absolute; inset: calc(-8px * var(--cs, 1)) 0; } /* a bigger target */
-  .trk i { position: absolute; inset: 0 auto 0 0; width: calc(var(--v, .5) * 100%); border-radius: inherit; background: linear-gradient(90deg, hsl(var(--acid-lime) / .45), hsl(var(--acid-cyan) / .9)); }
+  .trk i { position: absolute; inset: 0 auto 0 0; width: calc(var(--v, .5) * 100%); border-radius: inherit; background: var(--track-gradient); }
   .trk b { position: absolute; top: 50%; left: calc(var(--v, .5) * (100% - 12px * var(--cs, 1)) + 6px * var(--cs, 1)); width: calc(12px * var(--cs, 1)); height: calc(12px * var(--cs, 1)); border-radius: 50%; background: var(--hero); box-shadow: var(--seg-thumb-shadow); transform: translate(-50%, -50%); transition: left .15s var(--out); }
   .trk.mid i { display: none; } /* two-sided: no fill */
   .trk u { position: absolute; top: 50%; left: calc(var(--t) * (100% - 12px * var(--cs, 1)) + 6px * var(--cs, 1)); width: calc(2px * var(--cs, 1)); height: calc(2px * var(--cs, 1)); border-radius: 50%; background: var(--fg); opacity: .45; transform: translate(-50%, -50%); pointer-events: none; }
   .trk.drag b { transition: none; }
   .trk:focus-visible b { box-shadow: 0 0 0 calc(2px * var(--cs, 1)) var(--muted); }
   .trhint { padding-top: 0; font-size: calc(10.5px * var(--ts, 1)); }
-  .ttabs { margin-bottom: calc(2px * var(--cs, 1)); }
+  .taste-nav { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(5px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(2px * var(--cs, 1)); }
+  .taste-nav .ttabs { flex: 1; margin: 0; }
+  .taste-nav .taste-cog { flex: none; background: var(--hover); box-shadow: var(--key-raised); }
+  .taste-nav .taste-cog:hover, .taste-nav .taste-cog[aria-expanded="true"] { background: var(--press); }
+  .taste-settings .choice[aria-pressed="true"], .taste-settings .menurow { box-shadow: var(--key-raised); }
+  .panel.taste-settings { width: calc(184px * var(--cs, 1)); min-width: 0; }
+  .panel:is(.tastebox, .taste-settings)[data-paired] { max-height: calc((100dvh - 24px) / 2); }
+  .taste-settings .menurow .mt { flex: 1; white-space: normal; }
   .chip.tog { --c: var(--line); padding-right: calc(7px * var(--cs, 1)); background: transparent; border: 0; font: inherit; font-size: calc(11.5px * var(--ts, 1)); cursor: pointer; }
-  .chip.tog svg { display: none; width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: hsl(var(--acid-ring)); }
-  .chip.tog[aria-checked="true"] { --c: hsl(var(--acid-ring) / .7); background: hsl(var(--acid-ring) / .12); }
+  .chip.tog svg { display: none; width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: hsl(var(--taste-end, var(--acid-ring))); }
+  .chip.tog[aria-checked="true"] { --c: hsl(var(--taste-end, var(--acid-ring)) / .7); background: hsl(var(--taste-end, var(--acid-ring)) / .12); }
   .chip.tog[aria-checked="true"] svg { display: block; }
   .meter {
     flex: 1; display: flex; gap: calc(2px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)); border-radius: calc(5px * var(--cs, 1));
@@ -3907,29 +4386,30 @@ ${ink}${clear}`;
   }
   .meter:focus-visible { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--muted); }
   .meter i { flex: 1; border-radius: calc(2px * var(--cs, 1)); background: var(--hover); transition: background .15s var(--out), box-shadow .15s var(--out); }
-  .meter i.on { background: linear-gradient(180deg, hsl(var(--acid-lime) / calc(.35 + .65 * var(--p))), hsl(var(--acid-cyan) / calc(.35 + .65 * var(--p)))); box-shadow: 0 0 calc(6px * var(--p) * var(--p) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.6 * var(--p))); }
+  .meter i.on { background: linear-gradient(180deg, hsl(var(--taste-start, var(--acid-lime)) / calc(.35 + .65 * var(--p))), hsl(var(--taste-end, var(--acid-cyan)) / calc(.35 + .65 * var(--p)))); box-shadow: 0 0 calc(6px * var(--p) * var(--p) * var(--cs, 1)) hsl(var(--taste-end, var(--acid-ring)) / calc(.6 * var(--p))); }
   .tpow b { flex: none; min-width: calc(24px * var(--cs, 1)); text-align: right; color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
-  .chip .lv { flex: none; font-size: calc(10px * var(--ts, 1)); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .chip .lv { flex: none; font-size: calc(9.5px * var(--ts, 1)); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg); }
   /* Less words: the same glass strength as More tags, in the heart colour */
   .chip.less {
     --k: calc(var(--s, .5) * var(--s, .5));
-    background: color-mix(in srgb, var(--heart) calc(6% + 30% * var(--k)), transparent);
-    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) color-mix(in srgb, var(--heart) calc(30% + 60% * var(--s, .5)), transparent), 0 0 calc(10px * var(--k) * var(--cs, 1)) color-mix(in srgb, var(--heart) calc(45% * var(--k)), transparent);
+    background: color-mix(in srgb, var(--heart) calc(8% + 20% * var(--k)), var(--hover));
+    box-shadow: 0 0 calc(10px * var(--k) * var(--cs, 1)) color-mix(in srgb, var(--heart) calc(40.5% * var(--k)), transparent);
+    font-weight: 600;
     cursor: pointer;
   }
-  .chip.less[aria-expanded="true"] { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg); }
   .tpop.less .meter i.on { background: color-mix(in srgb, var(--heart) calc(35% + 65% * var(--p)), transparent); box-shadow: 0 0 calc(6px * var(--p) * var(--p) * var(--cs, 1)) color-mix(in srgb, var(--heart) calc(60% * var(--p)), transparent); }
   .chip .lk { flex: none; width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); color: var(--muted); }
   .tpop .lock.on { background: var(--press); }
-  .tpop .pm:disabled { opacity: .35; cursor: default; background: var(--hover); }
-  .tpop.held .meter { opacity: .45; cursor: default; }
-  .chip.held { padding-right: calc(7px * var(--cs, 1)); }
-  .tdisc { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; }
-  .tdisc .tnone { padding: 0; }
+  .tdisc { margin: calc(5px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; }
+  .tdisc .chip.tog {
+    display: flex; width: 100%; justify-content: space-between; min-height: calc(21px * var(--cs, 1));
+    padding-inline: calc(7px * var(--cs, 1)); border-radius: var(--r-row);
+  }
+  .tdisc .tnone { display: block; padding: calc(2px * var(--cs, 1)) calc(7px * var(--cs, 1)) calc(3px * var(--cs, 1)); }
   .chip.q { --c: var(--line); background: transparent; }
   .chip.fresh { animation: pop .35s var(--spring); }
   .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chip .x { flex: none; display: grid; place-items: center; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+  .chip .x { flex: none; display: grid; place-items: center; width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
   .chip .x svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); }
   .chip .x:hover, .chip .x:focus-visible { background: var(--press); color: var(--fg); outline: none; }
   /* a suggestion: the word, then two worded choices */
@@ -3957,13 +4437,12 @@ ${ink}${clear}`;
   .mix button:hover { color: var(--fg); }
   .mix button[aria-checked="true"], .ttabs button[aria-selected="true"] { background: var(--seg-thumb, var(--thumb)); color: var(--seg-on, var(--fg)); box-shadow: var(--seg-thumb-shadow); }
   /* why the clip on screen is here */
-  .twhy { display: flex; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-row); background: var(--hover); font-size: calc(11px * var(--ts, 1)); }
-  .twhy b { flex: none; font-weight: 700; }
-  .twhy span { color: var(--muted); min-width: 0; }
-  .twhy { align-items: center; }
-  .twhy .chips { flex: 1; padding: 0; }
-  .twhy .chip.more { cursor: default; padding-right: calc(7px * var(--cs, 1)); }
-  .twhy .chip .ct { color: var(--fg); }
+  .twhy { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; overflow: hidden; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-row); background: var(--hover); font-size: calc(11px * var(--ts, 1)); }
+  .twhy:has(.chips) > b { align-self: start; padding-block-start: calc(2px * var(--cs, 1)); }
+  .twhy > b { font-weight: 700; }
+  .twhy > span { color: var(--muted); min-width: 0; }
+  .twhy .chips { min-width: 0; gap: calc(3px * var(--cs, 1)); padding: 0; }
+  .twhy .chip.more { cursor: default; padding-inline: calc(5px * var(--cs, 1)); --glow-alpha: calc(.24 * var(--power)); }
   :is(.twhy, .trhint) .xlogo { display: inline-block; width: .9em; height: .9em; margin: 0 .1em; vertical-align: -.12em; color: var(--fg); }
   .tfoot { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--cs, 1)); margin: calc(8px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding-top: calc(6px * var(--cs, 1)); border-top: calc(1px * var(--cs, 1)) solid var(--line); color: var(--muted); font-size: calc(10.5px * var(--ts, 1)); }
   .tlink { flex: none; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
@@ -3971,6 +4450,9 @@ ${ink}${clear}`;
   .act.noted .dot { animation: noted 1.4s ease-out; }
   @keyframes noted { 0% { opacity: 0; transform: scale(.4); } 15% { opacity: 1; transform: scale(1.25); } 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   .act.pop-in svg { animation: beat .45s var(--spring); }
+  .rail #taste:is(:hover, :focus-visible, [aria-expanded="true"]),
+  .seg button[data-mode="tailored"]:is(:hover, :focus-visible) { color: var(--chili); }
+  .rail #taste[aria-expanded="true"] svg { animation: beat .45s var(--spring); }
   @keyframes beat { 30% { transform: scale(1.35); } }
 
   /* feed switch */
@@ -3997,11 +4479,14 @@ ${ink}${clear}`;
     position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; height: 16px;
     display: flex; align-items: flex-end; cursor: pointer; touch-action: none;
   }
-  .track { position: relative; width: 100%; height: 3px; background: var(--seek-track); transition: height .18s var(--out); }
-  .seek:hover .track, .seek.dragging .track, .seek:focus-visible .track { height: 6px; }
+  .track { position: relative; width: 100%; height: calc(2px * var(--cs, 1)); opacity: .46; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out); }
+  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(4px * var(--cs, 1)); opacity: 1; }
   .buffered, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
   .buffered { background: var(--seek-buffer); }
-  .fill { background: var(--seek-fill); }
+  .fill {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--seek-knob) 82%, var(--track-start)),
+      color-mix(in srgb, var(--seek-knob) 68%, var(--track-end)));
+  }
   .knob {
     position: absolute; top: 50%; left: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
     background: var(--seek-knob); box-shadow: var(--seek-knob-shadow); transform: scale(0); transition: transform .18s var(--spring);
@@ -4061,7 +4546,7 @@ ${ink}${clear}`;
   .vol { display: flex; flex-direction: column; align-items: center; gap: calc(8px * var(--cs, 1)); padding: calc(10px * var(--cs, 1)) 0 calc(12px * var(--cs, 1)); width: calc(32px * var(--cs, 1)); border-radius: var(--r-pill); }
   .vtrack { position: relative; width: calc(16px * var(--cs, 1)); height: calc(96px * var(--cs, 1)); cursor: pointer; touch-action: none; border-radius: var(--r-pill); }
   .vtrack::before { content: ""; position: absolute; left: calc(6px * var(--cs, 1)); top: 0; bottom: 0; width: calc(4px * var(--cs, 1)); border-radius: var(--r-pill); background: var(--press); }
-  .vfill { position: absolute; left: calc(6px * var(--cs, 1)); bottom: 0; width: calc(4px * var(--cs, 1)); height: var(--v, 20%); border-radius: var(--r-pill); background: var(--fg); }
+  .vfill { position: absolute; left: calc(6px * var(--cs, 1)); bottom: 0; width: calc(4px * var(--cs, 1)); height: var(--v, 20%); border-radius: var(--r-pill); background: linear-gradient(to top, var(--track-start), var(--track-end)); }
   .vknob { position: absolute; left: calc(2px * var(--cs, 1)); bottom: calc(var(--v, 20%) - calc(6px * var(--cs, 1))); width: calc(12px * var(--cs, 1)); height: calc(12px * var(--cs, 1)); border-radius: 50%; background: var(--fg); transition: transform .15s var(--spring); }
   .vtrack:hover .vknob, .dragging .vknob { transform: scale(1.15); }
   .vtrack:focus-visible { outline: calc(2px * var(--cs, 1)) solid var(--fg); outline-offset: calc(2px * var(--cs, 1)); }
@@ -4084,17 +4569,8 @@ ${ink}${clear}`;
   .choice { justify-content: space-between; gap: calc(18px * var(--cs, 1)); font-weight: 500; min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)) 0 calc(33px * var(--cs, 1)); }
   .choice .hint { margin-left: auto; padding-left: calc(10px * var(--cs, 1)); font-size: calc(11px * var(--ts, 1)); font-weight: 500; color: var(--muted); }
   .choice svg { width: calc(15px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); flex: none; color: var(--fg); visibility: hidden; }
-  .choice[aria-checked="true"] { font-weight: 600; }
-  .choice[aria-checked="true"] svg { visibility: visible; }
-  .choice.pal { gap: calc(10px * var(--cs, 1)); min-height: calc(34px * var(--cs, 1)); }
-  .choice.pal .pn { flex: 1; display: flex; flex-direction: column; line-height: 1.15; }
-  .choice.pal .hint { margin: 0; padding: 0; }
-  .sw { flex: none; display: flex; gap: calc(3px * var(--cs, 1)); }
-  .sw i {
-    width: calc(13px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); border-radius: calc(3px * var(--cs, 1));
-    background: linear-gradient(100deg, hsl(var(--acid-lime) / calc(.15 + .6 * var(--s))), hsl(var(--acid-cyan) / calc(.15 + .6 * var(--s))));
-    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(var(--acid-ring) / calc(.2 + .6 * var(--s))), 0 0 calc(6px * var(--s) * var(--s) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.5 * var(--s) * var(--s)));
-  }
+  .choice:is([aria-checked="true"], [aria-pressed="true"]) { font-weight: 600; }
+  .choice:is([aria-checked="true"], [aria-pressed="true"]) svg { visibility: visible; }
   .note { max-width: calc(220px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(6px * var(--cs, 1)) calc(33px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); white-space: normal; }
   .switch { flex: none; width: calc(26px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); border-radius: var(--r-pill); background: transparent; box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--muted); position: relative; transition: background .2s, box-shadow .2s; }
   .switch::after { content: ""; position: absolute; top: calc(2px * var(--cs, 1)); left: calc(2px * var(--cs, 1)); width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); border-radius: 50%; background: var(--muted); transition: transform .25s var(--spring), background .2s; }
@@ -4213,21 +4689,170 @@ ${ink}${clear}`;
   .toast.out { opacity: 0; transform: scale(.96); transition: opacity .25s, transform .25s; }
   .toast svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); flex: none; }
   .toast .warn { color: var(--warn); }
+  .toast[data-resolution="sd"] svg { color: var(--resolution-sd); }
+  .toast[data-resolution="hd"] svg { color: var(--resolution-hd); }
+  .toast[data-resolution="full-hd"] svg { color: var(--resolution-full-hd); }
+  .toast[data-resolution="uhd"] svg { color: var(--resolution-uhd); }
   .toast span { overflow: hidden; text-overflow: ellipsis; }
+  .toast.download-handoff {
+    pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr);
+    row-gap: calc(3px * var(--cs, 1)); border-radius: var(--r-pop); white-space: normal;
+  }
+  .toast.download-handoff > svg { grid-row: span 2; }
+  .toast.download-handoff a {
+    grid-column: 2; justify-self: start; color: var(--fg); text-decoration: underline; text-underline-offset: 2px;
+  }
+  .toast.download-handoff a:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: var(--r-tag); }
   @keyframes chip { from { opacity: 0; transform: translateX(6px) scale(.96); } }
   .left .toast { animation-name: chipl; }
+  .root .toast.clip-source {
+    top: max(calc(10px * var(--cs, 1)), env(safe-area-inset-top, 0px));
+    left: 50%; translate: -50% 0; animation: pop .18s var(--out);
+  }
+  .root.notips .clip-source, .root.off .clip-source { display: none; }
   @keyframes chipl { from { opacity: 0; transform: translateX(-6px) scale(.96); } }
+
+  /* Translucent hardware finish. The same edge, light and depth apply throughout the viewer. */
+  .root {
+    --glass-ink-shadow: var(--dark-ink-shadow);
+    --glass-face: linear-gradient(165deg,
+      color-mix(in srgb, var(--glass-head) var(--glass-opacity), transparent),
+      color-mix(in srgb, var(--glass-body) var(--glass-opacity), transparent) 47%,
+      color-mix(in srgb, var(--glass-foot) var(--glass-opacity), transparent));
+    --glass-rim: inset 0 calc(1px * var(--cs, 1)) 0 var(--glass-edge-top),
+      inset 0 calc(-1px * var(--cs, 1)) 0 var(--glass-edge-bottom),
+      inset calc(1px * var(--cs, 1)) 0 0 var(--glass-sheen), inset calc(-1px * var(--cs, 1)) 0 0 var(--glass-sheen);
+    --glass-raised: var(--glass-rim), 0 calc(4px * var(--cs, 1)) calc(11px * var(--cs, 1)) var(--glass-depth);
+    --key-face: linear-gradient(166deg, var(--key-top), var(--key-bottom));
+    --key-raised: var(--glass-rim), 0 calc(1px * var(--cs, 1)) calc(2px * var(--cs, 1)) var(--glass-depth);
+    --key-pressed: inset 0 calc(2px * var(--cs, 1)) calc(4px * var(--cs, 1)) var(--glass-depth),
+      inset 0 calc(-1px * var(--cs, 1)) 0 var(--key-lip);
+  }
+  .root[data-theme="light"] { --glass-ink-shadow: var(--light-ink-shadow); }
+  .root[data-look="glass"] :is(.rail, .pill, .panel, .vol, .help, .toast, .start, .tpop) { text-shadow: var(--glass-ink-shadow); }
+  .root[data-look="glass"] :is(.panel, .help, .tpop) :is(button, input, label, output) { text-shadow: var(--glass-ink-shadow); }
+  .root[data-look="glass"][data-theme="light"] .ttabs [aria-selected="true"] { text-shadow: var(--dark-ink-shadow); }
+  .root:not([data-look="minimal"]) :is(.panel, .vol, .help, .toast, .start, .tpop) {
+    background-color: transparent;
+    background-image: var(--glass-face);
+    box-shadow: var(--glass-raised);
+  }
+  .root[data-look="glass"] :where(.rail, .pill) {
+    background-color: transparent;
+    background-image: var(--glass-face);
+    box-shadow: var(--glass-raised);
+  }
+  .root[data-theme="light"] .start { color: var(--fg); }
+  .root[data-look="glass"] :is(.rail, .pill) .ib:not(.hero):not(.boost),
+  .root :is(.taste-cog, .ttabs button, .tbtn, .tgo, .tpop .pm, .taste-settings .menurow),
+  .root .taste-settings .choice:hover {
+    background-image: var(--key-face);
+    box-shadow: var(--key-raised);
+  }
+  .root[data-look="glass"] :is(.rail, .pill) .ib:not(.hero):not(.boost):is(:active, [aria-expanded="true"], [aria-pressed="true"]),
+  .root :is(.taste-cog[aria-expanded="true"], .ttabs button[aria-selected="true"], .taste-settings .choice[aria-pressed="true"], .tpop .pm:active) {
+    background-image: linear-gradient(165deg, var(--key-well), var(--key-top));
+    box-shadow: var(--key-pressed);
+  }
+  .root[data-look="glass"] .rail .ib.hero { box-shadow: var(--hero-shadow), var(--glass-rim); }
+  .root[data-look="glass"] .capbox {
+    --fg: var(--caption-ink);
+    --muted: var(--caption-muted);
+    background: linear-gradient(165deg,
+      color-mix(in srgb, var(--caption-dark-top) var(--glass-opacity), transparent),
+      color-mix(in srgb, var(--caption-dark-bottom) var(--glass-opacity), transparent));
+    backdrop-filter: var(--drawer-blur);
+    -webkit-backdrop-filter: var(--drawer-blur);
+    box-shadow: inset 0 1px 0 var(--glass-sheen), 0 calc(2px * var(--cs, 1)) calc(6px * var(--cs, 1)) var(--glass-depth);
+    text-shadow: var(--dark-ink-shadow);
+  }
+  .root[data-look="glass"] .caphead .ib { background-image: var(--key-face); box-shadow: var(--key-raised); }
+  .root[data-look="glass"] .caphead .ib:is(:active, [aria-pressed="true"]) { box-shadow: var(--key-pressed); }
+  .root :is(.ttabs, .tfield, .twhy, .trk), .root .vtrack::before { box-shadow: var(--key-pressed); }
+  .root .tfield:has(.tin:focus) {
+    box-shadow: inset 0 calc(2px * var(--cs, 1)) calc(4px * var(--cs, 1)) var(--glass-depth);
+  }
+  .root .ttabs button[aria-selected="true"] { background-color: var(--seg-thumb, var(--thumb)); }
+  .root .taste-settings .choice[aria-pressed="true"] { background-color: var(--press); }
+  .root .taste-settings .menurow:active { box-shadow: var(--key-pressed); }
+  .root[data-look="glass"] :is(.panel, .help) :is(.menurow, .choice):hover {
+    background-image: var(--key-face);
+    box-shadow: var(--glass-rim);
+  }
+  #panel { min-width: calc(150px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)); }
+  #panel .menurow, #panel .choice { min-height: calc(26px * var(--cs, 1)); padding-inline: calc(7px * var(--cs, 1)); gap: calc(6px * var(--cs, 1)); }
+  #panel .choice { padding-inline-start: calc(26px * var(--cs, 1)); }
+  #panel .menurow .switch { margin-inline-start: auto; }
+  .tastebox .grp { padding-top: calc(9px * var(--cs, 1)); }
+  .tastebox .taste-nav { margin-bottom: calc(5px * var(--cs, 1)); }
+  .taste-settings .choice { min-height: calc(30px * var(--cs, 1)); }
+  .root :where(.menurow, .tdisc .chip) > .switch {
+    width: calc(26px * var(--cs, 1)); height: calc(14px * var(--cs, 1));
+    background: var(--key-well); box-shadow: var(--key-pressed);
+  }
+  .root :where(.menurow, .tdisc .chip) > .switch::after {
+    width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1));
+    background: var(--muted); background-image: var(--key-face); box-shadow: var(--key-raised);
+  }
+  .root [aria-checked="true"] > .switch {
+    background: linear-gradient(110deg,
+      color-mix(in srgb, hsl(var(--taste-start, var(--acid-lime))) 72%, var(--key-well)),
+      color-mix(in srgb, hsl(var(--taste-end, var(--acid-cyan))) 72%, var(--key-well)));
+  }
+  .root [aria-checked="true"] > .switch::after {
+    background: var(--hero); transform: translateX(calc(12px * var(--cs, 1)));
+  }
+  .tdisc .chip > .switch { flex: none; }
+  .tlens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(5px * var(--cs, 1)); }
+  .root .tlens .chip {
+    justify-content: space-between; min-width: 0; min-height: calc(24px * var(--cs, 1));
+    padding: 0 calc(7px * var(--cs, 1)); border-radius: var(--r-row);
+    background-image: var(--key-face); box-shadow: var(--key-raised); text-align: left;
+  }
+  .root .tlens .chip:is(:active, [aria-checked="true"]) {
+    background-image: linear-gradient(165deg, var(--key-well), var(--key-top));
+    box-shadow: var(--key-pressed);
+  }
+  .root .tlens .chip svg { order: 1; display: block; visibility: hidden; flex: none; }
+  .root .tlens .chip[aria-checked="true"] svg { visibility: visible; }
+  .tlenhint { margin-top: calc(3px * var(--cs, 1)); }
+  .glass-opacity { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: calc(3px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(7px * var(--cs, 1)); }
+  .glass-opacity input {
+    grid-column: 1 / -1; width: 100%; min-width: 0; height: calc(14px * var(--cs, 1)); margin: 0;
+    appearance: none; background: transparent; cursor: pointer;
+    --opacity-track: var(--track-gradient) left center / var(--opacity-fill, 20%) 100% no-repeat var(--key-well);
+  }
+  .glass-opacity input::-webkit-slider-runnable-track { height: calc(5px * var(--cs, 1)); border-radius: var(--r-pill); background: var(--opacity-track); box-shadow: var(--key-pressed); }
+  .glass-opacity input::-moz-range-track { height: calc(5px * var(--cs, 1)); border-radius: var(--r-pill); background: var(--opacity-track); box-shadow: var(--key-pressed); }
+  .glass-opacity input::-webkit-slider-thumb { appearance: none; width: calc(12px * var(--cs, 1)); height: calc(12px * var(--cs, 1)); margin-top: calc(-3.5px * var(--cs, 1)); border: 0; border-radius: 50%; background: var(--hero); box-shadow: var(--key-raised); }
+  .glass-opacity input::-moz-range-thumb { width: calc(12px * var(--cs, 1)); height: calc(12px * var(--cs, 1)); border: 0; border-radius: 50%; background: var(--hero); box-shadow: var(--key-raised); }
+  .glass-opacity output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .panel:is(.tastebox, .taste-settings) {
+    min-width: 0;
+    max-width: min(calc(236px * var(--cs, 1)), calc(100vw - 16px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+  }
+  .panel.tastebox, .profile-list { scrollbar-color: var(--thumb) transparent; }
+  .taste-settings .choice {
+    gap: calc(6px * var(--cs, 1));
+    padding-inline: calc(8px * var(--cs, 1));
+  }
+  .taste-settings .choice > span:first-child { flex: 1; min-width: 0; white-space: normal; }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::after, svg * { transition: none !important; animation: none !important; }
   }`;
 
   const ui = (() => {
-    let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
-    let tasteBtn, tastePop;
+    let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
+    let tasteBtn, tastePop, tasteSettings;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
-    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, paletteValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
+    let glassOpacityRow, glassOpacityInput, glassOpacityOutput, overlayRow, resolutionRow;
+    let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null], [tastePop, tasteBtn]];
     const shown = () => (settings.tucked || settings.off ? pill : rail); // powered off: the parked power button
 
@@ -4381,9 +5006,16 @@ ${ink}${clear}`;
       }
     }
     let lastActions = '';
+    let likeClip = '';
     function syncActions() {
       if (!likeBtn || !inViewer()) return;
       const a = actionState();
+      const id = currentTweetId();
+      if (id !== likeClip) {
+        likeClip = id;
+        clearTimeout(likeBtn.flashTimer);
+        likeBtn.classList.remove('flash', 'pop-in');
+      }
       const used = !!tailored.profile?.posts.get(currentTweetId())?.ev['like-plus'];
       boostLikeBtn.hidden = !(feedNow() === 'tailored' && !used); // liked on X or not: private, Tailored only
       if (!boostLikeBtn.hidden) {
@@ -4404,6 +5036,7 @@ ${ink}${clear}`;
       rtBtn.setAttribute('aria-label', a.reposted ? 'Undo repost' : 'Repost');
     }
     function pulse(kind, on) {
+      if (kind === 'like') likeClip = currentTweetId();
       lastActions = '';
       const b = { like: likeBtn, bookmark: markBtn, repost: rtBtn }[kind];
       b.setAttribute('aria-pressed', String(on));
@@ -4426,19 +5059,78 @@ ${ink}${clear}`;
     // The Taste box: what Tailored has learned, as tags you can edit.
     let tasteSeen = new Set();
     let tasteTune = null; // 'more:<tag>' / 'less:<word>': the tag whose strength is open
+    let wheelTasteTune = null;
+    let wheelTasteAt = -Infinity;
+    let wheelTasteClose;
+    let adjustTasteWheel;
     const tasteOrder = { more: null, less: null }; // each list's order, frozen while one of its tags is adjusted
     let tasteTab = 'steer';
-    // While the box is open it follows along; never while you type in it.
+    let tasteClearUntil = 0;
+    let tasteClearTimer;
+    let hiddenCreatorsOpen = false;
+    let steeringOptionsOpen = false;
+    let profileMenuOpen = false;
+    let profileRename = '';
+    let tasteInput = null;
+    function editingTaste() {
+      return !!tasteInput?.isConnected && !tastePop.hidden;
+    }
+    function clearWheelTaste() {
+      clearTimeout(wheelTasteClose);
+      wheelTasteTune = null;
+      wheelTasteAt = -Infinity;
+    }
+    function tagTuneKey(target) {
+      const tag = target?.closest?.(':is(.chip, .tpop)[data-tag]');
+      if (!tag || !tastePop.contains(tag)) return null;
+      return `${tag.classList.contains('less') ? 'less' : 'more'}:${tag.dataset.tag}`;
+    }
+    function wheelTaste(event) {
+      const key = tagTuneKey(event.target);
+      if (!key || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clearTimeout(wheelTasteClose);
+      const now = performance.now();
+      if (wheelTasteTune === key && now - wheelTasteAt < 120) return;
+      wheelTasteTune = key;
+      wheelTasteAt = now;
+      if (tasteTune !== key) {
+        tasteTune = key;
+        renderTaste();
+        placeMenus();
+      }
+      adjustTasteWheel?.(event.deltaY < 0 ? 1 : -1);
+    }
+    function leaveWheelTaste(event) {
+      const key = wheelTasteTune;
+      if (!key || tagTuneKey(event.target) !== key || tagTuneKey(event.relatedTarget) === key) return;
+      clearTimeout(wheelTasteClose);
+      wheelTasteClose = setTimeout(() => {
+        if (wheelTasteTune !== key || tasteTune !== key || tastePop.hidden) return;
+        clearWheelTaste();
+        if (tastePop.querySelector('.tpop:focus-within, .tpop .meter.drag')) return;
+        tasteTune = null;
+        renderTaste();
+        placeMenus();
+      }, 320);
+    }
+    // Keep the actual input and its selection intact while the clip changes.
+
     function refreshTaste() {
       if (!tastePop || tastePop.hidden) return;
+      if (wheelTasteTune && wheelTasteTune === tasteTune) return;
       if (tastePop.querySelector('.meter.drag, .trk.drag')) return; // never under a drag
-      const typingIn = tastePop.querySelector('input:focus');
-      if (typingIn?.value) return;
-      const ph = typingIn?.placeholder;
+      if (editingTaste()) {
+        if (root.activeElement !== tasteInput) tasteInput.focus({ preventScroll: true });
+        return;
+      }
+      const onCog = root.activeElement?.id === 'taste-cog';
+      if (profileMenuOpen && root.activeElement?.closest('.profile-picker')) return;
       const onMeter = tastePop.querySelector('.meter:focus') ? '.meter' : tastePop.querySelector('.trk:focus')?.getAttribute('aria-label');
       renderTaste(true);
       placeMenus();
-      if (ph) tastePop.querySelector(`input[placeholder="${ph}"]`)?.focus({ preventScroll: true });
+      if (onCog) tastePop.querySelector('#taste-cog')?.focus({ preventScroll: true });
       if (onMeter) tastePop.querySelector(onMeter === '.meter' ? '.meter' : `.trk[aria-label="${onMeter}"]`)?.focus({ preventScroll: true });
     }
     // The Taste console: what steers Tailored, all editable in place.
@@ -4447,6 +5139,7 @@ ${ink}${clear}`;
     //   Searching: what Tailored is looking for on X now
     function renderTaste(live) {
       if (!tastePop) return;
+      adjustTasteWheel = null;
       tailored.init();
       const redraw = () => { renderTaste(); placeMenus(); };
       const refocus = (sel) => tastePop.querySelector(sel)?.focus({ preventScroll: true });
@@ -4456,11 +5149,27 @@ ${ink}${clear}`;
         return b;
       };
       const chip = (text, kind, onRemove, label) => el('span', { class: `chip ${kind}` }, el('span', { class: 'ct' }, text), xBtn(`Remove ${label ?? text}`, onRemove));
+      const paintTag = (c, level) => {
+        c.style.setProperty('--s', String(level / 10));
+        c.classList.toggle('max', level === 10);
+        c.querySelector('.lv').textContent = String(level);
+      };
+      const strengthChip = (w, kind, level, onRemove) => {
+        const c = onRemove ? chip(w, kind, onRemove) : el('span', { class: `chip ${kind}` }, el('span', { class: 'ct' }, w));
+        c.insertBefore(el('b', { class: 'lv', 'aria-hidden': 'true' }), onRemove ? c.lastChild : null);
+        c.dataset.strengthTag = w;
+        c.dataset.strengthKind = kind;
+        paintTag(c, level);
+        return c;
+      };
       // a tag field: chips, then the input; Backspace in an empty input removes the last chip
       const field = (chips, placeholder, onAdd, onPop) => {
         const input = el('input', { type: 'text', class: 'tin', placeholder, maxlength: '40', spellcheck: 'false', 'aria-label': placeholder });
+        input.addEventListener('focus', () => { tasteInput = input; });
         input.addEventListener('keydown', (e) => {
           e.stopPropagation();
+          if (e.key === 'Tab') tasteInput = null;
+          if (e.isComposing) return;
           if (e.key === 'Enter' && input.value.trim()) { onAdd(input.value); redraw(); refocus(`input[placeholder="${placeholder}"]`); }
           if (e.key === 'Backspace' && !input.value && onPop) { onPop(); redraw(); refocus(`input[placeholder="${placeholder}"]`); }
           if (e.key === 'Escape') closeAll(true);
@@ -4523,24 +5232,20 @@ ${ink}${clear}`;
           if (la >= 0 || lb >= 0) return (la < 0 ? 1e3 : la) - (lb < 0 ? 1e3 : lb);
           return b[1] - a[1] || a[2] - b[2];
         });
-        if (open && !rank.some(([w]) => w === open)) tasteTune = null;
+        if (open && !rank.some(([w]) => w === open)) { clearWheelTaste(); tasteTune = null; }
         if (!tasteTune?.startsWith(`${kind}:`) || !tasteOrder[kind]) tasteOrder[kind] = rank.map(([w]) => w);
         const sorted = tasteTune?.startsWith(`${kind}:`) ? [...rank].sort((a, b) => (tasteOrder[kind].indexOf(a[0]) + 1 || 1e3) - (tasteOrder[kind].indexOf(b[0]) + 1 || 1e3)) : rank;
         const sel = (w) => `.chip.${kind}[data-tag="${w.replace(/["\\]/g, '\\$&')}"]`;
         const chips = sorted.map(([w, level]) => {
-          const c = chip(w, kind, () => onRemove(w));
-          c.style.setProperty('--s', String(level / 10));
-          if (level === 10) c.classList.add('max');
-          if (locked.includes(w)) c.insertBefore(svg(P.lock, 'lk'), c.lastChild);
-          c.insertBefore(el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)), c.lastChild);
-          if (locked.includes(w)) { c.querySelector('.x').remove(); c.classList.add('held'); } // locked: no ×, nothing changes until unlocked
+          const c = strengthChip(w, kind, level, () => onRemove(w));
+          if (locked.includes(w)) { c.lastChild.disabled = true; c.insertBefore(svg(P.lock, 'lk'), c.querySelector('.lv')); }
           Object.assign(c.dataset, { tag: w });
           for (const [k, v2] of Object.entries({ tabindex: '0', role: 'button', 'aria-label': `${w}, strength ${level} of 10${locked.includes(w) ? ', locked' : ''}`, 'aria-expanded': String(tasteTune === `${kind}:${w}`) })) c.setAttribute(k, v2);
-          const tune = (byKey) => { tasteTune = tasteTune === `${kind}:${w}` ? null : `${kind}:${w}`; redraw(); if (byKey) refocus(tasteTune ? '.tpop .meter' : sel(w)); };
+          const tune = (byKey) => { clearWheelTaste(); tasteTune = tasteTune === `${kind}:${w}` ? null : `${kind}:${w}`; redraw(); if (byKey) refocus(tasteTune ? (locked.includes(w) ? '.tpop .lock' : '.tpop .meter') : sel(w)); };
           c.onclick = (e) => { if (!e.target.closest('.x')) tune(false); };
           c.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tune(true); }
-            if ((e.key === 'Delete' || e.key === 'Backspace') && !locked.includes(w)) { e.preventDefault(); onRemove(w); redraw(); }
+            if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onRemove(w); redraw(); }
           });
           if (live && kind === 'more' && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
           return c;
@@ -4551,23 +5256,25 @@ ${ink}${clear}`;
           let level = sorted.find(([t]) => t === w)[1];
           const steps = Array.from({ length: 10 }, () => el('i', {}));
           const num = el('b', {}, String(level));
-          const meter = el('div', { class: 'meter', role: 'slider', tabindex: '0', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10', ...(locked.includes(w) ? { 'aria-disabled': 'true' } : {}) }, ...steps);
+          const meter = el('div', { class: 'meter', role: 'slider', tabindex: '0', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10' }, ...steps);
           const paint = (n) => {
             steps.forEach((s2, i) => { s2.classList.toggle('on', i < n); s2.style.setProperty('--p', String((i + 1) / 10)); });
             meter.setAttribute('aria-valuenow', String(n));
             num.textContent = String(n);
-            const c = tastePop.querySelector(sel(w));
-            c?.style.setProperty('--s', String(n / 10));
-            c?.classList.toggle('max', n === 10);
-            if (c?.querySelector('.lv')) c.querySelector('.lv').textContent = String(n);
+            for (const c of tastePop.querySelectorAll('[data-strength-tag]')) {
+              if (c.dataset.strengthTag === w && c.dataset.strengthKind === kind) {
+                paintTag(c, n);
+                c.setAttribute('aria-label', `${w}, strength ${n} of 10${c.hasAttribute('aria-expanded') && tailored.locked.includes(w) ? ', locked' : ''}`);
+              }
+            }
           };
-          const isLocked = locked.includes(w);
-          const commit = (n) => { n = isLocked ? level : clamp(n, 1, 10); if (n !== level) { level = n; onLevel(w, n); } paint(n); };
+          const commit = (n) => { if (tailored.locked.includes(w)) return; n = clamp(n, 1, 10); if (n !== level) { level = n; onLevel(w, n); } paint(n); };
+          adjustTasteWheel = (direction) => commit(level + direction);
           const at = (e) => { const r = meter.getBoundingClientRect(); return clamp(Math.ceil(((e.clientX - r.left) / r.width) * 10), 1, 10); };
           let pending = level;
           meter.addEventListener('pointerdown', (e) => {
             e.preventDefault(); e.stopPropagation();
-            if (isLocked) return;
+            if (tailored.locked.includes(w)) return;
             meter.focus({ preventScroll: true });
             meter.setPointerCapture?.(e.pointerId);
             meter.classList.add('drag');
@@ -4586,17 +5293,22 @@ ${ink}${clear}`;
             if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); }
           });
           const step = (d, label, icon) => {
-            const b = el('button', { type: 'button', class: 'pm', 'aria-label': `${label} ${w}`, ...(isLocked ? { disabled: '' } : {}) }, svg(icon));
+            const b = el('button', { type: 'button', class: 'pm', 'aria-label': `${label} ${w}` }, svg(icon));
+            b.disabled = locked.includes(w);
             b.onclick = (e) => { e.stopPropagation(); commit(level + d); };
             return b;
           };
-          const lock = el('button', { type: 'button', class: `pm lock${isLocked ? ' on' : ''}`, 'aria-pressed': String(isLocked), 'aria-label': isLocked ? `Unlock ${w} to change it` : `Lock ${w}: no changes until unlocked` }, svg(isLocked ? P.lock : P.unlock));
+          const isLocked = locked.includes(w);
+          meter.setAttribute('aria-disabled', String(isLocked));
+          if (isLocked) meter.tabIndex = -1;
+          const lock = el('button', { type: 'button', class: `pm lock${isLocked ? ' on' : ''}`, 'aria-pressed': String(isLocked), 'aria-label': isLocked ? `Unlock ${w}: sort by strength` : `Lock ${w} in place` }, svg(isLocked ? P.lock : P.unlock));
           lock.onclick = (e) => { e.stopPropagation(); tailored.toggleLock(w, kind); tasteOrder[kind] = null; redraw(); refocus('.tpop .lock'); };
           // send the tag to the other list: More of -> Less of, Less of -> More of
-          const move = el('button', { type: 'button', class: 'pm move', 'aria-label': kind === 'more' ? `Move ${w} to Less of` : `Move ${w} to More of`, ...(isLocked ? { disabled: '' } : {}) }, svg(kind === 'more' ? P.less : P.more));
+          const move = el('button', { type: 'button', class: 'pm move', 'aria-label': kind === 'more' ? `Move ${w} to Less of` : `Move ${w} to More of` }, svg(kind === 'more' ? P.less : P.more));
+          move.disabled = isLocked;
           move.onclick = (e) => { e.stopPropagation(); tasteTune = null; tasteOrder.more = tasteOrder.less = null; if (kind === 'more') tailored.addLess(w); else tailored.addMore(w); redraw(); };
           paint(level);
-          pop = el('div', { class: `tpop ${kind}${isLocked ? ' held' : ''}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock, move);
+          pop = el('div', { class: `tpop ${kind}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock, move);
           pop.addEventListener('click', (e) => e.stopPropagation());
         }
         const box = field(chips, placeholder, onAdd, onPop);
@@ -4608,16 +5320,28 @@ ${ink}${clear}`;
         if (!pop) return;
         const c = box.querySelector(`.chip[data-tag="${pop.dataset.tag.replace(/["\\]/g, '\\$&')}"]`);
         if (!c) return;
-        pop.style.left = `${clamp(c.offsetLeft + c.offsetWidth / 2 - pop.offsetWidth / 2, 4, box.clientWidth - pop.offsetWidth - 4)}px`;
+        pop.style.left = `${clamp(c.offsetLeft + c.offsetWidth / 2 - pop.offsetWidth / 2, 4, Math.max(4, box.clientWidth - pop.offsetWidth - 4))}px`;
         pop.style.top = `${c.offsetTop + c.offsetHeight + 4}px`;
         tastePop.onclick = (e) => { if (tasteTune && !e.target.closest('.tpop, .chip.more, .chip.less')) { tasteTune = null; redraw(); } };
       };
       tastePop.onclick = null;
-      const tab = el('div', { class: 'mix ttabs', role: 'tablist', 'aria-label': 'Taste' }, ...[['steer', 'Steer'], ['filter', 'Filter']].map(([t, name]) => {
-        const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(tasteTab === t), 'aria-checked': String(tasteTab === t), 'data-tab': t }, name);
-        b.onclick = (e) => { tasteTab = t; tasteTune = null; redraw(); if (!e.detail) refocus(`[data-tab="${t}"]`); }; // keyboard: keep focus
+      const tabs = el('div', { class: 'mix ttabs', role: 'tablist', 'aria-label': 'Taste' }, ...[['steer', 'Steer'], ['filter', 'Filter']].map(([t, name]) => {
+        const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(tasteTab === t), 'data-tab': t }, name);
+        b.onclick = (e) => { tasteTab = t; tasteTune = null; profileMenuOpen = false; profileRename = ''; redraw(); if (!e.detail) refocus(`[data-tab="${t}"]`); };
         return b;
       }));
+      const settingsButton = iconButton('taste-cog', 'Taste settings', null, P.cog, {
+        class: 'ib taste-cog', 'aria-haspopup': 'dialog', 'aria-expanded': String(!tasteSettings.hidden), 'aria-controls': 'taste-settings',
+      });
+      settingsButton.onclick = (e) => {
+        if (!tasteSettings.hidden) { closeTasteSettings(true); return; }
+        tasteSettings.hidden = false;
+        settingsButton.setAttribute('aria-expanded', 'true');
+        renderTasteSettings();
+        tasteSettings.scrollTop = 0;
+        if (!e.detail) tasteSettings.querySelector('.choice[aria-pressed="true"]')?.focus({ preventScroll: true });
+      };
+      const tab = el('div', { class: 'taste-nav' }, tabs, settingsButton);
       const noted = [...tailored.profile.posts.values()].filter((e) => !e.saved).length;
       const reset = el('button', { type: 'button', class: 'tlink', 'aria-label': 'Start over: forget this session, keep your tags and settings' }, 'Start over');
       reset.onclick = () => {
@@ -4631,7 +5355,7 @@ ${ink}${clear}`;
 
       if (tasteTab === 'filter') {
         const [less, lessPop] = tagList('less', tailored.lessWords.map((w) => [w, tailored.lessLevels.get(w) ?? 5]), (w) => tailored.removeLess(w), (w, n) => tailored.adjustLess(w, n),
-          'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.some((w) => !tailored.locked.includes(w)) ? () => tailored.removeLess(tailored.lessWords.filter((w) => !tailored.locked.includes(w)).pop()) : null);
+          'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.length ? () => tailored.removeLess(tailored.lessWords[tailored.lessWords.length - 1]) : null);
         const hidden = [...tailored.profile.hidden];
         const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
         const queries = xSearch.queries();
@@ -4642,20 +5366,17 @@ ${ink}${clear}`;
         go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
         const days = Math.round(7 + 83 * pr.age ** 2);
         // Clip length: pick any lengths (several at once); none = any length
-        // "and over": alone 10+ min; with shorter lengths, anything longer than the longest picked
-        const LENS = ['< 30 s', '30–60 s', '1–3 min', '3–10 min', 'and over'];
+        const LENS = ['< 30 s', '30–60 s', '1–3 min', '3–10 min'];
         const lenChip = (name, on, onClick) => {
           const b = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(on) }, svg(P.check), el('span', { class: 'ct' }, name));
           b.onclick = () => { onClick(); redraw(); refocus(`.tlens .chip[data-n="${b.dataset.n}"]`); };
           return b;
         };
         const lens = el('div', { class: 'chips tlens', role: 'group', 'aria-label': 'Clip length' },
-          ...[['any', 'Any', !pr.bands, 0], ...LENS.map((name, i) => [String(i), name, !!(pr.bands & (1 << i)), pr.bands ^ (1 << i)])]
+          ...[['any', 'Any', !pr.bands, 0], ...LENS.map((name, i) => [String(i), name, !!(pr.bands & (1 << i)), pr.bands ^ (1 << i)]), ['over', 'And over', !!(pr.bands & LONG_BANDS), pr.bands & LONG_BANDS ? pr.bands & ~LONG_BANDS : pr.bands | LONG_BANDS]]
             .map(([n, name, on, next]) => { const c = lenChip(name, on, () => tailored.setPref('bands', next)); c.dataset.n = n; return c; }));
-        const steps = LENS.slice(0, -1).filter((_, i) => pr.bands & (1 << i));
-        const over = !!(pr.bands & LONG_BANDS);
-        const picked = over ? (steps.length ? [...steps.slice(0, -1), `${steps[steps.length - 1]} and longer`] : ['10+ min']) : steps;
-        const lenHint = picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left${over ? ' · searches X for long videos (beta)' : ''}` : 'Any length';
+        const picked = LENS.filter((_, i) => pr.bands & (1 << i));
+        const lenHint = pr.bands & LONG_BANDS ? `From ${picked.length ? ['0 s', '30 s', '1 min', '3 min'][LENS.indexOf(picked[0])] : '10 min'} and up · long-video search (beta)` : picked.length ? `Only ${picked.join(' · ')} · the nearest lengths when none are left${pr.bands & LONG_BANDS ? ' · searches X for long videos (beta)' : ''}` : 'Any length';
         tastePop.replaceChildren(
           tab,
           el('div', { class: 'grp' }, 'Clip length'),
@@ -4664,9 +5385,13 @@ ${ink}${clear}`;
           el('div', { class: 'grp' }, 'Post age'),
           ...range('Post age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
             (v) => `${v < 0.5 ? 'Newest first' : v === 0.5 ? 'Newer first' : v < 1 ? 'Age matters little' : 'Any age'} · searches the last ${Math.round(7 + 83 * v ** 2)} days`, (v) => tailored.setPref('age', v)),
-          el('div', { class: 'grp' }, 'Less of', ...(tailored.lessWords.length ? [el('i', {}, lessPop ? (tailored.locked.includes(lessPop.dataset.tag) ? 'locked · unlock to change it' : '− / + or drag · lock freezes it') : 'click a word for strength')] : [])),
+          el('div', { class: 'grp' }, 'Less of', ...(tailored.lessWords.length ? [el('i', {}, lessPop ? '− / +, scroll or drag' : 'click or scroll for strength')] : [])),
           less,
-          ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
+          ...(hidden.length ? [(() => {
+            const button = el('button', { type: 'button', class: 'grp gopen', 'aria-expanded': String(hiddenCreatorsOpen), 'aria-controls': 'taste-hidden-creators' }, `Hidden creators (${hidden.length})`, svg(P.chev));
+            button.onclick = () => { hiddenCreatorsOpen = !hiddenCreatorsOpen; redraw(); refocus('[aria-controls="taste-hidden-creators"]'); };
+            return button;
+          })(), Object.assign(people, { id: 'taste-hidden-creators', hidden: !hiddenCreatorsOpen })] : []),
           el('div', { class: 'grp' }, 'Searching on X', el('i', {}, `last ${days} days`)),
           queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing right now'),
           go,
@@ -4676,11 +5401,11 @@ ${ink}${clear}`;
         return;
       }
 
-      // Steer: Current clip, Your taste <-> Surprises, More discovery, Learn from comments, More of (strength pops under the tag), From this video
+      // Steer: Current clip, Your taste <-> Surprises, More discovery, More of (strength pops under the tag), From this video
       const top = tailored.topTags(32);
       const levelOf = (w, v) => tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
       const [more, morePop] = tagList('more', top.map(([w, v]) => [w, levelOf(w, v)]), (w) => tailored.removeMore(w), (w, n) => tailored.adjustTag(w, n),
-        top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.some(([w]) => !tailored.locked.includes(w)) ? () => tailored.removeMore(top.filter(([w]) => !tailored.locked.includes(w)).pop()[0]) : null, live);
+        top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null, live);
       tasteSeen = new Set(top.map(([w]) => w));
       const reason = tailored.reason(currentTweetId());
       const current = tailored.pool.get(currentTweetId());
@@ -4695,28 +5420,109 @@ ${ink}${clear}`;
       const suggestionRows = suggestions.map((w) => el('div', { class: 'trow' }, el('span', { class: 'tw' }, w),
         tbtn(P.plus, 'Tag', `Add ${w} to More of`, () => tailored.addMore(w)),
         tbtn(P.search, 'Search', `Search ${w} once`, () => xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true))));
-      const disc = el('button', { type: 'button', class: 'chip tog disc', role: 'switch', 'aria-checked': String(!!settings.skipRepeats) }, svg(P.check), el('span', { class: 'ct' }, 'More discovery'));
-      disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.disc'); };
-      const learn = el('button', { type: 'button', class: 'chip tog learn', role: 'switch', 'aria-checked': String(!!settings.learnComments) }, svg(P.check), el('span', { class: 'ct' }, 'Learn from comments'));
-      learn.onclick = () => { settings.learnComments = !settings.learnComments; saveSettings(); redraw(); refocus('.chip.learn'); };
+      const disc = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-describedby': 'more-discovery-hint', 'aria-checked': String(!!settings.skipRepeats) }, el('span', { class: 'ct' }, 'More discovery'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.tog'); };
+      const learn = el('button', { type: 'button', class: 'chip tog learn', role: 'switch', 'aria-describedby': 'reply-text-hint', 'aria-checked': String(!!settings.learnReplies) }, el('span', { class: 'ct' }, 'Use your reply text'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      learn.onclick = () => { settings.learnReplies = !settings.learnReplies; saveSettings(); redraw(); refocus('.chip.learn'); };
+      const steeringOptions = el('button', { type: 'button', class: 'grp gopen', 'aria-expanded': String(steeringOptionsOpen), 'aria-controls': 'taste-steering-options' }, 'More steering options', svg(P.chev));
+      steeringOptions.onclick = () => {
+        steeringOptionsOpen = !steeringOptionsOpen;
+        redraw();
+        refocus('[aria-controls="taste-steering-options"]');
+      };
       // From this video: × closes it (remembered); the bare header opens it again
       const reopen = el('button', { type: 'button', class: 'grp gopen', 'aria-expanded': 'false' }, 'From this video', svg(P.chev));
       reopen.onclick = () => { settings.suggest = true; saveSettings(); redraw(); refocus('.grp .x'); };
+      const profiles = savedProfiles();
+      const picker = el('button', { type: 'button', id: 'taste-profile', class: 'menurow', 'aria-expanded': String(profileMenuOpen), 'aria-controls': 'taste-profile-panel' },
+        el('span', {}, 'Profile'), el('span', { class: 'mt' }, tailored.activeProfile || 'Choose or save'), svg(P.chev, 'chev'));
+      const redrawProfile = (target = '#taste-profile') => { redraw(); refocus(target); };
+      picker.onclick = () => {
+        profileMenuOpen = !profileMenuOpen;
+        profileRename = '';
+        redrawProfile();
+      };
+      const profilePanel = el('div', { id: 'taste-profile-panel', ...(profileMenuOpen ? {} : { hidden: '' }) });
+      if (profileMenuOpen) {
+        const list = el('div', { class: 'profile-list' });
+        for (const [index, { name }] of profiles.entries()) {
+          const active = name === tailored.activeProfile;
+          const apply = el('button', { type: 'button', class: 'menurow', ...(active ? { 'aria-current': 'true' } : {}), 'aria-label': `Apply ${name}` },
+            el('span', { class: 'mt' }, name), ...(active ? [svg(P.check)] : []));
+          apply.onclick = () => {
+            if (tailored.applyProfile(name)) {
+              tasteTune = null;
+              profileMenuOpen = false;
+              profileRename = '';
+              toast('Taste profile applied', '', 'tailored');
+            } else toast('Couldn’t apply Taste profile', '', 'tailored');
+            redrawProfile();
+          };
+          const editing = profileRename === name;
+          const renameId = `taste-profile-rename-${index}`;
+          const rename = el('button', { type: 'button', id: renameId, class: 'tbtn profile-icon', 'aria-label': `Rename ${name}`,
+            'aria-pressed': String(editing), 'aria-controls': 'taste-profile-name' }, svg(P.pen));
+          rename.onclick = () => {
+            profileRename = editing ? '' : name;
+            redrawProfile(editing ? `#${renameId}` : '#taste-profile-name');
+          };
+          const remove = el('button', { type: 'button', class: 'tbtn profile-icon', 'aria-label': `Remove ${name}` }, svg(P.close));
+          remove.onclick = () => {
+            if (!remove.dataset.confirm) {
+              remove.dataset.confirm = 'true';
+              remove.textContent = 'Sure?';
+              remove.setAttribute('aria-label', `Confirm removal of ${name}`);
+              return;
+            }
+            const error = tailored.editProfile(name);
+            toast(error || 'Taste profile removed', '', 'tailored');
+            if (!error) { profileRename = ''; redrawProfile(); }
+          };
+          list.append(el('div', { class: 'profile-row' }, apply, rename, remove));
+        }
+        const name = el('input', { class: 'tin', type: 'text', id: 'taste-profile-name', placeholder: profileRename ? 'New name' : 'Profile name',
+          'aria-label': profileRename ? 'New profile name' : 'Taste profile name', maxlength: '32', autocomplete: 'off' });
+        name.value = profileRename;
+        name.onfocus = () => { tasteInput = name; };
+        name.onblur = () => { if (tasteInput === name) tasteInput = null; };
+        const save = el('button', { class: 'tbtn', type: 'submit' });
+        const form = el('form', { class: 'profile-form' }, name, save);
+        const updateLabel = () => {
+          const entry = profileName(name.value);
+          save.disabled = !entry;
+          save.textContent = profileRename ? 'Rename' : profiles.some((item) => item.name.toLowerCase() === entry.toLowerCase()) ? 'Update' : 'Save';
+        };
+        name.oninput = updateLabel;
+        updateLabel();
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          const entry = profileName(name.value);
+          if (!entry) return;
+          const error = profileRename ? tailored.editProfile(profileRename, entry) : tailored.saveProfile(entry);
+          toast(error || (profileRename ? 'Taste profile renamed' : 'Taste profile saved'), '', 'tailored');
+          if (!error) { profileRename = ''; redrawProfile(); }
+        };
+        profilePanel.append(list, form);
+      }
       tastePop.replaceChildren(
         tab,
+        el('div', { class: 'profile-picker' }, picker, profilePanel),
         ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'Current clip'), Array.isArray(reason)
-          ? el('span', { class: 'chips' }, ...reason.map((w) => { // the tags it matches, as More of shows them (display only)
-            const level = levelOf(w, top.find(([t]) => t === w)?.[1] ?? 1);
-            const c = el('span', { class: `chip more${level === 10 ? ' max' : ''}`, 'aria-label': `${w}, strength ${level} of 10` }, el('span', { class: 'ct' }, w), el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)));
-            c.style.setProperty('--s', String(level / 10));
+          ? el('div', { class: 'chips' }, ...reason.map((w) => {
+            const level = levelOf(w, top.find(([tag]) => tag === w)?.[1] ?? 1);
+            const c = strengthChip(w, 'more', level);
+            if (tailored.locked.includes(w)) c.insertBefore(svg(P.lock, 'lk'), c.querySelector('.lv'));
+            c.setAttribute('aria-label', `${w}, strength ${level} of 10`);
             return c;
           }))
           : el('span', {}, ...withX(reason)))] : []),
         ...range('Your taste or surprises', ['Your taste', 'Surprises'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
           (v) => `${['Close to your taste', 'Mostly your taste', 'Some surprises', 'More surprises', 'Lots of surprises'][Math.round(v * 4)]} · 1 in ${exploreOpts(v).exploreEvery} from {X}’s own algorithm`, (v) => tailored.setPref('explore', v)),
-        el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'No repeats: seen clips move back or are skipped' : 'Fewer repeats: never twice in a feed, no skipping')),
-        el('div', { class: 'tdisc' }, learn, el('span', { class: 'tnone' }, settings.learnComments ? 'Your replies and comments already open hint at a clip’s topic' : 'Off: captions, tags and how you watch only')),
-        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, morePop ? (tailored.locked.includes(morePop.dataset.tag) ? 'locked · unlock to change it' : '− / + or drag · lock freezes it') : 'click a tag for strength')] : [])),
+        steeringOptions,
+        el('div', { id: 'taste-steering-options', ...(steeringOptionsOpen ? {} : { hidden: '' }) },
+          el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone', id: 'more-discovery-hint' }, settings.skipRepeats ? 'Moves or skips recognized repeats. Some may still appear.' : 'Filters known queue duplicates. Playback skips are off.')),
+          el('div', { class: 'tdisc' }, learn, el('span', { class: 'tnone', id: 'reply-text-hint' }, settings.learnReplies ? 'Your posted replies can help identify topics.' : 'Tailored ignores the text of your replies.'))),
+        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, morePop ? '− / +, scroll or drag' : 'click or scroll for strength')] : [])),
         more,
         ...(suggestions.length ? (settings.suggest
           ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once'), xBtn('Close From this video', () => { settings.suggest = false; saveSettings(); })), ...suggestionRows]
@@ -4724,6 +5530,69 @@ ${ink}${clear}`;
         foot,
       );
       placePop(more, morePop);
+    }
+    function renderTasteSettings() {
+      const reset = el('button', { type: 'button', class: 'menurow', id: 'taste-wipe' },
+        svg(P.tailored), el('span', { class: 'mt' }, Date.now() < tasteClearUntil ? 'Confirm reset' : 'Reset current Taste'));
+      reset.onclick = () => {
+        if (Date.now() >= tasteClearUntil) {
+          tasteClearUntil = Date.now() + 4000;
+          clearTimeout(tasteClearTimer);
+          tasteClearTimer = setTimeout(() => {
+            const label = tasteSettings.querySelector('#taste-wipe .mt');
+            if (label && Date.now() >= tasteClearUntil) label.textContent = 'Reset current Taste';
+          }, 4050);
+        } else {
+          tasteClearUntil = 0;
+          if (tailored.clear()) toast('Tailored taste reset in every tab', '', 'tailored');
+          else toast('Unlock your Taste tags before resetting', '', 'tailored');
+        }
+        renderTasteSettings();
+        tasteSettings.querySelector('#taste-wipe')?.focus({ preventScroll: true });
+      };
+
+      const palettes = Object.entries(TOKENS.tastePalettes).map(([id, [label]]) => {
+        const row = choiceRow(label, false, () => {
+          settings.tastePalette = id;
+          saveSettings();
+          syncTheme();
+          for (const option of tasteSettings.querySelectorAll('[data-palette]')) {
+            option.setAttribute('aria-pressed', String(option.dataset.palette === id));
+          }
+        });
+        row.removeAttribute('role');
+        row.removeAttribute('aria-checked');
+        row.dataset.palette = id;
+        row.setAttribute('aria-pressed', String(id === settings.tastePalette));
+        const swatch = el('span', { class: 'palette-swatch', 'aria-hidden': 'true' });
+        paintPalette(swatch, id);
+        row.insertBefore(swatch, row.lastChild);
+        return row;
+      });
+      tasteSettings.replaceChildren(el('div', { class: 'grp' }, 'Taste gradient'), ...palettes, reset);
+      placeMenus();
+    }
+    function closeTasteSettings(refocus) {
+      if (!tasteSettings || tasteSettings.hidden) return;
+      tasteSettings.hidden = true;
+      tasteClearUntil = 0;
+      clearTimeout(tasteClearTimer);
+      const button = tastePop.querySelector('#taste-cog');
+      button?.setAttribute('aria-expanded', 'false');
+      placeMenus();
+      if (refocus) button?.focus({ preventScroll: true });
+    }
+    function closeTopMenu() {
+      if (tasteSettings && !tasteSettings.hidden) closeTasteSettings(true);
+      else if (profileMenuOpen) {
+        profileMenuOpen = false;
+        profileRename = '';
+        tasteInput = null;
+        renderTaste();
+        placeMenus();
+        tastePop.querySelector('#taste-profile')?.focus({ preventScroll: true });
+      }
+      else closeAll(true);
     }
     // A small dot on More / Less flashes once: noted (green) or less (red).
     function noteDot(kind) {
@@ -4758,6 +5627,18 @@ ${ink}${clear}`;
     const qualityLabel = (q, playing) =>
       q === 'auto' ? `Auto${playing ? ` (${playing}p)` : ''}` : q === 'best' ? `Best${playing ? ` (${playing}p)` : ''}` : `${q}p`;
     let lastQualityKey = '';
+    let resolutionKey = '';
+    function syncResolution() {
+      if (!settings.resolutionNotice || !live()) { resolutionKey = ''; return; }
+      const video = currentVideo();
+      const height = Math.min(video?.videoWidth ?? 0, video?.videoHeight ?? 0);
+      if (!height || video.readyState < 2) return;
+      const key = `${currentTweetId()}|${height}`;
+      if (key === resolutionKey) return;
+      if (!toastEl.hidden && !toastEl.dataset.resolution && !toastEl.classList.contains('out')) return;
+      resolutionKey = key;
+      showToast(`${height}p`, 'bars', null, height >= 1440 ? 'uhd' : height >= 1080 ? 'full-hd' : height >= 720 ? 'hd' : 'sd');
+    }
     function syncQuality() {
       if (!panel || panel.hidden) return;
       const { heights, playing, live } = qualityInfo();
@@ -4795,14 +5676,19 @@ ${ink}${clear}`;
       if (rail) place();
       wrap.classList.toggle('notips', !settings.tips);
       wrap.dataset.look = settings.look;
-      paintTags(wrap, settings.palette);
       syncTheme();
+    }
+    function syncGlassOpacity() {
+      glassOpacityInput.value = String(settings.glassOpacity);
+      glassOpacityInput.style.setProperty('--opacity-fill', `${(settings.glassOpacity - 25) / 75 * 100}%`);
+      glassOpacityOutput.value = `${settings.glassOpacity}%`;
     }
     function syncPanel() {
       if (!panel) return;
       speedValue.textContent = settings.speed === 1 ? 'Normal' : `${settings.speed}×`;
       lookValue.textContent = LOOKS.find(([k]) => k === settings.look)[1];
-      paletteValue.textContent = (PALETTES.find(([k]) => k === settings.palette) ?? PALETTES[0])[1];
+      overlayRow.setAttribute('aria-checked', String(settings.xOverlay));
+      resolutionRow.setAttribute('aria-checked', String(settings.resolutionNotice));
       skipRow.setAttribute('aria-checked', String(settings.skipRepeats));
       barRow.setAttribute('aria-checked', String(settings.seekbar));
       capRow.setAttribute('aria-checked', String(settings.capOn));
@@ -4810,7 +5696,8 @@ ${ink}${clear}`;
       tipsRow.setAttribute('aria-checked', String(settings.tips));
       guideRow.setAttribute('aria-checked', String(settings.guide));
       themeRow.setAttribute('aria-checked', String(settings.theme === 'light'));
-      themeRow.hidden = settings.look === 'minimal';
+      themeRow.hidden = glassOpacityRow.hidden = settings.look === 'minimal';
+      syncGlassOpacity();
       const i = TEXT_SCALES.indexOf(settings.size);
       sizeMinus.disabled = i <= 0;
       sizePlus.disabled = i >= TEXT_SCALES.length - 1;
@@ -4818,10 +5705,6 @@ ${ink}${clear}`;
       if (view === 'look') {
         fillList(LOOKS.map(([k, label, hint]) => choiceRow(label, settings.look === k, () => { settings.look = k; saveSettings(); syncLook(); syncPanel(); }, hint)));
         setNote('');
-      }
-      if (view === 'palette') {
-        fillList(PALETTES.map(([k, label, hint]) => paletteRow(k, label, hint)));
-        setNote('The glow on More of tags, strength steps and switches');
       }
       if (view === 'speed') {
         fillList(SPEEDS.map((v) => choiceRow(v === 1 ? 'Normal' : `${v}×`, v === settings.speed, () => setSpeed(v))));
@@ -4836,21 +5719,6 @@ ${ink}${clear}`;
       subList.replaceChildren(...rows);
       if (hadFocus) subList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
     }
-    // a palette's three values on an element: everything inside glows in it
-    function paintTags(node, key) {
-      const pal = TOKENS.palettes[key] ?? TOKENS.palettes.acid;
-      node.style.setProperty('--acid-lime', pal.from);
-      node.style.setProperty('--acid-cyan', pal.to);
-      node.style.setProperty('--acid-ring', pal.ring);
-    }
-    // Tag colors row: name, a little joke, and three sample tags (weak, mid, full strength)
-    function paletteRow(key, label, hint) {
-      const sample = el('span', { class: 'sw', 'aria-hidden': 'true' }, ...[0.3, 0.6, 1].map((v) => { const i = el('i', {}); i.style.setProperty('--s', String(v)); return i; }));
-      paintTags(sample, key);
-      const b = el('button', { type: 'button', class: 'choice pal', role: 'menuitemradio', 'aria-checked': String(settings.palette === key), 'aria-label': `${label}: ${hint}` }, el('span', { class: 'pn' }, el('span', {}, label), el('span', { class: 'hint' }, hint)), sample, svg(P.check));
-      b.onclick = () => { settings.palette = key; saveSettings(); syncLook(); syncPanel(); };
-      return b;
-    }
     function choiceRow(label, checked, onPick, hint) {
       const b = el('button', { type: 'button', class: 'choice', role: 'menuitemradio', 'aria-checked': String(checked) }, el('span', {}, label), ...(hint ? [el('span', { class: 'hint' }, hint)] : []), svg(P.check));
       b.onclick = onPick;
@@ -4862,9 +5730,10 @@ ${ink}${clear}`;
       view = next;
       mainView.hidden = next !== 'main';
       subView.hidden = next === 'main';
-      subTitle.textContent = { speed: 'Playback speed', quality: 'Video quality', look: 'Look', palette: 'Tag colors' }[next] ?? '';
+      subTitle.textContent = { speed: 'Playback speed', quality: 'Video quality', look: 'Look' }[next] ?? '';
+      resolutionRow.hidden = next !== 'quality';
       syncPanel();
-      (panel.querySelector(next === 'main' ? '.menurow' : '.choice[aria-checked="true"]') ?? panel.querySelector('button'))?.focus({ preventScroll: true });
+      (panel.querySelector(next === 'main' ? '.menurow' : '.choice:is([aria-checked="true"], [aria-pressed="true"])') ?? panel.querySelector('button'))?.focus({ preventScroll: true });
       placeMenus();
     }
     function syncProgress() {
@@ -4894,14 +5763,36 @@ ${ink}${clear}`;
 
     // Menus open beside the controls, level with their button.
     function placeMenus() {
+      const settingsOpen = !!tasteSettings && !tasteSettings.hidden && !tastePop.hidden;
+      const viewportWidth = document.documentElement.clientWidth || innerWidth;
+      let paired = false;
+      if (settingsOpen) {
+        const railRect = shown().getBoundingClientRect();
+        const inward = railRect.left + railRect.width / 2 > viewportWidth / 2 ? railRect.left : viewportWidth - railRect.right;
+        paired = inward < tastePop.offsetWidth + tasteSettings.offsetWidth + 28;
+      }
+      tastePop?.toggleAttribute('data-paired', paired);
+      tasteSettings?.toggleAttribute('data-paired', paired);
       for (const [pop, button] of menus()) {
         if (!pop || pop.hidden || !button) continue;
         const rr = shown().getBoundingClientRect();
         const b = button.getBoundingClientRect();
         const right = rr.left + rr.width / 2 > innerWidth / 2;
         const left = right ? rr.left - pop.offsetWidth - 10 : rr.right + 10;
-        pop.style.left = `${clamp(left, 8, innerWidth - pop.offsetWidth - 8)}px`;
-        pop.style.top = `${clamp(b.top + b.height / 2 - pop.offsetHeight / 2, 8, innerHeight - pop.offsetHeight - 8)}px`;
+        const width = pop === tastePop ? viewportWidth : innerWidth;
+        pop.style.left = `${clamp(left, 8, Math.max(8, width - pop.offsetWidth - 8))}px`;
+        const maxTop = pop === tastePop && paired ? innerHeight / 2 - pop.offsetHeight - 4 : innerHeight - pop.offsetHeight - 8;
+        pop.style.top = `${clamp(b.top + b.height / 2 - pop.offsetHeight / 2, 8, maxTop)}px`;
+      }
+      if (settingsOpen) {
+        const left = tastePop.offsetLeft;
+        const top = tastePop.offsetTop;
+        const w = tasteSettings.offsetWidth;
+        const railRect = shown().getBoundingClientRect();
+        const railOnRight = railRect.left + railRect.width / 2 > viewportWidth / 2;
+        const side = railOnRight ? left - w - 8 : left + tastePop.offsetWidth + 8;
+        tasteSettings.style.left = `${clamp(paired ? left : side, 8, Math.max(8, viewportWidth - w - 8))}px`;
+        tasteSettings.style.top = `${paired ? innerHeight / 2 + 4 : clamp(top, 8, innerHeight - tasteSettings.offsetHeight - 8)}px`;
       }
     }
     function openMenu(pop, button) {
@@ -4913,9 +5804,14 @@ ${ink}${clear}`;
       (pop.classList.contains('tastebox') ? pop : pop.querySelector('.menurow, [role="slider"]') ?? pop)?.focus({ preventScroll: true }); // Taste: keys keep driving the video
     }
     function closeAll(refocus) {
+      closeTasteSettings(false);
       for (const [pop, button] of menus()) {
         if (!pop || pop.hidden) continue;
         pop.hidden = true;
+        if (pop === tastePop) {
+          clearWheelTaste(); tasteTune = null;
+          tasteInput = null; tasteClearUntil = 0; profileMenuOpen = false; profileRename = '';
+        }
         button?.setAttribute('aria-expanded', 'false');
         if (refocus) button?.focus({ preventScroll: true });
       }
@@ -4998,6 +5894,12 @@ ${ink}${clear}`;
     function build() {
       host = el('div', { id: 'x-scroll-mode' });
       root = host.attachShadow({ mode: 'open' });
+      root.addEventListener('pointerdown', (e) => {
+        if (e.target !== tasteInput) tasteInput = null;
+      }, true);
+      root.addEventListener('focusin', (e) => {
+        if (e.target !== tasteInput) tasteInput = null;
+      });
       const style = el('style');
       style.textContent = CSS;
       wrap = el('div', { class: 'root', 'data-theme': 'dark' });
@@ -5039,7 +5941,7 @@ ${ink}${clear}`;
       seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Feed' });
       segThumb = el('span', { class: 'thumb', 'aria-hidden': 'true' });
       seg.append(segThumb);
-      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic · X’s order', P.related], ['tailored', 'Tailored', 'Tailored · ranked on this device', P.tailored], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
+      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic · X’s order', P.related], ['tailored', 'Tailored', 'Tailored · ranked on this device', P.chili], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
         const b = el('button', { type: 'button', role: 'radio', 'data-mode': mode, 'data-tip': tip, 'aria-label': label, 'aria-checked': 'false' }, svg(icon));
         b.onclick = () => switchFeed(mode);
         seg.append(b);
@@ -5050,7 +5952,7 @@ ${ink}${clear}`;
       boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'More like this in Tailored (private, not a like on X)', 'data-tip': 'More like this · private, not a like on X' }, svg(P.plus));
       boostLikeBtn.onclick = () => {
         // Only Tailored learns from it; nothing is pressed or sent on X.
-        if (feedNow() === 'tailored') { tailored.acted('like-plus'); toast('Noted: more like this (only here)', '', 'tailored'); }
+        if (feedNow() === 'tailored') { tailored.acted('like-plus'); toast('Taste boosted', '', 'tailored'); }
         syncActions();
       };
       markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
@@ -5059,12 +5961,13 @@ ${ink}${clear}`;
       rtBtn.onclick = () => toggleAction('repost');
       talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'false' });
       talkBtn.onclick = () => toggleComments();
-      moreBtn = iconButton('more', 'Super Like', 'Super Like   +', P.more, { class: 'ib act more', hidden: '' });
+      const moreTip = 'Super Like · wheel down to download and skip';
+      moreBtn = iconButton('more', 'Super Like', moreTip, P.more, { class: 'ib act more', hidden: '' });
       moreBtn.onclick = () => tailored.more();
       lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
       for (const b of [moreBtn, lessBtn]) b.append(el('span', { class: 'dot', 'aria-hidden': 'true' }));
-      tasteBtn = iconButton('taste', 'Your taste: tags and searches', 'Your taste', P.taste, { class: 'ib act taste', hidden: '', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'taste' });
+      tasteBtn = iconButton('taste', 'Taste Console', 'Taste Console', P.chili, { class: 'ib act taste', hidden: '', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'taste-console' });
       tasteBtn.onclick = () => toggle('taste');
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
@@ -5096,7 +5999,17 @@ ${ink}${clear}`;
 
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
       // Taste tunes the whole Tailored feed: it sits with the feed switch, not with the clip's actions
-      rail.append(grip, seg, tasteBtn, sep(), likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      const clipActions = [likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn];
+      const downloadBtn = iconButton('download', 'Download current clip', 'Download current clip', P.download);
+      if (nativeDownloads || managedDownload) {
+        bindDownload(downloadBtn, false, managedDownload);
+        bindDownload(moreBtn, true, managedDownload);
+      } else {
+        downloadBtn.onclick = downloadInUserscript;
+        wheelSteps(moreBtn, (direction, event) => { if (direction > 0) downloadInUserscript(event, true); });
+      }
+      clipActions.push(downloadBtn);
+      rail.append(grip, seg, tasteBtn, sep(), ...clipActions, moreBtn, lessBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
 
       // hide button (E), just below the rail; the controls hide into it
@@ -5173,8 +6086,23 @@ ${ink}${clear}`;
       };
       speedValue = el('span', { class: 'mv' });
       lookValue = el('span', { class: 'mv' });
-      paletteValue = el('span', { class: 'mv' });
       qualityValue = el('span', { class: 'mv' });
+      overlayRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
+        svg(P.eye), el('span', { class: 'mt' }, 'X overlay on click'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      overlayRow.onclick = () => {
+        settings.xOverlay = !settings.xOverlay;
+        if (!settings.xOverlay) keepXUiHidden();
+        saveSettings();
+        syncPanel();
+      };
+      resolutionRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', hidden: '' },
+        svg(P.bars), el('span', { class: 'mt' }, 'Resolution popup'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      resolutionRow.onclick = () => {
+        settings.resolutionNotice = !settings.resolutionNotice;
+        if (!settings.resolutionNotice && toastEl.dataset.resolution) toastEl.hidden = true;
+        saveSettings();
+        syncPanel();
+      };
       skipRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.repeat), el('span', { class: 'mt' }, 'More discovery'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       skipRow.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); };
@@ -5185,7 +6113,7 @@ ${ink}${clear}`;
         svg(P.text), el('span', { class: 'mt' }, 'Caption box'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       capRow.onclick = () => toggleCaption();
       brightRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
-        svg(P.pin), el('span', { class: 'mt' }, 'Pinned box always awake'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+        svg(P.pin), el('span', { class: 'mt' }, 'Keep pinned box bright'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       brightRow.onclick = () => { settings.capBright = !settings.capBright; saveSettings(); syncPanel(); if (capGroup && !capGroup.hidden) capShow(); };
       tipsRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.tip), el('span', { class: 'mt' }, 'Tooltips'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
@@ -5196,6 +6124,17 @@ ${ink}${clear}`;
       themeRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.sun), el('span', { class: 'mt' }, 'Light mode'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       themeRow.onclick = () => { settings.theme = settings.theme === 'light' ? 'dark' : 'light'; saveSettings(); syncLook(); syncPanel(); };
+      glassOpacityInput = el('input', { id: 'glass-opacity', type: 'range', min: '25', max: '100', step: '1' });
+      glassOpacityOutput = el('output', { for: 'glass-opacity' });
+      glassOpacityRow = el('div', { class: 'glass-opacity' },
+        el('label', { for: 'glass-opacity' }, 'Glass opacity'), glassOpacityOutput, glassOpacityInput);
+      glassOpacityInput.addEventListener('input', () => {
+        settings.glassOpacity = Number(glassOpacityInput.value);
+        syncGlassOpacity();
+        syncTheme();
+        if (commentsOpen) paintDrawer();
+      });
+      glassOpacityInput.addEventListener('change', saveSettings);
       const sizeStep = (d) => () => {
         const i = clamp(TEXT_SCALES.indexOf(settings.size) + d, 0, TEXT_SCALES.length - 1);
         settings.size = TEXT_SCALES[i];
@@ -5211,37 +6150,22 @@ ${ink}${clear}`;
       sizePlus.onclick = sizeStep(1);
       const sizeRow = el('div', { class: 'menurow', role: 'group', 'aria-label': 'Text size' },
         svg(P.size), el('span', { class: 'mt' }, 'Size'), el('span', { class: 'tsz' }, sizeMinus, el('span', { class: 'aa', 'aria-hidden': 'true' }, 'aA'), sizeLabel, sizePlus));
-      const clearValue = el('span', { class: 'mv' });
-      const clearRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.tailored), el('span', { class: 'mt' }, 'Reset all Tailored taste'), clearValue);
-      let clearArmed = 0;
-      clearRow.onclick = () => {
-        if (Date.now() - clearArmed > 4000) {
-          clearArmed = Date.now();
-          clearValue.textContent = 'Again: wipes everything';
-          setTimeout(() => { clearValue.textContent = ''; }, 4000);
-          return;
-        }
-        clearArmed = 0;
-        clearValue.textContent = '';
-        tailored.clear();
-        toast('Tailored taste wiped in every tab: starting new', '', 'tailored');
-      };
       const keysRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.keys), el('span', { class: 'mt' }, 'Help & shortcuts'), el('span', { class: 'mv' }, 'H'));
       keysRow.onclick = () => toggle('help');
       mainView = el('div', {},
         menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
         menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
-        skipRow, barRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), menuRow(P.swatch, 'Tag colors', paletteValue, () => showView('palette')), themeRow, sizeRow, clearRow, keysRow);
+        skipRow, barRow, overlayRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), themeRow, glassOpacityRow, sizeRow, keysRow);
       subTitle = el('span');
       const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
       back.onclick = () => showView('main');
       subList = el('div', { role: 'group' });
       subNote = el('div', { class: 'note', hidden: '' });
-      subView = el('div', { hidden: '' }, back, subList, subNote);
+      subView = el('div', { hidden: '' }, back, subList, subNote, resolutionRow);
       panel.append(mainView, subView);
       // ↑ ↓ move, → opens, ← goes back
       panel.addEventListener('keydown', (e) => {
-        const items = [...panel.querySelectorAll(view === 'main' ? '.menurow' : '.back, .choice')];
+        const items = [...(view === 'main' ? mainView : subView).querySelectorAll(view === 'main' ? '.menurow' : '.back, .choice, .menurow:not([hidden])')];
         const i = items.indexOf(origin(e));
         if (e.key === 'ArrowLeft' && view !== 'main') { e.preventDefault(); e.stopPropagation(); return showView('main'); }
         if (e.key === 'ArrowRight' && view === 'main' && i >= 0 && i < 2) { e.preventDefault(); e.stopPropagation(); return items[i].click(); }
@@ -5289,10 +6213,19 @@ ${ink}${clear}`;
       const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
       const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, C: P.creator, '+  −': P.tailored, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
+      const shortcuts = el('button', { class: 'menurow', type: 'button', role: 'switch', 'aria-checked': String(settings.shortcuts) },
+        svg(P.keys), el('span', { class: 'mt' }, 'Enable keyboard shortcuts'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      const helpFoot = el('p', { class: 'foot' });
+      const syncShortcuts = () => {
+        shortcuts.setAttribute('aria-checked', String(settings.shortcuts));
+        helpFoot.textContent = settings.shortcuts ? 'H, Esc or a click outside closes this' : 'Esc or a click outside closes this';
+      };
+      shortcuts.onclick = () => { settings.shortcuts = !settings.shortcuts; saveSettings(); syncShortcuts(); };
+      syncShortcuts();
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
-          el('div', {}, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
+          el('div', {}, shortcuts, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
           el('div', {},
             part('Scroll wheel', [
               [P.down, 'On the video', 'One video per flick'],
@@ -5303,9 +6236,9 @@ ${ink}${clear}`;
             ]),
             part('Feeds', [
               [P.related, 'Algorithmic', 'X picks videos like this'],
-              [P.tailored, 'Tailored', 'X’s videos re-ranked here by your Super Likes (+) and Less (−)'],
+              [P.chili, 'Tailored', 'X’s videos re-ranked here by your Super Likes (+) and Less (−)'],
               [P.creator, 'Creator', 'This account’s feed, then back'],
-              [P.repeat, 'More discovery', 'On: no repeats, seen clips move back. Off: fewer repeats, never twice in a feed'],
+              [P.repeat, 'More discovery', 'On: moves back or skips recognized repeats. Off: filters known queue duplicates.'],
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],
@@ -5320,9 +6253,11 @@ ${ink}${clear}`;
               [P.line, 'Time, when hidden', 'Click to bring back'],
               [P.power, 'Power on or off', 'Controls off, X’s own viewer'],
             ]))),
-        el('p', { class: 'foot' }, 'H or a click outside closes this'));
+        helpFoot);
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
+      clipSource = el('div', { class: 'toast clip-source', role: 'status', hidden: '' },
+        svg(P.x), el('span', {}, 'Picked by X'));
 
       // caption box
       capAv = el('img', { class: 'capav', alt: '', hidden: '' });
@@ -5333,6 +6268,7 @@ ${ink}${clear}`;
         saveSettings();
         capPin.setAttribute('aria-pressed', String(settings.capPinned));
         capPin.dataset.tip = settings.capPinned ? 'Unpin' : 'Pin';
+        syncCaption();
         capShow();
       };
       const capOff = iconButton('capoff', 'Turn the caption box off', 'Turn off   D', P.hide, { class: 'ib small' });
@@ -5491,8 +6427,19 @@ ${ink}${clear}`;
       addEventListener('blur', capEnd);
       addEventListener('resize', placeCap);
       guide = el('div', { class: 'guide', hidden: '', 'aria-hidden': 'true' });
-      tastePop = el('div', { class: 'pop panel tastebox', id: 'taste', role: 'dialog', 'aria-label': 'Your taste', hidden: '', tabindex: '-1' });
-      wrap.append(startBtn, seekBar, capGroup, rail, pill, volPop, panel, tastePop, help, guide, toastEl);
+      tastePop = el('div', { class: 'pop panel tastebox', id: 'taste-console', role: 'dialog', 'aria-label': 'Taste Console', hidden: '', tabindex: '-1' });
+      tastePop.addEventListener('wheel', wheelTaste, { passive: false });
+      tastePop.addEventListener('pointerout', leaveWheelTaste);
+      tastePop.addEventListener('pointerover', (event) => {
+        if (wheelTasteTune && tagTuneKey(event.target) === wheelTasteTune) clearTimeout(wheelTasteClose);
+      });
+      tasteSettings = el('div', { class: 'pop panel taste-settings', id: 'taste-settings', role: 'dialog', 'aria-label': 'Taste settings', hidden: '' });
+      // A click back in Taste closes the sibling panel after the clicked control can run.
+      tastePop.addEventListener('click', (e) => {
+        if (tasteSettings.hidden || e.target.closest('#taste-cog')) return;
+        window.setTimeout(() => closeTasteSettings(false), 0);
+      }, true);
+      wrap.append(startBtn, seekBar, capGroup, rail, pill, volPop, panel, tastePop, tasteSettings, help, guide, toastEl, clipSource);
       syncTheme();
       syncVolume();
       syncPanel();
@@ -5521,14 +6468,25 @@ ${ink}${clear}`;
       return host;
     }
 
+    function paintPalette(node, id) {
+      const [, start, end] = Object.hasOwn(TOKENS.tastePalettes, id) ? TOKENS.tastePalettes[id] : TOKENS.tastePalettes.neon;
+      node.style.setProperty('--taste-start', start);
+      node.style.setProperty('--taste-end', end);
+    }
     function syncTheme() {
+      if (wrap && wrap.dataset.palette !== settings.tastePalette) {
+        paintPalette(wrap, settings.tastePalette);
+        wrap.dataset.palette = settings.tastePalette;
+      }
+      const opacity = `${settings.glassOpacity}%`;
+      if (wrap && wrap.style.getPropertyValue('--glass-opacity') !== opacity) wrap.style.setProperty('--glass-opacity', opacity);
       const theme = settings.look === 'minimal' ? 'dark' : settings.theme;
       if (wrap && wrap.dataset.theme !== theme) wrap.dataset.theme = theme;
     }
 
     const TOAST_ICON = {
       repeat: P.repeat, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
-      related: P.related, creator: P.creator, line: P.line, tailored: P.tailored, more: P.more, less: P.less,
+      related: P.related, creator: P.creator, line: P.line, tailored: P.tailored, more: P.more, less: P.less, download: P.download,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
     // Start button placement.
@@ -5643,9 +6601,10 @@ ${ink}${clear}`;
     function syncCaption() {
       if (!capGroup) return;
       const id = currentTweetId();
-      const runs = settings.capOn && !commentsOpen && id ? postRuns(id) : []; // the comments take its place
+      const show = settings.capOn && (settings.capPinned || !commentsOpen);
+      const runs = show && id ? postRuns(id) : [];
       const text = runs.map((r) => r.text).join('');
-      const key = `${id}|${settings.capOn}|${commentsOpen}|${!!text}`;
+      const key = `${id}|${show}|${!!text}`;
       if (key === capFor) return;
       capFor = key;
       capBox.hidden = !text;
@@ -5669,14 +6628,33 @@ ${ink}${clear}`;
       capShow();
     }
 
+    let sourcePost = null;
+    let sourceTimer;
+    function syncClipSource() {
+      if (!clipSource) return;
+      const id = settings.tips && live() && feedNow() === 'tailored' ? currentTweetId() : null;
+      const picked = id && tailored.why?.get(id) === 'x' ? id : null;
+      if (picked === sourcePost) return;
+      sourcePost = picked;
+      clearTimeout(sourceTimer);
+      clipSource.hidden = !picked;
+      if (picked) sourceTimer = setTimeout(() => { clipSource.hidden = true; }, 1800);
+    }
+
     let toastTimer;
-    function showToast(text, icon) {
+    function showToast(text, icon, downloadPostUrl, resolution) {
       if (!toastEl) return;
       const parts = [el('span', {}, text)];
       if (TOAST_ICON[icon]) parts.unshift(svg(TOAST_ICON[icon], icon));
+      if (downloadPostUrl) parts.push(el('a', { href: downloadPostUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open for DownloadHelper'));
+      toastEl.classList.toggle('download-handoff', !!downloadPostUrl);
+      if (resolution) {
+        toastEl.dataset.resolution = resolution;
+      } else delete toastEl.dataset.resolution;
       toastEl.replaceChildren(...parts);
       toastEl.classList.remove('out');
       toastEl.hidden = false;
+      if (resolution) toastEl.getAnimations().forEach((animation) => { animation.currentTime = 0; });
       wrap.classList.add('toasting');
       // beside the controls in the feed, above the start button outside it
       const anchor = inViewer() ? shown() : startBtn?.classList.contains('on') ? startBtn : null;
@@ -5687,8 +6665,11 @@ ${ink}${clear}`;
       let top = 18;
       if (a && inViewer()) {
         const right = a.left + a.width / 2 > innerWidth / 2;
-        left = right ? a.left - w - 10 : a.right + 10;
-        top = a.top + a.height / 2 - h / 2;
+        const play = icon === 'speed' && playBtn?.getClientRects().length ? playBtn.getBoundingClientRect() : null;
+        const gap = play ? 7 : 10;
+        left = right ? a.left - w - gap : a.right + gap;
+        const row = play ?? a;
+        top = row.top + row.height / 2 - h / 2;
       } else if (a) {
         left = a.right - w;
         top = a.top - h - 10;
@@ -5699,11 +6680,12 @@ ${ink}${clear}`;
       toastTimer = setTimeout(() => {
         toastEl.classList.add('out');
         toastTimer = setTimeout(() => { toastEl.hidden = true; wrap.classList.remove('toasting'); }, 260);
-      }, 2200);
+      }, downloadPostUrl ? 12000 : 2200);
     }
 
     return {
       build,
+      syncResolution,
       introGuide,
       showToast,
       syncCaption,
@@ -5727,9 +6709,10 @@ ${ink}${clear}`;
       syncCollapsed,
       syncProgress,
       syncFeed,
+      syncClipSource,
       pulseTailored,
       noteDot,
-      refreshTaste,
+      refreshTaste, editingTaste, closeTopMenu,
       syncActions,
       syncComments: () => talkBtn?.setAttribute('aria-pressed', String(commentsOpen)),
       placeCap,
@@ -5812,8 +6795,10 @@ ${ink}${clear}`;
       ui.syncCaption();
       captionsOff();
     }
+    ui.syncClipSource();
+    ui.syncResolution();
     if (now) syncComments();
-    if (now && !wasInViewer) { wake(); ui.introGuide(); toggleComments(false); }
+    if (now && !wasInViewer) { if (!settings.off) keepXUiHidden(); wake(); ui.introGuide(); toggleComments(false); }
     if (wasInViewer && !now) {
       xUiGuard(false);
       // Left the feed: refresh the width now and while X re-lays out the page.

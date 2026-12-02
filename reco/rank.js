@@ -6,10 +6,8 @@
 //         + creator topic + community topic (inferred, below)
 // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
 // bands: the Clip length choice, a bitmask over BANDS (0 = any length).
-// The last band is "and over": alone it means 10 min and more; with shorter
-// bands it also lets in every clip longer than the longest one picked
-// (expandBands). Clips outside the chosen bands are left out (fitsLength);
-// when none of the chosen length is left, the nearest bands come first.
+// Clips outside the chosen bands are left out (fitsLength); when none of the
+// chosen length is left, the nearest bands come first (lengthFit).
 // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
 // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
 // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
@@ -45,23 +43,14 @@ const XVSRank = (() => {
   // 1 under 6 hours old, then halves every 24 hours.
   const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (24 * HOUR)));
   // Clip length bands (ms, upper bounds): under 30 s, 30-60 s, 1-3 min,
-  // 3-10 min, and over (10 min and more: X allows hours-long videos).
-  const BANDS = [3e4, 6e4, 18e4, 6e5, Infinity];
-  const OVER = 1 << (BANDS.length - 1);
+  // 3-10 min, 10-30 min, 30 min and more (X allows hours-long videos).
+  const BANDS = [3e4, 6e4, 18e4, 6e5, 18e5, Infinity];
   const bandOf = (dur) => BANDS.findIndex((b) => dur < b);
-  // "and over" with shorter bands: every band above the longest one picked.
-  const expandBands = (bands) => {
-    bands |= 0;
-    if (!(bands & OVER) || !(bands & (OVER - 1))) return bands;
-    const top = 31 - Math.clz32(bands & (OVER - 1));
-    return bands | (((1 << BANDS.length) - 1) & ~((2 << top) - 1));
-  };
   // In a chosen band, or of unknown length (kept: X didn't say).
-  const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(expandBands(bands) & (1 << bandOf(dur)));
+  const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(bands & (1 << bandOf(dur)));
   // Bands between a clip and the nearest chosen band (0 inside; 0 unknown).
   const bandDistance = (dur, bands) => {
     if (!bands || !(dur > 0)) return 0;
-    bands = expandBands(bands);
     const b = bandOf(dur);
     let d = Infinity;
     for (let i = 0; i < BANDS.length; i++) if (bands & (1 << i)) d = Math.min(d, Math.abs(i - b));
@@ -162,6 +151,6 @@ const XVSRank = (() => {
     };
   }
 
-  return { WEIGHTS, PREFS, BANDS, OVER, bandOf, expandBands, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
+  return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
 })();
 if (typeof module !== 'undefined') module.exports = XVSRank;

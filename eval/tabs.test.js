@@ -51,7 +51,8 @@ test('a clear in another tab empties this one too', () => {
 
 test('junk in storage is cleaned', () => {
   const s = savedShape({ typed: ['ok', 7, ''], levels: { ok: 99 }, mix: 'wild', explore: 'x', bands: 99, age: null, hiddenNames: { x: 'bad name!' }, hidden: ['x'] });
-  assert.deepStrictEqual([s.typed, s.levels, s.explore, s.bands, s.age, s.hiddenNames], [['ok'], {}, 0.5, 0, 0.5, {}]);
+  assert.deepStrictEqual([s.typed, s.levels, s.explore, s.bands, s.age, s.hiddenNames], [['ok'], {}, 0.5, 0, 0.75, {}]);
+  assert.equal(S({ age: 0.5 }).age, 0.5);
 });
 
 test('Less strengths and locks are saved and merged like More strengths', () => {
@@ -66,10 +67,17 @@ test('Less strengths and locks are saved and merged like More strengths', () => 
 });
 
 test('the 1.0.47-1.0.53 length slider carries over as bands', () => {
-  assert.deepStrictEqual([-1, -0.5, 0, 0.5, 1].map((len) => savedShape({ len }).bands), [0b11, 0, 0, 0, 0b11110]);
+  assert.deepStrictEqual([-1, -0.5, 0, 0.5, 1].map((len) => savedShape({ len }).bands), [0b11, 0, 0, 0, 0b111110]);
   assert.strictEqual(savedShape({ len: 1, bands: 4 }).bands, 4); // a saved choice wins
 });
 
-test('1.0.54-1.0.58 10-30 min and 30+ min become "and over"', () => {
-  assert.deepStrictEqual([0b010000, 0b100000, 0b110000, 0b101000, 0b000100].map((bands) => savedShape({ bands }).bands), [0b10000, 0b10000, 0b10000, 0b11000, 0b100]);
+test('a stale edit cannot remove, move or reweight a tag locked in another tab', () => {
+  const base = S({ typed: ['guitar'], levels: { guitar: 7 } });
+  const mine = S({ lessWords: ['guitar'], lessLevels: { guitar: 2 } });
+  const theirs = S({ typed: ['guitar'], levels: { guitar: 7 }, locked: ['guitar'] });
+  const result = mergeSaved(base, mine, theirs);
+  assert.deepStrictEqual(result.typed, ['guitar']);
+  assert.deepStrictEqual(result.lessWords, []);
+  assert.deepStrictEqual(result.locked, ['guitar']);
+  assert.strictEqual(result.levels.guitar, 7);
 });

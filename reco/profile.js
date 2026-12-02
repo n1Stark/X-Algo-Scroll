@@ -20,6 +20,7 @@ const XVSProfile = (() => {
   const PASSIVE_CAP = 0.5; // a Super Like is 1
   const CURIOUS_CAP = 0.1;
   const CREATOR_PASSIVE_CAP = 0.15;
+  const STACK_SHARE = 0.35; // extra actions on one post reinforce the strongest signal
   const MAX_POSTS = 200;
   // kind: [class, topic amount, creator delta]
   const EFFECT = {
@@ -55,6 +56,8 @@ const XVSProfile = (() => {
     let miss = 1;
     let curious = 0;
     let cr = 0;
+    let strongestTopic = 0;
+    let strongestCreator = 0;
     let neg = 0;
     let negCr = 0;
     for (const k in e.ev) {
@@ -62,12 +65,25 @@ const XVSProfile = (() => {
       const [cls, t, c] = EFFECT[k];
       const s = e.ev[k];
       if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
+      if (t > 0) {
+        strongestTopic = Math.max(strongestTopic, cls === 'curious' ? Math.min(CURIOUS_CAP, t * s) : t * s);
+        strongestCreator = Math.max(strongestCreator, c * s);
+      }
     }
     // Like + counts as a like (also without a like on X: it is private) plus a little more.
-    if (e.ev['like-plus'] && !e.ev.like) cr += EFFECT.like[2] * e.ev['like-plus'];
-    const pos = Math.min(PASSIVE_CAP, Math.max(e.ev['like-plus'] ? EFFECT.like[1] : 0, 1 - miss + Math.min(CURIOUS_CAP, curious)))
-      + EFFECT['like-plus'][1] * (e.ev['like-plus'] || 0);
-    if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
+    const boost = e.ev['like-plus'] || 0;
+    const likeFloor = boost ? EFFECT.like[1] : 0;
+    if (boost && !e.ev.like) {
+      const creatorLike = EFFECT.like[2] * boost;
+      cr += creatorLike;
+      strongestCreator = Math.max(strongestCreator, creatorLike);
+    }
+    const topicBase = Math.min(PASSIVE_CAP, Math.max(likeFloor, strongestTopic));
+    const combinedTopic = Math.min(PASSIVE_CAP, Math.max(likeFloor, 1 - miss + Math.min(CURIOUS_CAP, curious)));
+    const pos = topicBase + STACK_SHARE * Math.max(0, combinedTopic - topicBase) + EFFECT['like-plus'][1] * boost;
+    const creatorBase = Math.min(CREATOR_PASSIVE_CAP, strongestCreator);
+    const creator = creatorBase + STACK_SHARE * (Math.min(CREATOR_PASSIVE_CAP, cr) - creatorBase);
+    if (pos > 0) return { topic: pos, creator };
     return { topic: neg, creator: negCr };
   }
 

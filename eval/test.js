@@ -204,6 +204,19 @@ test('stacked actions on one post are one bounded piece of evidence; Super Like 
   assert.ok(match(q, c, recs.a1).liked > match(p, c, recs.a1).liked);
   assert.ok(P.value(p.posts.get('a0')).creator <= 0.15 + 1e-9);
 });
+test('secondary actions add only part of their earlier same-clip weight', () => {
+  const p = P.create();
+  const { c, recs } = world();
+  const rec = recs.a0;
+  P.feedback(p, rec, 'like', c);
+  assert.equal(P.value(p.posts.get(rec.id)).topic, 0.35);
+  P.feedback(p, rec, 'watched', c);
+  const stacked = P.value(p.posts.get(rec.id));
+  assert.ok(Math.abs(stacked.topic - (0.35 + (0.65 * 0.1 * 0.35))) < 1e-8);
+  assert.ok(Math.abs(stacked.creator - (0.1 + 0.03 * 0.35)) < 1e-8);
+  P.feedback(p, rec, 'like-plus', c);
+  assert.ok(Math.abs(P.value(p.posts.get(rec.id)).topic - stacked.topic - 0.05) < 1e-8);
+});
 test('duplicate observations count once', () => {
   const { c, recs } = world();
   const one = P.create();
@@ -541,28 +554,16 @@ test('Less words take a 1-10 strength like More tags', () => {
 
 test('Clip length bands: chosen lengths only, unknown kept, nearest band first when none fit', () => {
   const { fitsLength, lengthFit, bandOf } = E.rank;
-  assert.deepStrictEqual([10e3, 45e3, 120e3, 300e3, 900e3, 3600e3].map(bandOf), [0, 1, 2, 3, 4, 4]);
-  const mid = 0b01100; // 1-3 min and 3-10 min
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 300e3, 900e3, 3600e3].map(bandOf), [0, 1, 2, 3, 4, 5]);
+  const mid = 0b001100; // 1-3 min and 3-10 min
   assert.deepStrictEqual([10e3, 45e3, 120e3, 300e3, 900e3, 3600e3, 0].map((d) => fitsLength(d, mid)), [false, false, true, true, false, false, true]);
   assert.ok([10e3, 3600e3].every((d) => fitsLength(d, 0))); // any
-  assert.deepStrictEqual([10e3, 45e3, 120e3, 900e3, 3600e3, 0].map((d) => lengthFit(d, mid)), [-2, -1, 0, -1, -1, 0]);
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 900e3, 3600e3, 0].map((d) => lengthFit(d, mid)), [-2, -1, 0, -1, -2, 0]);
   const c = E.features.corpus();
   const p = E.profile.create();
   const rec = (id, dur) => E.features.extract({ id, creator: id, text: 'restoring an old motorcycle engine', form: { dur } }, c);
-  const ctx = E.rank.context(p, c, 1, 12, undefined, { bands: 0b10000, age: 1 }); // and over (10 min +)
-  assert.ok(E.rank.score(ctx, rec('a', 300e3)).total > E.rank.score(ctx, rec('b', 10e3)).total); // nearer first
-});
-
-test('"and over": alone 10+ min; with shorter lengths, anything longer than the longest picked', () => {
-  const { fitsLength, expandBands, OVER } = E.rank;
-  const durs = [10e3, 45e3, 120e3, 300e3, 900e3, 3600e3];
-  assert.strictEqual(OVER, 0b10000);
-  assert.deepStrictEqual(durs.map((d) => fitsLength(d, OVER)), [false, false, false, false, true, true]);
-  assert.deepStrictEqual(durs.map((d) => fitsLength(d, 0b01000 | OVER)), [false, false, false, true, true, true]); // 3-10 min and longer
-  assert.deepStrictEqual(durs.map((d) => fitsLength(d, 0b00011 | OVER)), [true, true, true, true, true, true]); // up to 60 s and longer
-  assert.deepStrictEqual(durs.map((d) => fitsLength(d, 0b00001 | 0b00100 | OVER)), [true, false, true, true, true, true]); // gaps below the longest stay out
-  assert.deepStrictEqual(durs.map((d) => fitsLength(d, 0b00100)), [false, false, true, false, false, false]); // without it: only that step
-  assert.strictEqual(expandBands(expandBands(0b00010 | OVER)), expandBands(0b00010 | OVER));
+  const ctx = E.rank.context(p, c, 1, 12, undefined, { bands: 0b100000, age: 1 }); // 30 min +
+  assert.ok(E.rank.score(ctx, rec('a', 900e3)).total > E.rank.score(ctx, rec('b', 10e3)).total); // nearer first
 });
 
 test('Learn from comments: your reply always counts; others only for weak captions, shared words, capped', () => {
@@ -597,13 +598,13 @@ test('Learn from comments: your reply always counts; others only for weak captio
 test('Clip length runs out: the nearest length that has clips, never any length', () => {
   const { byLength } = E.rank;
   const r = (id, dur) => ({ id, dur });
-  const pool = [r('a', 10e3), r('b', 45e3), r('c', 400e3), r('d', 150e3), r('e', 0)];
+  const pool = [r('a', 10e3), r('b', 45e3), r('c', 400e3), r('d', 1200e3), r('e', 0)];
   assert.deepStrictEqual(byLength(pool, 0).recs, pool); // any
-  const long = byLength(pool, 0b10000); // 10 min +: none left -> 3-10 min only
-  assert.deepStrictEqual([long.recs.map((x) => x.id), long.nearest], [['c'], true]);
-  const after = byLength(pool.filter((x) => x.id !== 'c'), 0b10000); // then 1-3 min only
-  assert.deepStrictEqual(after.recs.map((x) => x.id), ['d']);
-  const ok = byLength([...pool, r('f', 4000e3)], 0b10000);
+  const long = byLength(pool, 0b100000); // 30+ min: none left -> 10-30 min only
+  assert.deepStrictEqual([long.recs.map((x) => x.id), long.nearest], [['d'], true]);
+  const after = byLength(pool.filter((x) => x.id !== 'd'), 0b100000); // then 3-10 min only
+  assert.deepStrictEqual(after.recs.map((x) => x.id), ['c']);
+  const ok = byLength([...pool, r('f', 4000e3)], 0b100000);
   assert.deepStrictEqual([ok.recs.map((x) => x.id), ok.nearest], [['f'], false]);
   assert.deepStrictEqual(byLength([r('e', 0)], 0b1).recs.map((x) => x.id), ['e']); // no lengths known at all: kept
 });

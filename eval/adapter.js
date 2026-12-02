@@ -3,6 +3,7 @@
 //   node eval/adapter.js
 const fs = require('fs');
 const assert = require('assert');
+const { webcrypto } = require('node:crypto');
 const src = fs.readFileSync(process.argv[2] || require('path').join(__dirname, '..', 'x-vibe-scroll.user.js'), 'utf8').split('\n');
 const find = (re) => src.findIndex((l) => re.test(l));
 const reco = src.slice(find(/\/\/ <reco> generated/), find(/\/\/ <\/reco>/)).join('\n');
@@ -11,11 +12,12 @@ const search = src.slice(find(/^  \/\/ Candidate discovery for Tailored/), find(
 const tickPrefix = src.slice(find(/^  function tick\(\)/), find(/^    if \(now && !settings.off\)/)).join('\n') + '\n}';
 const store = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
 const env = {
-  localStorage: store(), sessionStorage: store(), toasts: [], steps: 0, cur: '1', video: null, fetches: [], fetchImpl: null, viewer: true, feed: 'tailored', now: Date.now(),
+  localStorage: store(), sessionStorage: store(), crypto: webcrypto, toasts: [], steps: 0, cur: '1', video: null, fetches: [], fetchImpl: null, viewer: true, feed: 'tailored', now: Date.now(),
 };
 const code = `
 const Date = class extends globalThis.Date { static now() { return env.now; } };
 const localStorage = env.localStorage, sessionStorage = env.sessionStorage;
+const crypto = env.crypto;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const settings = { feed: 'tailored', off: false };
 const toast = (...a) => env.toasts.push(a[0]);
@@ -37,8 +39,8 @@ ${adapter}
 ${search}
 let ticks = 0; const hopping = () => false;
 ${tickPrefix}
-return { tailored, xSearch, XVSProfile, XVSFeatures, retryMs, settings, tick, documentHidden: (v) => { document.hidden = v; } };`;
-const { tailored, xSearch, XVSProfile, XVSFeatures, retryMs, settings, tick, documentHidden } = new Function('env', code)(env);
+return { tailored, xSearch, XVSProfile, XVSFeatures, retryMs, effectiveBands, settings, tick, documentHidden: (v) => { document.hidden = v; } };`;
+const { tailored, xSearch, XVSProfile, XVSFeatures, retryMs, effectiveBands, settings, tick, documentHidden } = new Function('env', code)(env);
 const tw = (id, creator, text, fav = false) => ({ entryId: `tweet-${id}`, sortIndex: String(9e15 - id), content: { itemContent: { tweet_results: { result: { __typename: 'Tweet', rest_id: String(id),
   core: { user_results: { result: { rest_id: creator, core: { screen_name: `h${creator}` } } } },
   legacy: { full_text: text, lang: 'en', created_at: new Date().toUTCString(), favorited: fav, user_id_str: creator, entities: {}, extended_entities: { media: [{ type: 'video', video_info: { duration_millis: 30000 }, original_info: { width: 720, height: 1280 } }] } } } } } } });
@@ -188,56 +190,99 @@ env.fetchImpl = async (url, init) => {
   const p2 = tailored.rewrite({ data: { timeline: { instructions: [{ entries: [vid(tw(810, 'd', 'repost of two'), 'M2'), vid(tw(811, 'e', 'repost of one'), 'M1'), vid(tw(812, 'f', 'fresh'), 'M9')] }] } } });
   const ids2 = p2.data.timeline.instructions[0].entries.map((e) => e.entryId);
   assert.deepStrictEqual(ids2, ['tweet-812'], `reposted videos are repeats: ${ids2}`);
-  // Learn from comments: off = loaded comments change nothing; on = a weak-caption clip
-  // gains the words several comments share, and your reply's words.
+  // Only the user’s own reply text can add topic evidence.
   const slot = (w) => XVSFeatures.hash(w) & (XVSFeatures.DIM - 1);
   const reply = (id, to, text) => ({ __typename: 'Tweet', rest_id: String(id), legacy: { full_text: text, in_reply_to_status_id_str: String(to), entities: {} } });
   tailored.rewrite({ data: { timeline: { instructions: [{ entries: [tw(820, 'g', '🔥'), tw(821, 'h', 'x')] }] } } });
   const detail = { data: { threaded_conversation: [reply(830, 820, '@hg the lava glow'), reply(831, 820, 'lava again'), reply(832, 820, 'lava lake')] } };
-  settings.learnComments = false;
+  settings.learnReplies = false;
   tailored.capture(detail);
   assert.ok(!tailored.pool.get('820').rec.slots.includes(slot('lava')), 'off: comments ignored');
-  settings.learnComments = true;
+  settings.learnReplies = true;
   tailored.capture(detail);
-  assert.ok(tailored.pool.get('820').rec.slots.includes(slot('lava')), 'on: shared comment words added');
+  assert.ok(!tailored.pool.get('820').rec.slots.includes(slot('lava')), 'on: other people’s comments still ignored');
   assert.ok(!tailored.pool.get('820').rec.slots.includes(slot('glow')), 'one comment only: left out');
   tailored.capture({ data: { create_tweet: { tweet_results: { result: reply(840, 821, '@hh basalt columns') } } } });
   assert.ok(tailored.pool.get('821').rec.slots.includes(slot('basalt')), 'your reply words added');
   assert.ok(XVSProfile.view(tailored.profile).liked[slot('basalt')] > 0, 'and the reply evidence uses them');
-  settings.learnComments = false;
-  // Long-video search (beta): picking "and over" queues it; dropping the long lengths removes it.
-  tailored.setPref('bands', 0b10000);
+  settings.learnReplies = false;
+  // Long-video search (beta): picking 30+ min queues it; dropping the long lengths removes it.
+  tailored.setPref('bands', 0b100000);
   assert.ok(xSearch.d.queue.some((e) => e.owners.has('long') && /"full episode"/.test(e.query) && /filter:videos/.test(e.query)), 'long-video search queued');
   tailored.setPref('bands', 0b1);
   assert.ok(!xSearch.d.queue.some((e) => e.owners.has('long')), 'long-video search dropped');
   tailored.setPref('bands', 0);
-  // Lock: a locked tag can't change (strength, move, remove) until unlocked; never trimmed.
-  tailored.addMore('basalt');
-  tailored.adjustTag('basalt', 7);
-  tailored.toggleLock('basalt', 'more');
-  const before = env.toasts.length;
-  tailored.adjustTag('basalt', 2);
-  tailored.removeMore('basalt');
-  tailored.addLess('basalt');
-  assert.ok(tailored.typed.includes('basalt') && tailored.levels.get('basalt') === 7 && !tailored.lessWords.includes('basalt'), 'locked More tag unchanged');
-  assert.strictEqual(env.toasts.length - before, 3, 'each blocked change says why');
-  for (let i = 0; i < 45; i++) tailored.addMore(`filler${i}`);
-  assert.ok(tailored.typed.includes('basalt') && tailored.typed.length === 40, 'locked tag survives the 40-tag cap');
-  assert.ok(tailored.topTags(32).some(([w]) => w === 'basalt'), 'locked tag always listed');
-  tailored.addLess('drama');
-  tailored.adjustLess('drama', 8);
-  tailored.toggleLock('drama', 'less');
-  tailored.adjustLess('drama', 2);
-  tailored.removeLess('drama');
-  tailored.addMore('drama');
-  assert.ok(tailored.lessWords.includes('drama') && tailored.lessLevels.get('drama') === 8 && !tailored.typed.includes('drama'), 'locked Less word unchanged');
-  tailored.toggleLock('basalt', 'more');
-  tailored.toggleLock('drama', 'less');
-  tailored.adjustTag('basalt', 3);
-  tailored.addLess('drama2');
-  tailored.removeLess('drama');
-  assert.ok(tailored.levels.get('basalt') === 3 && !tailored.lessWords.includes('drama'), 'unlocked: changes again');
-  for (let i = 0; i < 45; i++) tailored.removeMore(`filler${i}`);
+  assert.strictEqual(effectiveBands(0b110000), 0b110000);
+  assert.strictEqual(effectiveBands(0b110100), 0b111100);
+  assert.strictEqual(effectiveBands(0b001100), 0b001100);
+  tailored.adjustTag('lock-test', 7);
+  tailored.toggleLock('lock-test', 'more');
+  tailored.adjustTag('lock-test', 3);
+  tailored.addLess('lock-test');
+  tailored.removeMore('lock-test');
+  assert.strictEqual(tailored.levels.get('lock-test'), 7);
+  assert.ok(!tailored.lessWords.includes('lock-test'));
+  assert.strictEqual(tailored.clear(), false);
+  tailored.toggleLock('lock-test', 'more');
+  tailored.adjustTag('lock-test', 3);
+  assert.strictEqual(tailored.levels.get('lock-test'), 3);
+  tailored.addLess('lock-test');
+  tailored.toggleLock('lock-test', 'less');
+  tailored.adjustLess('lock-test', 8);
+  tailored.removeLess('lock-test');
+  tailored.addMore('lock-test');
+  assert.ok(tailored.lessWords.includes('lock-test'));
+  assert.ok(!tailored.typed.includes('lock-test') && !tailored.lessLevels.has('lock-test'));
+  tailored.toggleLock('lock-test', 'less');
+  tailored.removeLess('lock-test');
+  const firstChoices = tailored.choicesNow();
+  assert.strictEqual(tailored.saveProfile(' First '), '');
+  tailored.adjustTag('birds', 8);
+  tailored.toggleLock('birds', 'more');
+  tailored.setPref('age', 0.75);
+  const secondChoices = tailored.choicesNow();
+  assert.strictEqual(tailored.saveProfile('Birding'), '');
+  const otherTab = { ...env, sessionStorage: store() };
+  const peer = new Function('env', code)(otherTab).tailored;
+  peer.init();
+  peer.seeded.add('820');
+  peer.save();
+  const searchWait = xSearch.d.blockedUntil;
+  tailored.shown.add('999');
+  assert.strictEqual(tailored.applyProfile('First'), true);
+  assert.deepStrictEqual(tailored.choicesNow(), firstChoices);
+  assert.ok(tailored.seeded.size === 0 && tailored.lastLess === null);
+  assert.ok(![...tailored.profile.posts.values()].some((entry) => !entry.saved));
+  assert.ok(tailored.shown.has('999'), 'already queued clips stay in repeat history');
+  assert.strictEqual(xSearch.d.blockedUntil, searchWait);
+  peer.save(); // a stale tab must discard its former working choices and session
+  assert.deepStrictEqual(peer.choicesNow(), firstChoices);
+  assert.strictEqual(peer.seeded.size, 0);
+  assert.strictEqual(peer.activeProfile, 'First');
+  assert.strictEqual(tailored.applyProfile('Birding'), true);
+  assert.deepStrictEqual(tailored.choicesNow(), secondChoices);
+  const restored = new Function('env', code)(otherTab).tailored;
+  restored.init(); // a restored tab also rejects evidence from another profile
+  assert.deepStrictEqual(restored.choicesNow(), secondChoices);
+  assert.strictEqual(restored.activeProfile, 'Birding');
+  assert.strictEqual(restored.seeded.size, 0);
+  const birdingStamp = tailored.profileSwitch;
+  tailored.seeded.add('profile-session');
+  assert.ok(tailored.editProfile('Birding', 'first'));
+  assert.strictEqual(tailored.editProfile('Birding', 'Bird watching'), '');
+  assert.strictEqual(tailored.activeProfile, 'Bird watching');
+  assert.strictEqual(tailored.profileSwitch, birdingStamp);
+  restored.syncSaved();
+  assert.strictEqual(restored.activeProfile, 'Bird watching');
+  assert.strictEqual(tailored.applyProfile('Birding'), false);
+  assert.strictEqual(tailored.editProfile('Bird watching'), '');
+  assert.strictEqual(tailored.activeProfile, '');
+  assert.strictEqual(tailored.applyProfile('Bird watching'), false);
+  assert.ok(tailored.seeded.has('profile-session'));
+  assert.deepStrictEqual(tailored.choicesNow(), secondChoices);
+  settings.feed = 'related';
+  assert.strictEqual(tailored.applyProfile('First'), false);
+  assert.deepStrictEqual(tailored.choicesNow(), secondChoices);
   console.log('taste tags:', tailored.topTags(5).map(([w, v]) => `${w}:${v.toFixed(2)}`).join(' '));
   console.log('queries:', xSearch.queries());
   console.log('ADAPTER OK; search calls', calls, 'blocked until +', Math.round((xSearch.d.blockedUntil - Date.now()) / 1000), 's');

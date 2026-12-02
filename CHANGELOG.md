@@ -1,11 +1,112 @@
 # Changelog
 
-## 1.0.59 (2026-12-02, test build)
+## 1.0.80
 
-- Clip length: 10–30 min and 30+ min are one step, **and over**. Alone it means 10 min and more; with shorter steps it also lets in every clip longer than the longest one picked (3–10 min + and over = 3 min and more). The long-video search (beta) runs while it is picked. Saved 10–30 / 30+ choices become "and over".
-- Lock: a locked tag can't change until you unlock it: no strength change, no move to the other list, no ×, no Backspace/Delete, and typing it into the other list is refused with a short notice. Locked tags are never trimmed from the lists (40 More, 20 Less) and always listed.
-- Learn from comments moved to Steer.
-- Settings → **Tag colors**: 14 palettes for the tag glow, strength steps, sliders and switches (Acid, Sunset, Bubblegum, Lava lamp, Deep sea, Toxic, Vaporwave, Candy corn, Martian, Glacier, Mango lassi, Grape soda, Radioactive frog, Mint choc), each with three sample tags. Values live in `TOKENS.palettes`.
+- Fix "X has changed: app state not found" when a script manager sandboxes the userscript (any `@grant` other than none): run in the page through `unsafeWindow` / `GM_addElement`, find X's store from the on-screen video's fiber, and retry briefly before opening.
+- Resolution pop: shows the current clip's resolution (SD, HD, Full HD, 4K colour codes) when it changes. Switch: Settings → Quality → Resolution popup.
+- X's own video overlay stays hidden by default. Settings → X overlay on click restores the old behaviour.
+- Chromium extension: download uses callback-style `chrome.runtime.sendMessage` / `chrome.downloads.download`.
+
+## 1.0.79 (local test build)
+
+- Prefer Tampermonkey's Browser API mode for direct MP4 downloads, so the browser can download large clips to disk. The userscript advances on reported progress or completion.
+
+## 1.0.78 (local test build)
+
+- Offer to open the exact X post for Video DownloadHelper when the userscript finds no direct MP4 or reaches its file size limit.
+
+## 1.0.77 (local test build)
+
+- Default Post age to “Age matters little” when no preference is saved.
+- Enable Super Like download-and-skip in the userscript. Compact the profile selector and shorten the Like + confirmation.
+
+## 1.0.76 (local test build)
+
+- Scroll over a More of or Less of tag to open its strength bar and adjust it one level at a time. Leaving the tag and bar closes it and re-sorts the list.
+
+## 1.0.75 (local test build)
+
+- Add direct MP4 downloading to the userscript without new permissions.
+- Give each steering option a full-width switch row with its explanation below. Anchor the playback-speed popup beside Play.
+- Use a chili icon for Tailored and Taste Console, with a red hover state and a pop when Taste Console opens. The pen toggles profile rename mode.
+
+## 1.0.74 (local test build)
+
+- Use pen and X icons for profile actions. The X asks “Sure?” before removing the saved profile.
+
+## 1.0.73 (local test build)
+
+- Move profile saving, selection, renaming and removal into the themed Steer → Profile menu.
+- Tighten the Taste layout and scale tags down to fit their rows. Track pending Likes per clip when returning to a previously viewed post.
+
+## 1.0.72 (local test build)
+
+- Give Steer and Filter the same width and soften the seek bar at rest and its gradient.
+- Stabilize the Like indicator per clip and reduce the extra weight of stacked Tailored actions.
+
+## 1.0.71 (local test build)
+
+- Remove the download shortcut from the userscript. The Firefox and Chromium extensions retain native download and Super Like download-and-skip.
+
+## 1.0.70 (local extension test build)
+
+- Package the approved viewer for Firefox and Chromium with a native download button. Download uses the matching direct X MP4, at the highest bitrate available in the post's video data.
+- In Tailored, wheel down over Super Like to download and advance after the browser accepts the request. Ordinary Super Like clicks still toggle the mark.
+
+## 1.0.69 (local userscript test build)
+
+- Save named snapshots of Tailored choices in the Taste cog and apply them from Steer. Applying a snapshot starts a fresh learning session.
+- Add a rail shortcut that opens the current X post in a new tab for Video DownloadHelper.
+- Apply the Taste gradient to playback progress, volume, and glass opacity fills. Soften glass edges, text shadows, and text field focus, and improve tag legibility.
+
+## 1.0.68 (local userscript test build)
+
+- Show a brief top-center Picked by X notice for native picks inside Tailored when Tooltips is enabled.
+- Rotate Taste disclosure chevrons to reflect the expanded state.
+
+## 1.0.67 (local userscript test build)
+
+- Default Glass opacity to 40%, strengthen text contrast across Glass looks, and tighten Settings and switch sizing.
+- Paint enabled switches with the current Taste gradient. Keep Like + available with the Tailored rail folded.
+
+## 1.0.66 (local userscript test build)
+
+- Lighten both Glass themes and add a shared live opacity slider. Darken and thin the description glass and make the comments drawer more transparent.
+- Use raised switches and clip-length buttons, add breathing room in Settings and Taste, soften control shadows, and remove the clipped Taste cog tooltip.
+
+## 1.0.65 (local userscript test build)
+
+- Use a shared skeuomorphic glass finish across viewer controls, with raised surfaces and recessed active states.
+- Reduce Taste tag glow intensity by 10%. Keep its settings within the viewport and close the popup when clicking back into the console.
+
+## 1.0.64 (local userscript test build)
+
+- Move Taste settings to a separate cog and popup. Gradient choices preview live beside Steer or Filter.
+- Reduce tag tint and keep Current clip chips in sync with More of. Add a glass edge to the Taste settings controls.
+- Keep pinned descriptions visible when comments open.
+
+## 1.0.63 (local userscript test build)
+
+- Put Taste gradient and full reset under the Taste cog. Collapse More discovery and Use your reply text by default under More steering options.
+- Keep reply-text inference opt-in. Older Learn from comments settings no longer enable it automatically.
+- Describe repeat handling in terms of recognized repeats. Remove persistent tag borders and make higher strength levels more visually distinct.
+
+## 1.0.61 (local userscript test build)
+
+- Use your reply text optionally adds topic evidence from replies you post. Other people’s comment text is ignored.
+- Taste gradients gain saturation and glow across strength levels. Filter collapses Hidden creators behind an expandable count.
+
+## 1.0.60 (local userscript test build)
+
+- Keep Taste tag inputs focused and preserve text across video changes.
+- Add a saved keyboard shortcuts switch to Help. Escape still closes menus.
+
+## 1.0.59 (local userscript test build)
+
+- Move Learn from comments and its explanation into Steer.
+- Add twelve Taste gradients with a sample next to each option in Settings.
+- Replace both long length chips with And over. On its own it prefers ten minutes and up. With another range it also includes all longer ranges.
+- Require unlocking before changing strength, moving, removing or resetting locked Taste tags.
 
 ## 1.0.58 (2026-12-02, test build)
 

@@ -2,7 +2,7 @@
 
 Unlocks X's algorithmic video feed on desktop, with an extensive toolkit for a clean viewer and controls. The feed is in x.com's own web app but is switched off for desktop almost all the time. This script enables it and adds a compact control rail, plus an on-device Tailored feed.
 
-**State:** userscript 1.0.59, Firefox first (tested live), Chromium browsers work too. The extension zips are at 1.0.15 and lag behind (no Tailored feed yet).
+**Local test build:** 1.0.79 includes clip downloads in the userscript and in the Firefox and Chromium extensions. The published links below may point to earlier builds.
 
 ## 📦 Install
 
@@ -14,12 +14,20 @@ A userscript is a bunch of code running on a browser add-on like [Tampermonkey](
 You have a userscript add-on? **[⚡Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
 Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
 
-### - Extension (not recommended, 1.0.15)
+### - Extension
 
 | Browser | Download | Load |
 | --- | --- | --- |
 | 🦊 Firefox 142+ | [firefox.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-firefox.zip) | `about:debugging` → This Firefox → *Load Temporary Add-on* → pick the zip. Gets removed on restart. |
 | 🌐 Chrome / Edge / Brave 111+ | [chromium.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/dist/x-vibe-scroll-chromium.zip) | Unzip → `chrome://extensions` → Developer mode → *Load unpacked* → pick the folder. Gets removed on restart. |
+
+To package the current source, run `tools/package-extensions.ps1`. Use one Vibe Scroll installation per browser profile. If you install the extension, disable the userscript in that profile and reload X.
+
+The rail download button saves the clip on screen when X provides a matching direct MP4. In Tailored, wheel down over **Super Like** to download, mark the clip and advance. The extension advances when its download manager accepts the file.
+
+In Firefox with Tampermonkey, select **Options → Downloads → Download Mode → Browser API**, allow download permission, and make sure `.mp4` is whitelisted. Reload X after changing the setting. The userscript sends the original URL to the browser and advances once Tampermonkey reports progress or completion. When Browser API mode is unavailable, the userscript uses its 128 MiB buffered path.
+
+If the userscript hits its size limit or has no direct MP4, **Open for DownloadHelper** opens the exact X post in a separate tab. Play the clip there if needed, then start the download in the Video DownloadHelper toolbar.
 
 ### ▶️ Use
 
@@ -32,8 +40,8 @@ Click **Scroll mode** when mouse is on a video, or press **V** button on keyboar
 - **Algorithmic feed:** X's own next-video feed for the starting post
 - **Creator feed:** the author's videos, then Algorithmic (**C** switches)
 - **Tailored feed:** X's feed re-ranked on this device toward your taste, with clips found by X's own video search. Learns from Super Like / Less (**+** / **−**), likes, bookmarks, reposts, your replies and what you watch to the end; ranks fresh, fast-rising clips and people you follow higher. What it learns stays in the tab (gone when the tab closes); typed tags, Less words, hidden creators and Mix are saved and shared by your x.com tabs. Details: [docs/TAILORED.md](docs/TAILORED.md)
-- **Taste console** (tag button, Tailored): **Steer** = why the current clip is playing, Your taste ↔ Surprises, More discovery, Learn from comments, More of tags (strength 1–10 and lock: a locked tag can't change until unlocked), tags from this video; **Filter** = clip length (< 30 s … 3–10 min, and over), post age, Less of words (strength 1–10 and lock), hidden creators, live searches. Start over = new session (tags and settings stay). Settings → Reset all Tailored taste wipes everything in every tab; Settings → Tag colors picks the glow palette.
-- **No repeats in Tailored:** clips already served, the same video reposted by another account, and videos you liked on X are not served again.
+- **Taste console** (tag button, Tailored): **Steer** = why the current clip is playing, Your taste ↔ Surprises, More discovery, More of tags (strength 1–10 and lock, under the tag), tags from this video; **Filter** = clip length, age, Less of words (strength 1–10 and lock), hidden creators, live searches. Start over = new session (tags and settings stay). The Taste cog beside Steer and Filter holds the gradient and full reset. Steer’s More steering options disclosure contains More discovery and Use your reply text.
+- **Repeat handling:** More discovery deprioritizes or skips repeats the script recognizes. Repeat detection can miss clips.
 - **Navigation:** wheel (1 flick = 1 video), drag, **↑ / ↓**
 - **Wheel on controls:** play = speed, next = like + move, time = ±2 s, speaker = ±1%
 - **Caption box:** full post text, bold/italic, emoji, #tag and @user links. Fold, pin, move, resize.
