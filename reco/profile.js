@@ -151,6 +151,8 @@ const XVSProfile = (() => {
       liked[slot] = level / 5;
       recent[slot] = level / 5;
     }
+    // ... and the strength of Less words (same 1-10 scale).
+    for (const [slot, level] of p.lessLevels || []) disliked[slot] = level / 5;
     for (const c of p.hidden) creators.set(c, -1);
     p._view = { liked, recent, disliked, creators, mass };
     return p._view;
