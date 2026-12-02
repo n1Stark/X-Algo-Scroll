@@ -24,11 +24,11 @@ Rules for every change to the UI, by any person or agent. Check a change against
 
 ## Theme tokens
 
-All colours, glass, shadows and motion curves live in one place: `const TOKENS` in `x-vibe-scroll.user.js` (search for "Design tokens").
+All colours, glass, shadows, radii and motion curves live in one place: `const TOKENS` in `x-vibe-scroll.user.js` (search for "Design tokens").
 
 | Set | Applies to |
 | --- | --- |
-| `base` | Every look and theme: accents (`heart`, `mark`, `repost`, `warn`), `ink`, halo filters, seek bar, start button, wheel guide, Taste-tag acid palette, motion curves |
+| `base` | Every look and theme: accents (`heart`, `mark`, `repost`, `warn`), `ink`, halo filters, seek bar, start button, wheel guide, Taste-tag acid palette, motion curves, radii |
 | `dark` | Glass, dark theme (the default values of every theme token) |
 | `light` | Glass, light theme |
 | `minimal` | Minimal look (popups, tips, caption) |
@@ -37,6 +37,12 @@ All colours, glass, shadows and motion curves live in one place: `const TOKENS` 
 The CSS between `/* tokens:start */` and `/* tokens:end */` is generated from `TOKENS`; the comments drawer (outside our shadow root) reads the same values. Component CSS uses `var(--token)` only.
 
 Core tokens: `--card` panel fill, `--capcard` caption fill, `--glass` backdrop filter, `--shadow`, `--fg` text and icons, `--muted` secondary text, `--line` separators, `--soft` quiet fill, `--hover` / `--press` button states, `--hero` / `--hero-fg` the play button, `--thumb` feed switch thumb. Optional tokens with fallbacks: `--menu`, `--tip-bg`, `--keycap`, `--tag-bg`, `--seg-bg`, `--seg-thumb`, `--seg-on`.
+
+Radii (scaled with Size): `--r-pill` rail, chips, buttons, inputs · `--r-pop` popups · `--r-row` menu rows · `--r-tag` small tags (caption username). Round icon buttons use `50%`.
+
+Type scale (always `calc(Npx * var(--ts, 1))`): 10 group labels and key caps · 11 hints and secondary text · 11.5 chips and inputs · 12.5 menu rows, caption, toasts · 13 base · 14 help title. Weights: 500 text, 600 buttons/values, 700 labels and titles.
+
+Spacing: 4 px steps × `--cs` (2, 4, 6, 9, 12). Popup padding 4, row padding 9, chip gap 4.
 
 ### Adding or changing a colour
 
@@ -54,6 +60,10 @@ Core tokens: `--card` panel fill, `--capcard` caption fill, `--glass` backdrop f
 | Badges | Absolute on a button's corner, 11 px × size, never in the layout flow. |
 | Toasts | Glass pill near the rail, short text, one icon. |
 | Help / wheel guide | Guide is one high-contrast style on every look (`--guide-*`). |
+
+## Reference screenshots
+
+`docs/design/`: the rail and Taste box in each look (`dark-glass.png`, `light-glass.png`, `minimal.png`). A UI change should still look like these; update them in the same pull request when a change is intended.
 
 ## Before you ship a UI change
 
