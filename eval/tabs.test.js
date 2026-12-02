@@ -1,0 +1,50 @@
+// Saved choices shared by several x.com tabs (three-way merge):
+//   node --test eval/tabs.test.js
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const src = fs.readFileSync(path.join(__dirname, '..', 'x-vibe-scroll.user.js'), 'utf8');
+const a = src.indexOf('  const MIXES = ');
+const b = src.indexOf('\n  }\n', src.indexOf('  function mergeSaved(')) + 4;
+const clean = src.match(/^ {2}const cleanList = .*$/m)[0];
+const { savedShape, mergeSaved } = new Function(`${clean}\n${src.slice(a, b)}\nreturn { savedShape, mergeSaved };`)();
+const S = (o) => savedShape({ typed: [], lessWords: [], hidden: [], ...o });
+
+test('an older tab saving keeps a tag another tab added', () => {
+  const base = S({ typed: ['cats'] });
+  const mine = S({ typed: ['cats'], lessWords: ['spam'] }); // this tab added a Less word
+  const theirs = S({ typed: ['cats', 'dogs'] }); // another tab added dogs
+  const m = mergeSaved(base, mine, theirs);
+  assert.deepStrictEqual(m.typed, ['cats', 'dogs']);
+  assert.deepStrictEqual(m.lessWords, ['spam']);
+});
+
+test('removals in either tab win over stale copies', () => {
+  const base = S({ typed: ['cats', 'dogs'], hidden: ['1', '2'] });
+  const mine = S({ typed: ['cats', 'dogs'], hidden: ['1'] }); // I unhid 2
+  const theirs = S({ typed: ['dogs'], hidden: ['1', '2'] }); // they removed cats
+  const m = mergeSaved(base, mine, theirs);
+  assert.deepStrictEqual(m.typed, ['dogs']);
+  assert.deepStrictEqual(m.hidden, ['1']);
+});
+
+test('strengths and mix: the tab that changed it wins; others untouched', () => {
+  const base = S({ typed: ['cats', 'dogs'], levels: { cats: 5 }, mix: 'balanced' });
+  const mine = S({ typed: ['cats', 'dogs'], levels: { cats: 9 }, mix: 'balanced' });
+  const theirs = S({ typed: ['cats', 'dogs'], levels: { cats: 5, dogs: 2 }, mix: 'explore' });
+  const m = mergeSaved(base, mine, theirs);
+  assert.deepStrictEqual(m.levels, { cats: 9, dogs: 2 });
+  assert.strictEqual(m.mix, 'explore');
+});
+
+test('a clear in another tab empties this one too', () => {
+  const base = S({ typed: ['cats'], lessWords: ['spam'] });
+  assert.deepStrictEqual(mergeSaved(base, base, S({})).typed, []);
+});
+
+test('junk in storage is cleaned', () => {
+  const s = savedShape({ typed: ['ok', 7, ''], levels: { ok: 99 }, mix: 'wild', hiddenNames: { x: 'bad name!' }, hidden: ['x'] });
+  assert.deepStrictEqual([s.typed, s.levels, s.mix, s.hiddenNames], [['ok'], {}, 'balanced', {}]);
+});

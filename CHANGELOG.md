@@ -1,5 +1,59 @@
 # Changelog
 
+## 1.0.45 (2026-12-02, test build)
+
+- Taste console, More of: a tag's strength is no longer set by scrolling (the wheel's speed made it jump mid-scroll). Click a tag to open a 10-step strength bar under the field: click or drag to a step, the level is saved once when you let go; arrow keys, 1–9 and 0 (= 10) work too. Click the tag again, Enter or Escape closes it.
+- More tags are glass: a lime-cyan tint, ring and glow that power up toward 10; text stays readable in every look. The hint line no longer overflows the box.
+- Footer reads "Learned from N videos in this tab" instead of "N clips noted this tab".
+- "Clear Tailored data" wipes everything Tailored keeps: saved tags, strengths, Less words, hidden creators, Mix, the search queue and timing, and what this tab learned. Other open x.com tabs forget theirs at once too. Only a wait X asked for still holds.
+
+## 1.0.44 (2026-12-02, test build)
+
+- Several tabs: saved choices (typed tags, strengths, Less words, hidden creators) were overwritten by whichever tab saved last, so a tag added in one tab vanished at the next like in another. Saves now merge each tab's own changes into what is stored, and other tabs pick up changes at once. Search spacing and X's waits are shared by all tabs.
+- Taste console:
+  - Mix: Focus / Balanced / Explore sets how often Tailored plays X's own pick (every 12th / 6th / 3rd slot) and how hard it avoids clips like the last few. Saved, shared by tabs.
+  - "This clip" says why the clip on screen is there: matches your tags, close to this session, X's own pick, or X's order while Tailored is still learning.
+  - Footer: how many clips this tab has noted, and "Start over" (asks once) to reset this tab's session; saved tags stay.
+- Tests: `eval/tabs.test.js` (merge), adapter check updated for the shared search gate.
+
+## 1.0.43 (2026-12-02, test build)
+
+- Like / Bookmark / Repost: the button shows the new state the moment you press, and holds it until X's own record catches up (up to 4 s). In 1.0.41/1.0.42 the heart stayed off after a like until X updated, and a quick second wheel on Next could unlike.
+- Like + is now worded as what it does: "A bit more like this" (tip and a short confirmation), still a small badge on the heart in Tailored.
+- Skip repeats, Algorithmic and Creator feeds: posts and media already served in this feed are left out of X's next pages before they play, so they are not flashed and skipped on screen. A page of only repeats is kept as is so X keeps loading more; the on-screen skip stays as the fallback and shows the repeat when nothing new is left.
+- Taste console (tag button in Tailored): More of and Less of are tag fields like a form's tag input (small rounded-rectangle chips with the input inside the same box; Backspace in the empty input removes the last tag). A More tag's strength 1–10 is set by scrolling over it or with the arrow keys (Delete removes); its tint follows the strength. Suggestions read "From this video" with two worded buttons: Tag (keeps it in More of) and Search (searches X once). "Searching on X" lists the live searches, each removable.
+- New `eval/repeats.test.js` for the page filter.
+
+## 1.0.42 (2026-12-02, test build)
+
+Design system and stability pass over 1.0.39–1.0.41. No ranking-weight changes.
+
+- Design system: [DESIGN.md](DESIGN.md) (principles, tokens, component rules) and [AGENTS.md](AGENTS.md) for every agent. All colours, glass, shadows, radii and motion now come from one `TOKENS` object (Glass dark/light, Minimal, Minimal bar); the CSS token block and the comments drawer are generated from it. `eval/design.test.js` fails on colour literals outside `TOKENS`, looping animations, native `title` tooltips, font sizes that ignore Size, and `@version` / `VERSION` drift. Rendering unchanged except Minimal's parked power-button halo (same halo as the rail). Reference screenshots per look in `docs/design/`.
+- Taste box back to the compact look: sized to its content (max 236 px × size), pill chips, no title header. More chips keep the 1–10 strength with a small − level + inside the chip (faint until hovered). Searches and suggestions are pills with icon buttons; search chips hide `-word` exclusions.
+- Like + is a small badge on the heart's corner (only in Tailored, on a liked post, until used) instead of a "+" row that shifted the rail.
+- Fix: Like + never counted (its once-per-post key collided with Like's).
+- Fix: Like / Bookmark / Repost state falls back to X's button when X's store has no flag for the post (1.0.41 showed it as off).
+- Fix: a repost confirmed after a quick swipe no longer leaves X's repost menu open; no "couldn't reach" toast for a post you already left.
+
+## 1.0.41 (local userscript test build)
+
+- Restore normal rail idle behavior and read each post’s own X action flags.
+- Like + adds 0.05 once per liked post in Tailored.
+- Restore compact Taste tiles with ten editable levels. Suggest tags from the current video and allow individual queued searches to be removed.
+
+## 1.0.40 (local userscript test build)
+
+- Selected Like and Repost controls stay visible on the idle rail. Unknown X action state retains the last reading for the current post.
+- Your taste shows ten strength levels with editable More of rows. Manual levels are saved as explicit choices and affect local matching.
+- In Tailored, a + beside an already liked post applies one session Super Like.
+
+## 1.0.39 (2026-12-02, local test build)
+
+- Finalize Tailored viewing observations through the main loop on SPA viewer exit, and immediately when disabling controls or leaving Tailored mode.
+- Honor full server-requested rate-limit waits, including numeric and HTTP-date Retry-After; use the later wait when both headers exist.
+- Expire inferred evidence in already-open tabs after six hours of inactivity. Preserve saved tags/exclusions/hidden creators, deduplication of already served videos and server wait times; discard expired observations and supported searches. Hidden-tab/background saves do not renew activity.
+- Regression checks cover the actual main-loop entry path, inactivity before new feedback, and waits exceeding two hours. Ranking weights unchanged.
+
 ## 1.0.38 (2026-12-01, test build)
 
 Tailored stabilization: reliable evidence, session timescales, steadier discovery. No new features.
