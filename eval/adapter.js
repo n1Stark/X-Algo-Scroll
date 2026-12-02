@@ -96,12 +96,12 @@ env.fetchImpl = async (url, init) => {
   assert.ok(!JSON.stringify(saved).includes('volcano'), 'no inferred data in localStorage');
   const sess = JSON.parse(env.sessionStorage.getItem('x-vibe-scroll:tailored-session'));
   assert.ok(sess.profile.posts.length >= 3);
-  xSearch.d.last = -Infinity; xSearch.refill(); // the waiting tag search gets its turn
+  xSearch.d.last = -Infinity; env.localStorage.removeItem('x-vibe-scroll:search-gate'); xSearch.refill(); // the waiting tag search gets its turn
   await new Promise((r) => setTimeout(r, 20));
   assert.strictEqual(calls, 2);
   const until = xSearch.d.blockedUntil - Date.now();
   assert.ok(until > 1100e3, 'waits for X reset');
-  xSearch.d.last = -Infinity; xSearch.refill(); xSearch.forTopic('other filter:videos', 'p9');
+  xSearch.d.last = -Infinity; env.localStorage.removeItem('x-vibe-scroll:search-gate'); xSearch.refill(); xSearch.forTopic('other filter:videos', 'p9');
   tailored.addMore('guitar');
   await new Promise((r) => setTimeout(r, 20));
   assert.strictEqual(calls, 2, 'nothing sent while limited');

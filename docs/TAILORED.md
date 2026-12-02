@@ -66,6 +66,10 @@ Sampled every 250 ms. Qualified seconds = media time that advanced while the cli
 | Typed Taste tags, Less words, hidden creators | kept (`localStorage['x-vibe-scroll:tailored']`) | kept | kept, until removed in the Taste box or "Clear Tailored data" |
 | Pool of candidates, search queue | gone | kept | gone |
 
+**Several tabs.** Each tab has its own session ledger (a duplicated tab starts with a copy). Saved choices (typed tags and their strengths, Less words, hidden creators, Mix) are shared: every save merges this tab's changes since it last read them into what is stored now, and other tabs take the change on at once (`storage` event), so tabs never erase each other's edits. Search spacing and X's waits are shared too (`localStorage['x-vibe-scroll:search-gate']`), so two Tailored tabs don't search twice as often; each tab keeps its own queue.
+
+**Mix** (Taste console): Focus = X's own pick every 12th slot, light variety; Balanced = every 6th (default); Explore = every 3rd, stronger variety.
+
 Firefox can restore `sessionStorage` with a restored session; the 6 h limit bounds that. 1.0.37's lasting profile is not loaded: on first start 1.0.38 keeps only its typed tags, Less words and hidden creators. Posts you liked on X count again in a new session when they appear (X's own flags).
 
 ### Discovery (`discover.js`)

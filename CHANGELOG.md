@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.44 (2026-12-02, test build)
+
+- Several tabs: saved choices (typed tags, strengths, Less words, hidden creators) were overwritten by whichever tab saved last, so a tag added in one tab vanished at the next like in another. Saves now merge each tab's own changes into what is stored, and other tabs pick up changes at once. Search spacing and X's waits are shared by all tabs.
+- Taste console:
+  - Mix: Focus / Balanced / Explore sets how often Tailored plays X's own pick (every 12th / 6th / 3rd slot) and how hard it avoids clips like the last few. Saved, shared by tabs.
+  - "This clip" says why the clip on screen is there: matches your tags, close to this session, X's own pick, or X's order while Tailored is still learning.
+  - Footer: how many clips this tab has noted, and "Start over" (asks once) to reset this tab's session; saved tags stay.
+- Tests: `eval/tabs.test.js` (merge), adapter check updated for the shared search gate.
+
 ## 1.0.43 (2026-12-02, test build)
 
 - Like / Bookmark / Repost: the button shows the new state the moment you press, and holds it until X's own record catches up (up to 4 s). In 1.0.41/1.0.42 the heart stayed off after a like until X updated, and a quick second wheel on Next could unlike.

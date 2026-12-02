@@ -57,7 +57,7 @@ Spacing: 4 px steps × `--cs` (2, 4, 6, 9, 12). Popup padding 4, row padding 9, 
 | --- | --- |
 | Rail / folded bar | Glass pill, `.ib` 20 px buttons, 12 px icons, separators `.sep`. Idle: transparent, only the time (35 %). |
 | Popups (`.pop`) | `--menu`/`--card` fill, 16 px radius × size, rows 30 px × size, uppercase `.grp` labels. |
-| Taste console | Tag fields (`.tfield`): small `--r-tag` chips and the input in one `--soft` box. More chips tinted by strength `--s` (dark text from 6/10, lime-cyan gradient at 10), strength set by wheel or arrow keys, shown as a small number. Less = heart ring; searches = `--line` ring. Choices are worded (`.tbtn` "Tag", "Search"), not bare symbols. Chip controls are 16 px round `.x` buttons with SVG icons. |
+| Taste console | Order: Mix (horizontal segmented control, like the feed switch) with a one-line meaning; "This clip" reason; More of / Less of; hidden creators; From this video; Searching on X; footer (count + Start over). Tag fields (`.tfield`): small `--r-tag` chips and the input in one `--soft` box. More chips tinted by strength `--s` (dark text from 6/10, lime-cyan gradient at 10), strength set by wheel or arrow keys, shown as a small number. Less = heart ring; searches = `--line` ring. Choices are worded (`.tbtn` "Tag", "Search"), not bare symbols. Chip controls are 16 px round `.x` buttons with SVG icons. |
 | Badges | Absolute on a button's corner, 11 px × size, never in the layout flow. |
 | Toasts | Glass pill near the rail, short text, one icon. |
 | Help / wheel guide | Guide is one high-contrast style on every look (`--guide-*`). |

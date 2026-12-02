@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.43
+// @version      1.0.44
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.43'; // keep in step with @version
+  const VERSION = '1.0.44'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1077,6 +1077,47 @@
   const TAILORED_KEY = 'x-vibe-scroll:tailored'; // saved choices: typed tags, Less words, hidden creators
   const SESSION_KEY = 'x-vibe-scroll:tailored-session'; // this tab's session: what you did, inferred
   const SESSION_IDLE = 6 * 36e5; // a session left alone this long starts over (restored tabs)
+  const GATE_KEY = 'x-vibe-scroll:search-gate'; // search spacing and X's waits, shared by all tabs
+  // Mix (Taste console): how often a slot is X's own pick, and how much
+  // Tailored avoids clips like the last few. Balanced = the engine's defaults.
+  const MIXES = { focus: { exploreEvery: 12, variety: 0.1 }, balanced: {}, explore: { exploreEvery: 3, variety: 0.35 } };
+  // Saved choices, as stored (one shape for reading, merging and writing)
+  const savedShape = (o) => {
+    const typed = cleanList(o?.typed, 40);
+    const hidden = Array.isArray(o?.hidden) ? [...new Set(o.hidden.map(String))].slice(-500) : [];
+    const lv = o?.levels && typeof o.levels === 'object' ? o.levels : {};
+    const names = o?.hiddenNames && typeof o.hiddenNames === 'object' ? o.hiddenNames : {};
+    return {
+      typed,
+      levels: Object.fromEntries(typed.filter((w) => Number.isInteger(lv[w]) && lv[w] >= 1 && lv[w] <= 10).map((w) => [w, lv[w]])),
+      lessWords: cleanList(o?.lessWords, 20),
+      hidden,
+      hiddenNames: Object.fromEntries(Object.entries(names).filter(([id, h]) => hidden.includes(id) && /^\w{1,15}$/.test(h))),
+      mix: Object.hasOwn(MIXES, o?.mix) ? o.mix : 'balanced',
+    };
+  };
+  // Three-way merge: what this tab changed since it last read (base -> mine)
+  // goes on top of what is stored now (theirs), so tabs never undo each other.
+  function mergeSaved(base, mine, theirs) {
+    const list = (k, n) => {
+      const b = new Set(base[k]);
+      const m = new Set(mine[k]);
+      const t = new Set(theirs[k]);
+      return [...theirs[k].filter((x) => !(b.has(x) && !m.has(x))), ...mine[k].filter((x) => !b.has(x) && !t.has(x))].slice(-n);
+    };
+    const map = (k) => {
+      const out = { ...theirs[k] };
+      for (const key of new Set([...Object.keys(base[k]), ...Object.keys(mine[k])])) {
+        if (mine[k][key] === base[k][key]) continue;
+        if (key in mine[k]) out[key] = mine[k][key]; else delete out[key];
+      }
+      return out;
+    };
+    return savedShape({
+      typed: list('typed', 40), lessWords: list('lessWords', 20), hidden: list('hidden', 500),
+      levels: map('levels'), hiddenNames: map('hiddenNames'), mix: mine.mix !== base.mix ? mine.mix : theirs.mix,
+    });
+  }
   // A post's video length and size, for the engine's form tokens.
   const formOf = (media) => {
     const m = (media ?? []).find((x) => x?.type === 'video');
@@ -1107,12 +1148,14 @@
       this.seeded = new Set(live && Array.isArray(sess.seeded) ? sess.seeded.map(String).slice(-3000) : []); // signals counted this session
       // 1.0.37 kept a lasting profile; only its explicit choices carry over
       const old = saved && saved.v !== 2;
-      this.typed = cleanList(old ? (saved.tags ?? []).filter((t) => Array.isArray(t) && t[3] === 99).map((t) => t[0]) : saved?.typed, 40);
-      this.levels = new Map(this.typed.filter(w => Number.isInteger(saved?.levels?.[w]) && saved.levels[w] >= 1 && saved.levels[w] <= 10).map(w => [w, saved.levels[w]]));
-      this.lessWords = cleanList(saved?.lessWords, 20); // kept out of searches
-      for (const c of (old ? saved.profile?.hidden : saved?.hidden) ?? []) this.profile.hidden.add(String(c));
-      const names = saved?.hiddenNames && typeof saved.hiddenNames === 'object' ? saved.hiddenNames : {};
-      this.hiddenNames = Object.fromEntries(Object.entries(names).filter(([id, h]) => this.profile.hidden.has(id) && /^\w{1,15}$/.test(h))); // creator id -> @handle
+      const choices = savedShape(old ? { typed: (saved.tags ?? []).filter((t) => Array.isArray(t) && t[3] === 99).map((t) => t[0]), hidden: saved.profile?.hidden } : saved);
+      this.base = old ? savedShape(null) : choices; // as last read from storage (merge base)
+      this.typed = [...choices.typed];
+      this.levels = new Map(Object.entries(choices.levels));
+      this.lessWords = [...choices.lessWords]; // kept out of searches
+      for (const c of choices.hidden) this.profile.hidden.add(c);
+      this.hiddenNames = { ...choices.hiddenNames }; // creator id -> @handle
+      this.mix = choices.mix;
       this.corpus = XVSFeatures.corpus();
       for (const w of this.typed) XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, seed: true, words: [w] });
       this.applyLevels();
@@ -1125,7 +1168,64 @@
       this.watching = null;
       this.served = 0; // slots filled this visit, so explore slots continue across pages
       this.stats = { pages: 0, relevantInPool: 0, relevantServed: 0 };
+      this.why = new Map(); // post id -> 'x' (X's pick) | 'ranked'
       if (old) this.save();
+    },
+    // ----- Saved choices, shared by every x.com tab -----
+    choicesNow() {
+      return savedShape({ typed: this.typed, levels: Object.fromEntries(this.levels), lessWords: this.lessWords, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames, mix: this.mix });
+    },
+    // Merge this tab's changes into storage, then take on the other tabs' changes.
+    syncSaved() {
+      if (!this.ready) return;
+      const theirs = savedShape(readJSON(localStorage, TAILORED_KEY));
+      const merged = mergeSaved(this.base, this.choicesNow(), theirs);
+      if (JSON.stringify(merged) !== JSON.stringify(theirs)) {
+        try { localStorage.setItem(TAILORED_KEY, JSON.stringify({ v: 2, ...merged })); } catch { /* storage unavailable */ }
+      }
+      this.base = merged;
+      this.applySaved(merged);
+    },
+    // Bring the engine in line with saved choices (another tab's edits included).
+    applySaved(c) {
+      const gone = (a, b) => a.filter((x) => !b.includes(x));
+      for (const w of gone(this.typed, c.typed)) { XVSProfile.remove(this.profile, `tag:${w}`); xSearch.drop(`tag:${w}`); }
+      for (const w of gone(this.lessWords, c.lessWords)) XVSProfile.remove(this.profile, `tag:${w}`);
+      for (const w of gone(c.typed, this.typed)) XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, seed: true, words: [w] });
+      for (const w of gone(c.lessWords, this.lessWords)) XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true, seed: true });
+      const hidden = [...this.profile.hidden];
+      for (const id of gone(hidden, c.hidden)) XVSProfile.unhide(this.profile, id);
+      for (const id of gone(c.hidden, hidden)) XVSProfile.feedback(this.profile, { creator: id }, 'less-creator', this.corpus);
+      this.typed = [...c.typed]; // copies: never share arrays with the merge base
+      this.lessWords = [...c.lessWords];
+      this.levels = new Map(Object.entries(c.levels));
+      this.hiddenNames = { ...c.hiddenNames };
+      this.mix = c.mix;
+      this.applyLevels();
+    },
+    setMix(m) {
+      if (!Object.hasOwn(MIXES, m)) return;
+      this.init();
+      this.mix = m;
+      this.save();
+    },
+    // Start this tab's session over now; saved choices stay.
+    resetSession() {
+      this.init();
+      this.lastActivity = 0;
+      this.ensureSession();
+    },
+    // Why the clip on screen is here, in plain words.
+    reason(id) {
+      if (!this.ready || !id) return '';
+      const why = this.why.get(id);
+      if (why === 'x') return 'X’s own pick, to keep things fresh';
+      const it = this.pool.get(id);
+      const mine = new Set(this.topTags(32).map(([w]) => w));
+      const hits = [...new Set(this.tagWords(it?.src).map((w) => w.replace(/^#/, '')))].filter((w) => mine.has(w)).slice(0, 3);
+      if (hits.length) return `Matches ${hits.join(' · ')}`;
+      if (why === 'ranked') return 'Close to what you watched this session';
+      return 'X’s order: Tailored is still learning';
     },
     // Expire an open tab too, preserving saved choices and server wait times.
     ensureSession() {
@@ -1147,9 +1247,7 @@
     },
     save() {
       this.ensureSession();
-      try {
-        localStorage.setItem(TAILORED_KEY, JSON.stringify({ v: 2, typed: this.typed, levels: Object.fromEntries(this.levels), lessWords: this.lessWords, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames }));
-      } catch { /* storage unavailable */ }
+      this.syncSaved();
       try {
         sessionStorage.setItem(SESSION_KEY, JSON.stringify({ v: 2, at: this.lastActivity, profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000) }));
       } catch { /* storage unavailable */ }
@@ -1251,10 +1349,13 @@
         for (const item of this.pool.values()) item.rec.xRank = Infinity;
         page.forEach((e, i) => { this.pool.get(e.entryId.slice(6)).rec.xRank = i; });
         const candidates = [...this.pool.values()].filter((it) => !this.shown.has(it.rec.id)).map((it) => it.rec);
-        const { order } = XVSCompose.compose({
+        const { order, explore } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
+          opts: { ...XVSCompose.OPTS, ...MIXES[this.mix] },
         });
+        order.forEach((r, i) => this.why.set(r.id, explore?.[i] ? 'x' : 'ranked'));
+        if (this.why.size > 600) this.why = new Map([...this.why].slice(-300));
         // Scarcity vs ranking: how many close matches the pool held, and how
         // many of them were served (counts only, no post text or ids).
         const ctx = XVSRank.context(this.profile, this.corpus, Date.now(), page.length);
@@ -1653,15 +1754,26 @@
       this.meta = { id: m[1], features, bearer };
       return this.meta;
     },
+    // Spacing and X's waits are shared by every tab, so two Tailored tabs
+    // don't search twice as often.
+    gateIn() {
+      const g = readJSON(localStorage, GATE_KEY);
+      if (Number.isFinite(g?.last)) this.d.last = Math.max(this.d.last, g.last);
+      if (Number.isFinite(g?.blockedUntil)) this.d.blockedUntil = Math.max(this.d.blockedUntil, g.blockedUntil);
+    },
+    gateOut() {
+      try { localStorage.setItem(GATE_KEY, JSON.stringify({ last: Number.isFinite(this.d.last) ? this.d.last : null, blockedUntil: this.d.blockedUntil })); } catch { /* storage unavailable */ }
+    },
     // A supported topic: owner = the post or tag that supports it.
-    forTopic(query, owner, byUser) { if (query) this.run(XVSDiscover.add(this.d, { query, owner: owner ?? query, byUser: !!byUser }, Date.now())); },
+    forTopic(query, owner, byUser) { if (query) { this.gateIn(); this.run(XVSDiscover.add(this.d, { query, owner: owner ?? query, byUser: !!byUser }, Date.now())); } },
     // A new feed page arrived: maybe fetch more for one queued topic.
-    refill() { this.run(XVSDiscover.next(this.d, Date.now())); },
+    refill() { this.gateIn(); this.run(XVSDiscover.next(this.d, Date.now())); },
     // Support taken back (Super Like undone, tag removed).
     drop(owner) { if (XVSDiscover.remove(this.d, owner)) this.ctl?.abort(); },
     reset() { this.ctl?.abort(); this.d = XVSDiscover.create(); },
     async run(job) {
       if (!job) return;
+      this.gateOut(); // claim the slot before the request goes out
       const ctl = (this.ctl = new AbortController());
       const d = this.d;
       let res = { ok: false, status: 0 };
@@ -1691,6 +1803,7 @@
         else if (!this.warned) { this.warned = true; warn('Tailored search failed:', e.message); }
       } finally {
         XVSDiscover.done(d, job, res, Date.now());
+        if (d === this.d) this.gateOut(); // a wait X asked for holds in every tab
         if (this.ctl === ctl) this.ctl = null;
       }
     },
@@ -1738,6 +1851,14 @@
     },
   };
   xhrPatch.install();
+
+  // Another x.com tab changed the saved choices (tags, Less words, hidden
+  // creators, mix): take them on here at once.
+  addEventListener('storage', (e) => {
+    if ((e.key !== null && e.key !== TAILORED_KEY) || !tailored.ready) return;
+    tailored.syncSaved();
+    try { ui.refreshTaste(); } catch { /* the UI isn't built yet */ }
+  });
 
   // Video quality, main path: set the level on the video's hls.js instance,
   // found through its React fiber. Applies immediately.
@@ -3187,6 +3308,22 @@ ${ink}${clear}`;
   }
   .tgo:hover { background: var(--hover); }
   .tgo:disabled { opacity: .6; cursor: default; }
+  /* Mix: a horizontal version of the feed switch */
+  .mix { display: flex; gap: calc(2px * var(--cs, 1)); margin: calc(5px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(2px * var(--cs, 1)); border-radius: var(--r-pill); background: var(--seg-bg, var(--soft)); }
+  .mix button {
+    flex: 1; min-height: calc(22px * var(--cs, 1)); padding: 0 calc(6px * var(--cs, 1)); border: 0; border-radius: var(--r-pill); background: transparent;
+    color: var(--muted); font: inherit; font-size: calc(11px * var(--ts, 1)); font-weight: 600; cursor: pointer; transition: background .2s, color .2s;
+  }
+  .mix button:hover { color: var(--fg); }
+  .mix button[aria-checked="true"] { background: var(--seg-thumb, var(--thumb)); color: var(--seg-on, var(--fg)); box-shadow: var(--seg-thumb-shadow); }
+  .tmix { padding-top: calc(4px * var(--cs, 1)); }
+  /* why the clip on screen is here */
+  .twhy { display: flex; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-row); background: var(--hover); font-size: calc(11px * var(--ts, 1)); }
+  .twhy b { flex: none; font-weight: 700; }
+  .twhy span { color: var(--muted); min-width: 0; }
+  .tfoot { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--cs, 1)); margin: calc(8px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding-top: calc(6px * var(--cs, 1)); border-top: calc(1px * var(--cs, 1)) solid var(--line); color: var(--muted); font-size: calc(10.5px * var(--ts, 1)); }
+  .tlink { flex: none; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .tlink[data-sure] { color: var(--heart); }
   .act.noted .dot { animation: noted 1.4s ease-out; }
   @keyframes noted { 0% { opacity: 0; transform: scale(.4); } 15% { opacity: 1; transform: scale(1.25); } 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   .act.pop-in svg { animation: beat .45s var(--spring); }
@@ -3719,7 +3856,26 @@ ${ink}${clear}`;
         tbtn(P.search, 'Search', `Search ${w} once`, () => xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true))));
       const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
       go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
+      // Mix: how far Tailored strays from your taste
+      const MIX_LABEL = { focus: ['Focus', 'Mostly your tags'], balanced: ['Balanced', 'Your tags, some of X’s picks'], explore: ['Explore', 'Lots of X’s picks and new topics'] };
+      const mix = el('div', { class: 'mix', role: 'radiogroup', 'aria-label': 'Mix' }, ...Object.keys(MIX_LABEL).map((m) => {
+        const b = el('button', { type: 'button', role: 'radio', 'aria-checked': String(tailored.mix === m), 'data-mix': m }, MIX_LABEL[m][0]);
+        b.onclick = () => { tailored.setMix(m); redraw(); refocus(`[data-mix="${m}"]`); };
+        return b;
+      }));
+      const reason = tailored.reason(currentTweetId());
+      const noted = [...tailored.profile.posts.values()].filter((e) => !e.saved).length;
+      const reset = el('button', { type: 'button', class: 'tlink' }, 'Start over');
+      reset.onclick = () => {
+        if (reset.dataset.sure) { tailored.resetSession(); redraw(); return; }
+        reset.dataset.sure = '1';
+        reset.textContent = 'Sure? Start over';
+        setTimeout(() => { if (reset.isConnected) { delete reset.dataset.sure; reset.textContent = 'Start over'; } }, 3000);
+      };
       tastePop.replaceChildren(
+        mix,
+        el('div', { class: 'tnone tmix' }, MIX_LABEL[tailored.mix][1]),
+        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'This clip'), el('span', {}, reason))] : []),
         el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, 'scroll a tag: 1–10')] : [])),
         field(moreChips, top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null),
         el('div', { class: 'grp' }, 'Less of'),
@@ -3729,6 +3885,7 @@ ${ink}${clear}`;
         el('div', { class: 'grp' }, 'Searching on X'),
         queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing right now'),
         go,
+        el('div', { class: 'tfoot' }, el('span', {}, noted ? `${noted} clip${noted === 1 ? '' : 's'} noted this tab` : 'Nothing noted yet this tab'), reset),
       );
     }
     // A small dot on More / Less flashes once: noted (green) or less (red).
