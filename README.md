@@ -1,88 +1,127 @@
-# X Vibe Scroll (Browser)
+<div align="center">
 
-Unlocks X's algorithmic video feed on desktop, with an extensive toolkit for a clean viewer and controls. The feed is in x.com's own web app but is switched off for desktop almost all the time. This script enables it and adds a compact control rail, plus an on-device Tailored feed.
+# 📺 X Vibe Scroll (Browser)
+
+**Unlocks X's algorithmic video feed on desktop.**
+
+Swipe through videos on x.com like you do on your phone, with a sleek glass control rail and a feed that learns your taste right on your device.
+
+![Version](https://img.shields.io/badge/version-1.0.94-8b5cf6)
+![Firefox](https://img.shields.io/badge/Firefox-142%2B-ff7139?logo=firefoxbrowser&logoColor=white)
+![Chromium](https://img.shields.io/badge/Chrome%20%2F%20Edge%20%2F%20Brave-111%2B-4285f4?logo=googlechrome&logoColor=white)
+![Local only](https://img.shields.io/badge/data-stays%20on%20your%20device-22c55e)
+![License](https://img.shields.io/badge/license-MIT-lightgrey)
+
+</div>
+
+---
+
+## 🤔 What is this?
+
+X has a full-screen, swipe-to-the-next-video feed hiding in its web app. It works, but X keeps it switched off on desktop. **X Vibe Scroll switches it on** and gives you everything you need to enjoy it: wheel-to-swipe, keyboard shortcuts, likes, comments, downloads and a feed tuned to you.
+
+No accounts, no tracking, no servers of our own. It all runs in your browser.
 
 ## 📦 Install
 
-For simplicity, i recommend the userscript. userscript doesn't have to be re-added after restart neither.
+> [!TIP]
+> **Go with the userscript.** It updates itself and stays put after a browser restart. Grab the extension if you want to save clips bigger than 128 MB.
 
-### - Userscript (recommended)
-A userscript is a bunch of code running on a browser add-on like [Tampermonkey](https://www.tampermonkey.net/) etc. install one and just press install below.
+### ⚡ Userscript (recommended)
 
-You have a userscript add-on? **[⚡Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**
-Or via **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
+1. Install a userscript add-on such as [Tampermonkey](https://www.tampermonkey.net/) or Violentmonkey.
+2. Hit **[Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**, or get it on **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
+3. Open x.com. That's it.
 
-### - Extension
+### 🧩 Extension
 
-| Browser | Download | Load |
+Everything the userscript does, plus **downloads of any size**.
+
+| Browser | Download | How to load |
 | --- | --- | --- |
-| 🦊 Firefox 142+ | [firefox.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.94-firefox.zip) | `about:debugging` → This Firefox → *Load Temporary Add-on* → pick the zip. Gets removed on restart. |
-| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.94-chromium.zip) | Unzip → `chrome://extensions` → Developer mode → *Load unpacked* → pick the folder. Gets removed on restart. |
+| 🦊 Firefox 142+ | [firefox.zip (1.0.94)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.94-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
+| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.94)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.94-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
 
-Use one Vibe Scroll installation per browser profile. If you install the extension, disable the userscript in that profile and reload X.
+> [!NOTE]
+> Loaded this way, the extension is removed when the browser restarts. Use **one** copy per browser profile: if you load the extension, switch the userscript off and reload x.com.
 
-The rail download button saves the clip on screen when X provides a matching direct MP4. In Tailored, wheel down over **Super Like** to download, mark the clip and advance. The extension advances when its download manager accepts the file.
+## ▶️ Get going
 
-The userscript saves clips up to 128 MB. For larger downloads, use the **[extension](#--extension)**: it hands the file to the browser's download manager with no size limit.
-
-Over the limit, the userscript links to the extension. If X has no direct MP4, **Open for DownloadHelper** opens the exact X post in a separate tab. Play the clip there if needed, then start the download in the Video DownloadHelper toolbar.
-
-### ▶️ Use
-
-Click **Scroll mode** when mouse is on a video, or press **V** button on keyboard.
+Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll: one flick of the wheel, one video.
 
 ## ✨ Features
 
-- **Algorithmic feed:** X's own next-video feed for the starting post
-- **Creator feed:** the author's videos, then Algorithmic (**C** switches)
-- **Tailored feed:** X's feed re-ranked on this device toward your taste, with clips found by X's own video search; the search tags follow your Taste meter (strong tags hold longer). Learns from Super Like / Less (**+** / **−**), likes, bookmarks, reposts, your replies and what you watch to the end; ranks fresh, fast-rising clips and people you follow higher. What it learns stays in the tab (gone when the tab closes); typed tags, Less words, hidden creators and Mix are saved and shared by your x.com tabs.
-- **Algorithm manager** (tag button, Tailored): **Steer** = why the current clip is playing, Your taste ↔ Surprises, More discovery, More of tags (strength 1–10 and lock, under the tag), tags from this video; **Filter** = clip length, age, Less of words (strength 1–10 and lock), hidden creators, live searches. Start over = new session (tags and settings stay). The Taste cog beside Steer and Filter holds the gradient and full reset. Steer’s More steering options disclosure contains More discovery and Use your reply text.
-- **Repeat handling:** More discovery deprioritizes or skips repeats the script recognizes. Repeat detection can miss clips.
-- **Navigation:** wheel (1 flick = 1 video), drag, **↑ / ↓**
-- **Wheel on controls:** play = speed, next = like + move, time = ±2 s, speaker = ±1%
-- **Caption box:** full post text, bold/italic, emoji, #tag and @user links. Fold, pin, move, resize.
-- **Like / bookmark / repost:** **L** / **B** / **R**, through X's own buttons; the button shows the new state at once. Repost is a plain repost (no quote); pressing again undoes it. Reposts are public. In Tailored, a small + on the heart means "a bit more like this".
-- **Comments:** X's own comment drawer, built into the viewer but switched off by X, as a glass panel on the right. Off by default: **T** or the blue button opens it; **T**, the button or a click outside closes it. It follows each swipe; posts and x.com links in it open in a new tab.
-- **Quality and speed:** Auto, Best or fixed height; 0.5×–2×
-- **Fewer repeats / More discovery:** posts and reposted media already served in this feed are left out of X's next pages before they play; More discovery also moves ones from an earlier feed to the end; scroll-back still replays
-- **Controls:** sleep until the mouse is near, fold, hide (**E**), drag
-- **Power:** **Shift + X** hands the feed back to X
-- **Looks:** Glass (light or dark) or Minimal; size 60–130%; our own tooltips (switchable), no looping animations.
-- **Privacy:** settings stay in x.com localStorage; the Tailored feed's only requests are X's own video search on x.com ([privacy policy](PRIVACY.md))
+<img src="controls.png" width="72" align="right" alt="The X Vibe Scroll control rail">
 
-## ⌨️ Keys
+### 🎞️ Three feeds, one key apart
 
-| Key | Action |
+| Feed | What it plays |
 | --- | --- |
-| V | Open / close |
-| Space | Play / pause |
-| ↑ / ↓ | Previous / next video |
-| ← / → | −5 s / +5 s |
-| L / B / R | Like / bookmark / repost |
-| T | Comments |
-| C | Algorithmic ⇄ Creator |
-| + / − | Tailored: Super Like / less like this |
-| P | Progress bar |
-| D | Caption box |
-| E | Hide controls |
-| H | Help |
-| Shift + X | Power off / on |
-| Esc | Close menu |
+| **Algorithmic** | X's own "up next" feed for the video you started on |
+| **Creator** | More from that creator, then back to Algorithmic. **C** flips between them. |
+| **Tailored** | Your feed, re-ranked toward your taste and topped up with fresh clips that match it |
 
-## 🔓 How it unlocks the feed
+### 🌶️ Tailored: a feed that gets you
 
-1. Finds the post that owns the chosen video.
-2. Sets X's feature switches `explore_relaunch_enable_immersive_web` (plus `immersive_viewer_enable_profile_viewer` for Creator).
-3. Reports `screen.width` as 400, because the viewer redirects wide screens to the post page.
-4. Drops the post from X's cache, so X fetches the full feed list.
-5. Pushes `/<user>/status/<id>/mediaViewer`. X's router opens the viewer.
+- **Learns as you watch.** Super Like and Less (**+** / **−**), likes, bookmarks, reposts, replies and clips you watch to the end all count.
+- **Keeps it fresh.** Fast-rising clips and people you follow get a boost.
+- **Hunts for more.** Your favourite topics turn into search tags that change as your taste does. Strong tags stick around; weak ones make room.
+- **Long videos on tap.** One chip finds full-length clips: 15 min, 30 min, 1 hr and beyond (beta).
+- **You're in charge.** The **Algorithm manager** shows *why* a clip is playing. Slide between *Your taste* and *Surprises*, boost or lock tags, mute words, hide creators, and filter by length and age.
+- **Fresh start any time.** **Start over** clears the session and keeps your tags and settings.
+- **Private by design.** What it learns stays in the tab and is gone when you close it.
 
-On exit it restores the width, the switches and the cached post.
+### 🎛️ The control rail
 
-## Limits
+- **Swipe your way:** mouse wheel, drag, or **↑ / ↓**.
+- **Wheel shortcuts:** scroll on play to change speed, on next to like and move on, on the time to skip ±2 s, on the speaker for volume.
+- **Seek bar:** hover to preview the time, then click or drag to jump.
+- **Like, Bookmark, Repost:** **L**, **B**, **R**, with instant feedback. Press again to undo.
+- **Comments:** X's comment section in a glass panel beside the video (**T**). It follows you as you swipe.
+- **Caption box:** the full post with emoji and clickable #tags and @users. Fold it, pin it, move it, resize it.
+- **Quality and speed:** Auto, Best or a fixed resolution, from 0.5× to 2×.
+- **Fewer repeats:** clips you've already seen get skipped. *More discovery* pushes them back even further.
+- **Out of your way:** the rail sleeps until your mouse comes near. Fold it, hide it (**E**) or drag it anywhere.
+- **Power button:** **Shift + X** hands the feed back to plain X, and you stay right where you are.
 
-Depends on X's internal code. Changes to x.com can break it until it is updated. Tailored ranks only what X sends and what its searches find; it doesn't change X's own recommendations.
+### ⬇️ Downloads
 
-## License
+Hit **Download** to save the clip you're watching. Hover the button to see its resolution. In Tailored, scroll down on **Super Like** to save the clip, mark it as a favourite and jump to the next one, all in one move.
 
-MIT. Based on [x-scroll-mode](https://github.com/maiki74/x-scroll-mode) by maiki74. Changes © n1Stark. See [LICENSE](LICENSE).
+| | Userscript | Extension |
+| --- | --- | --- |
+| Clip size | Up to **128 MB** | **Any size** |
+| Next clip after Super Like download | Once it's saved | Once the download is accepted |
+
+Clip over 128 MB? The userscript gives you a link to the extension.
+
+### 🎨 Make it yours
+
+Glass in dark or light, or Minimal. Scale it from 60% to 130%. Tooltips on or off. No looping animations slowing your browser down.
+
+## ⌨️ Keyboard
+
+| Key | Action | | Key | Action |
+| --- | --- | --- | --- | --- |
+| **V** | Open / close | | **T** | Comments |
+| **Space** | Play / pause | | **C** | Algorithmic ⇄ Creator |
+| **↑ / ↓** | Previous / next video | | **+ / −** | Tailored: Super Like / less like this |
+| **← / →** | Back / forward 5 s | | **P** | Progress bar |
+| **L** | Like | | **D** | Caption box |
+| **B** | Bookmark | | **E** | Hide controls |
+| **R** | Repost | | **H** | Help |
+| **Esc** | Close menu | | **Shift + X** | Power off / on |
+
+## 🔒 Privacy
+
+Your settings and taste stay on your device. The only place it talks to is X itself, to find videos for Tailored and to fetch the clip when you hit Download. No analytics, no tracking. The full details are in [PRIVACY.md](PRIVACY.md).
+
+## ⚠️ Heads up
+
+X Vibe Scroll builds on how x.com works today. If X changes things, a feature can break until an update lands.
+
+## 📄 License
+
+MIT. Built on [x-scroll-mode](https://github.com/maiki74/x-scroll-mode) by maiki74. Changes © n1Stark. See [LICENSE](LICENSE).
+
+<sub>Not affiliated with X Corp.</sub>
