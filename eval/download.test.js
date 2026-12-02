@@ -71,7 +71,7 @@ test('download and skip waits for acceptance and never double-marks or skips a r
   assert.deepEqual(ctx.moves, [1, 1]);
 });
 
-test('userscript offers the requested post to DownloadHelper for oversized MP4s and HLS-only clips', async () => {
+test('userscript links oversized MP4s to the extension and HLS-only clips to DownloadHelper', async () => {
   const { ctx } = fixture();
   const handoffs = [];
   ctx.AbortSignal = AbortSignal;
@@ -93,7 +93,7 @@ test('userscript offers the requested post to DownloadHelper for oversized MP4s 
   await ctx.downloadInUserscript(gesture, true);
   assert.ok(cancelled);
   assert.equal(button.disabled, false);
-  assert.deepEqual(handoffs[0], ['Clip exceeds 128 MiB', 'download', 'https://x.com/maker/status/42']);
+  assert.deepEqual(JSON.parse(JSON.stringify(handoffs[0])), ['Too big for the userscript (over 128 MB)', 'download', { href: 'https://github.com/n1Stark/x-vibe-scroll#--extension', label: 'Get the extension' }]);
   assert.deepEqual(ctx.moves, []);
   assert.equal(ctx.marks, 0);
 

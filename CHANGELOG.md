@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.87
+
+- Userscript download over 128 MiB: "Too big for the userscript (over 128 MB)" with a link to the extension (was the DownloadHelper link).
+- Sizes shown as MB and GB.
+- The download link box closes on a click or tap outside it, a wheel swipe or any key.
+
 ## 1.0.86
 
 - Download button: label "Download"; hover shows resolution and estimated size (variant bitrate × clip length, nothing fetched).

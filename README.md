@@ -25,9 +25,9 @@ To package the current source, run `tools/package-extensions.ps1`. Use one Vibe 
 
 The rail download button saves the clip on screen when X provides a matching direct MP4. In Tailored, wheel down over **Super Like** to download, mark the clip and advance. The extension advances when its download manager accepts the file.
 
-The userscript saves clips up to 128 MiB. For larger downloads, use the **[extension](#--extension)**: it hands the file to the browser's download manager with no size limit.
+The userscript saves clips up to 128 MB. For larger downloads, use the **[extension](#--extension)**: it hands the file to the browser's download manager with no size limit.
 
-If the userscript hits its size limit or has no direct MP4, **Open for DownloadHelper** opens the exact X post in a separate tab. Play the clip there if needed, then start the download in the Video DownloadHelper toolbar.
+Over the limit, the userscript links to the extension. If X has no direct MP4, **Open for DownloadHelper** opens the exact X post in a separate tab. Play the clip there if needed, then start the download in the Video DownloadHelper toolbar.
 
 ### ▶️ Use
 

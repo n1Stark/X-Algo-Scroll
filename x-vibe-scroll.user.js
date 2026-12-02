@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.86
+// @version      1.0.87
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.86'; // keep in step with @version
+  const VERSION = '1.0.87'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -160,6 +160,9 @@
   const feedNow = () => (inViewer() ? (urlMode() === 'creator' ? 'creator' : settings.feed === 'tailored' ? 'tailored' : 'related') : settings.feed);
   // Where C and the end of a creator feed go back to.
   let mainFeed = settings.feed === 'tailored' ? 'tailored' : 'related';
+  // The download link box goes away on a click or tap outside it, a wheel swipe or any key
+  // (Escape, next clip). Registered first, so no other handler can swallow the event.
+  for (const type of ['pointerdown', 'wheel', 'keydown']) addEventListener(type, (e) => ui.dismissHandoff?.(e), { capture: true, passive: true });
   addEventListener('keydown', (e) => {
     if (!settings.shortcuts || ui.editingTaste() || e.isComposing || e.code !== 'KeyX' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !inViewer()) return;
     const t = e.composedPath?.()[0] ?? e.target;
@@ -3704,7 +3707,8 @@ ${ink}${clear}`;
     const lines = dims ? Math.min(+dims[1], +dims[2]) : video.videoWidth && video.videoHeight ? Math.min(video.videoWidth, video.videoHeight) : 0;
     if (lines) parts.push(`${lines}p`);
     const bytes = variant.bitrate && Number.isFinite(video.duration) && video.duration > 0 ? variant.bitrate * video.duration / 8 : 0;
-    if (bytes) parts.push(bytes >= 1048576 ? `~${(bytes / 1048576).toFixed(bytes >= 104857600 ? 0 : 1)} MB` : `~${Math.max(1, Math.round(bytes / 1024))} KB`);
+    const mb = bytes / 1048576; // MB and GB as Windows shows them (1024-based)
+    if (bytes) parts.push(mb >= 1024 ? `~${(mb / 1024).toFixed(1)} GB` : `~${mb >= 100 ? Math.round(mb) : Math.max(0.1, mb).toFixed(1)} MB`);
     return parts.join(' · ');
   }
 
@@ -3786,6 +3790,7 @@ ${ink}${clear}`;
   }
 
   let userscriptDownloadPending = false;
+  const EXTENSION_URL = 'https://github.com/n1Stark/x-vibe-scroll#--extension';
   function downloadPostUrl(id) {
     const post = currentPost();
     const postPath = post?.id === id ? post.user : 'i/web';
@@ -3817,7 +3822,7 @@ ${ink}${clear}`;
         mode: 'cors', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(120000),
       });
       const clip = await readDownload(response);
-      if (!clip) { ui.showToast('Clip exceeds 128 MiB', 'download', postUrl); return; }
+      if (!clip) { ui.showToast('Too big for the userscript (over 128 MB)', 'download', { href: EXTENSION_URL, label: 'Get the extension' }); return; }
       const link = document.createElement('a');
       const objectUrl = URL.createObjectURL(clip);
       link.href = objectUrl;
@@ -6606,7 +6611,8 @@ ${ink}${clear}`;
       if (!toastEl) return;
       const parts = [el('span', {}, text)];
       if (TOAST_ICON[icon]) parts.unshift(svg(TOAST_ICON[icon], icon));
-      if (downloadPostUrl) parts.push(el('a', { href: downloadPostUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open for DownloadHelper'));
+      // link: a post URL (DownloadHelper handoff) or { href, label }
+      if (downloadPostUrl) parts.push(el('a', { href: downloadPostUrl.href ?? downloadPostUrl, target: '_blank', rel: 'noopener noreferrer' }, downloadPostUrl.label ?? 'Open for DownloadHelper'));
       toastEl.classList.toggle('download-handoff', !!downloadPostUrl);
       if (resolution) {
         toastEl.dataset.resolution = resolution;
@@ -6642,10 +6648,17 @@ ${ink}${clear}`;
       toastEl.style.left = `${clamp(left, 8, innerWidth - w - 8)}px`;
       toastEl.style.top = `${clamp(top, 8, innerHeight - h - 8)}px`;
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        toastEl.classList.add('out');
-        toastTimer = setTimeout(() => { toastEl.hidden = true; wrap.classList.remove('toasting'); }, 260);
-      }, downloadPostUrl ? 12000 : 2200);
+      toastTimer = setTimeout(hideToast, downloadPostUrl ? 12000 : 2200);
+    }
+    function hideToast() {
+      clearTimeout(toastTimer);
+      toastEl.classList.add('out');
+      toastTimer = setTimeout(() => { toastEl.hidden = true; wrap.classList.remove('toasting'); }, 260);
+    }
+    function dismissHandoff(e) {
+      if (!toastEl?.classList.contains('download-handoff') || toastEl.hidden || toastEl.classList.contains('out')) return;
+      if (e.composedPath().includes(toastEl)) return;
+      hideToast();
     }
 
     return {
@@ -6653,6 +6666,7 @@ ${ink}${clear}`;
       syncResolution,
       introGuide,
       showToast,
+      dismissHandoff,
       syncCaption,
       toggleCaption,
       syncPower() {
