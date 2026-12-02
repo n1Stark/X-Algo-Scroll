@@ -93,7 +93,7 @@ test('userscript links oversized MP4s to the extension and HLS-only clips to Dow
   await ctx.downloadInUserscript(gesture, true);
   assert.ok(cancelled);
   assert.equal(button.disabled, false);
-  assert.deepEqual(JSON.parse(JSON.stringify(handoffs[0])), ['Too big for the userscript (over 128 MB)', 'download', { href: 'https://github.com/n1Stark/x-vibe-scroll#--extension', label: 'Get the extension' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(handoffs[0])), ['Too big for the userscript (129 MB)', 'download', { href: 'https://github.com/n1Stark/x-vibe-scroll#--extension', label: 'Get the extension' }]);
   assert.deepEqual(ctx.moves, []);
   assert.equal(ctx.marks, 0);
 

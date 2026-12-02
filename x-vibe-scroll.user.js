@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.87
+// @version      1.0.89
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.87'; // keep in step with @version
+  const VERSION = '1.0.89'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -3697,8 +3697,7 @@ ${ink}${clear}`;
     return groups.values().next().value ?? null;
   }
 
-  // Hover text for the download button: resolution from the MP4 path, size
-  // estimated from the variant's bitrate and the clip's length. Nothing is fetched.
+  // Hover text for the download button: resolution from the MP4 path. Nothing is fetched.
   function downloadTip(video, id) {
     const variant = video && id ? currentDownloadVariant(video, id) : null;
     if (!variant?.url) return 'Download';
@@ -3706,9 +3705,6 @@ ${ink}${clear}`;
     const dims = /\/(\d{2,5})x(\d{2,5})\//.exec(new URL(variant.url).pathname);
     const lines = dims ? Math.min(+dims[1], +dims[2]) : video.videoWidth && video.videoHeight ? Math.min(video.videoWidth, video.videoHeight) : 0;
     if (lines) parts.push(`${lines}p`);
-    const bytes = variant.bitrate && Number.isFinite(video.duration) && video.duration > 0 ? variant.bitrate * video.duration / 8 : 0;
-    const mb = bytes / 1048576; // MB and GB as Windows shows them (1024-based)
-    if (bytes) parts.push(mb >= 1024 ? `~${(mb / 1024).toFixed(1)} GB` : `~${mb >= 100 ? Math.round(mb) : Math.max(0.1, mb).toFixed(1)} MB`);
     return parts.join(' · ');
   }
 
@@ -3822,7 +3818,13 @@ ${ink}${clear}`;
         mode: 'cors', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(120000),
       });
       const clip = await readDownload(response);
-      if (!clip) { ui.showToast('Too big for the userscript (over 128 MB)', 'download', { href: EXTENSION_URL, label: 'Get the extension' }); return; }
+      if (!clip) {
+        // the real size only when X sent it; MB and GB as Windows shows them (1024-based)
+        const mb = Number(response.headers.get('content-length')) / 1048576;
+        const size = mb > 128 ? (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`) : 'over 128 MB';
+        ui.showToast(`Too big for the userscript (${size})`, 'download', { href: EXTENSION_URL, label: 'Get the extension' });
+        return;
+      }
       const link = document.createElement('a');
       const objectUrl = URL.createObjectURL(clip);
       link.href = objectUrl;
@@ -4434,16 +4436,19 @@ ${ink}${clear}`;
 
   /* progress bar */
   .seek {
-    position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; height: 16px;
+    position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; height: 24px;
     display: flex; align-items: flex-end; cursor: pointer; touch-action: none;
   }
-  .track { position: relative; width: 100%; height: calc(2px * var(--cs, 1)); opacity: .46; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out); }
-  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(4px * var(--cs, 1)); opacity: 1; }
-  .buffered, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+  .track { position: relative; width: 100%; height: calc(2.5px * var(--cs, 1)); opacity: .55; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out); }
+  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(5px * var(--cs, 1)); opacity: 1; }
+  .buffered, .ghost, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
   .buffered { background: var(--seek-buffer); }
+  /* where a click would land: a faint fill up to the pointer */
+  .ghost { background: var(--seek-buffer); opacity: 0; transition: opacity .12s; }
+  .seek:hover .ghost { opacity: 1; }
   .fill {
-    background: linear-gradient(90deg, color-mix(in srgb, var(--seek-knob) 55%, var(--track-start)),
-      color-mix(in srgb, var(--seek-knob) 25%, var(--track-end)));
+    background: linear-gradient(90deg, color-mix(in srgb, var(--seek-knob) 35%, var(--track-start)),
+      color-mix(in srgb, var(--seek-knob) 8%, var(--track-end)));
   }
   .knob {
     position: absolute; top: 50%; left: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
@@ -4451,7 +4456,7 @@ ${ink}${clear}`;
   }
   .seek:hover .knob, .seek.dragging .knob, .seek:focus-visible .knob { transform: scale(1); }
   .hovertime {
-    position: absolute; bottom: 14px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
+    position: absolute; bottom: 16px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
     background: var(--hero); color: var(--hero-fg); font-size: calc(11px * var(--ts, 1)); font-weight: 600; font-variant-numeric: tabular-nums;
     opacity: 0; pointer-events: none; transition: opacity .12s; white-space: nowrap;
   }
@@ -4809,7 +4814,7 @@ ${ink}${clear}`;
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let tasteBtn, tastePop, tasteSettings;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
-    let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
+    let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl;
     let glassOpacityRow, glassOpacityInput, glassOpacityOutput, overlayRow, resolutionRow;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null], [tastePop, tasteBtn]];
@@ -6145,9 +6150,10 @@ ${ink}${clear}`;
       seekBar = el('div', { class: 'seek', role: 'slider', tabindex: '0', 'aria-label': 'Video position', 'aria-valuemin': '0', hidden: '' });
       bufEl = el('div', { class: 'buffered' });
       fillEl = el('div', { class: 'fill' });
+      ghostEl = el('div', { class: 'ghost' });
       knobEl = el('div', { class: 'knob' });
       hoverTime = el('div', { class: 'hovertime' });
-      seekBar.append(el('div', { class: 'track' }, bufEl, fillEl, knobEl), hoverTime);
+      seekBar.append(el('div', { class: 'track' }, bufEl, ghostEl, fillEl, knobEl), hoverTime);
       const ratioAt = (x) => clamp(x / innerWidth, 0, 1);
       let seeking = false;
       seekBar.addEventListener('pointerdown', (e) => {
@@ -6165,6 +6171,7 @@ ${ink}${clear}`;
         const d = v && isFinite(v.duration) ? v.duration : 0;
         hoverTime.textContent = fmt(ratioAt(e.clientX) * d);
         hoverTime.style.left = `${clamp(e.clientX, 24, innerWidth - 24)}px`;
+        ghostEl.style.width = `${ratioAt(e.clientX) * 100}%`;
         if (seeking && d) seekTo(ratioAt(e.clientX) * d);
       });
       const endSeek = () => { seeking = false; seekBar.classList.remove('dragging'); };

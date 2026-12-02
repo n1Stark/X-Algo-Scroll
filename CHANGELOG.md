@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.89
+
+- Seek bar: more colour in the fill, taller hit area (24 px), a slightly thicker resting line, grows to 5 px on hover, faint preview fill up to the pointer, time preview sits clear of the line.
+
+## 1.0.88
+
+- Download tooltip shows resolution only (the bitrate size estimate was far off).
+- Over-limit message shows the real file size when X sends it, e.g. "Too big for the userscript (4.9 GB)".
+
 ## 1.0.87
 
 - Userscript download over 128 MiB: "Too big for the userscript (over 128 MB)" with a link to the extension (was the DownloadHelper link).
