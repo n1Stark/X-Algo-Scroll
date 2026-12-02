@@ -70,7 +70,7 @@ Sampled every 250 ms. Qualified seconds = media time that advanced while the cli
 
 **Several tabs.** Each tab has its own session ledger (a duplicated tab starts with a copy). Saved choices (typed tags and their strengths, Less words, hidden creators, Mix) are shared: every save merges this tab's changes since it last read them into what is stored now, and other tabs take the change on at once (`storage` event), so tabs never erase each other's edits. Search spacing and X's waits are shared too (`localStorage['x-vibe-scroll:search-gate']`), so two Tailored tabs don't search twice as often; each tab keeps its own queue. "Clear Tailored data" removes the saved choices, the shared search timing and this tab's session; the other tabs see the saved choices go and drop their sessions too.
 
-**Familiar ↔ New** (Taste console, Steer, 5 stops): X's own pick every 12th, 9th, 6th (default), 5th or 3rd slot; variety 0.1 … 0.2 … 0.35. 1.0.44–1.0.46 Mix carries over (Focus = Familiar end, Explore = New end).
+**Your taste ↔ Surprises** (Taste console, Steer, 5 stops; was Familiar ↔ New): X's own pick every 12th, 9th, 6th (default), 5th or 3rd slot; variety 0.1 … 0.2 … 0.35. 1.0.44–1.0.46 Mix carries over (Focus = Familiar end, Explore = New end).
 
 **Filter** (Taste console): Clip length (short ↔ long, 5 stops) adds `0.25·len·length`, length = −1 under 15 s … 0 at about 50 s … 1 at 3 min; Age (fresh ↔ any time) sets the freshness weight `0.6·(1 − age)` and how far back searches look (7 … 28 … 90 days). More discovery (Algorithmic / Creator): posts served in this feed are left out of X's next pages; posts served in an earlier feed of this tab move to the end of the page. Tailored never re-serves a clip in a session.
 

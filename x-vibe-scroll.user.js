@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.48
+// @version      1.0.49
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.48'; // keep in step with @version
+  const VERSION = '1.0.49'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1451,13 +1451,18 @@
     reason(id) {
       if (!this.ready || !id) return '';
       const why = this.why.get(id);
-      if (why === 'x') return 'X’s own pick, to keep things fresh';
+      if (why === 'x') return 'Picked by {X} to keep things fresh'; // {X}: X's logo in the Taste box
       const it = this.pool.get(id);
       const mine = new Set(this.topTags(32).map(([w]) => w));
       const hits = [...new Set(this.tagWords(it?.src).map((w) => w.replace(/^#/, '')))].filter((w) => mine.has(w)).slice(0, 3);
       if (hits.length) return `Matches ${hits.join(' · ')}`;
-      if (why === 'ranked') return 'Close to what you watched this session';
-      return 'X’s order: Tailored is still learning';
+      if (why === 'ranked' && it && this.groups) {
+        const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { len: this.prefs.len, age: this.prefs.age }, this.groups), it.rec);
+        if (s.creatorTopic > s.direct && s.creatorTopic >= s.communityTopic) return 'This creator often posts what you like';
+        if (s.communityTopic > s.direct) return 'Its Community often posts what you like';
+      }
+      if (why === 'ranked') return 'Like the clips you liked and watched';
+      return 'Order from {X} until Tailored learns your taste';
     },
     // Expire an open tab too, preserving saved choices and server wait times.
     ensureSession() {
@@ -1601,7 +1606,7 @@
         page.forEach((e, i) => { this.pool.get(e.entryId.slice(6)).rec.xRank = i; });
         const candidates = [...this.pool.values()].filter((it) => !this.shown.has(it.rec.id)).map((it) => it.rec);
         // what creators and Communities usually post, from their clips in the pool (reco/infer.js)
-        const groups = XVSInfer.build([...this.pool.values()].map((it) => it.rec), this.corpus, this.profile.hidden);
+        const groups = (this.groups = XVSInfer.build([...this.pool.values()].map((it) => it.rec), this.corpus, this.profile.hidden));
         const { order, explore } = XVSCompose.compose({
           candidates, recent: this.recent, shown: this.shown, profile: this.profile, corpus: this.corpus,
           now: Date.now(), pageSize: page.length, slots: Math.min(page.length, SHORT_PAGE), offset: this.served,
@@ -3353,6 +3358,7 @@ ${ink}${clear}`;
 
   // SVG icon bodies, parsed with DOMParser (no innerHTML).
   const P = {
+    x: '<path fill="currentColor" stroke="none" d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/>', // X's logo (local, drawn in place of the letter)
     up: '<path d="M6 14.5l6-6 6 6"/>',
     down: '<path d="M6 9.5l6 6 6-6"/>',
     play: '<path d="M8 5.8v12.4a.8.8 0 001.2.7l9.6-6.2a.8.8 0 000-1.4L9.2 5.1A.8.8 0 008 5.8z" fill="currentColor" stroke="none"/>',
@@ -3688,6 +3694,7 @@ ${ink}${clear}`;
   .twhy { display: flex; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-row); background: var(--hover); font-size: calc(11px * var(--ts, 1)); }
   .twhy b { flex: none; font-weight: 700; }
   .twhy span { color: var(--muted); min-width: 0; }
+  :is(.twhy, .trhint) .xlogo { display: inline-block; width: .9em; height: .9em; margin: 0 .1em; vertical-align: -.12em; color: var(--fg); }
   .tfoot { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--cs, 1)); margin: calc(8px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding-top: calc(6px * var(--cs, 1)); border-top: calc(1px * var(--cs, 1)) solid var(--line); color: var(--muted); font-size: calc(10.5px * var(--ts, 1)); }
   .tlink { flex: none; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   .tlink[data-sure] { color: var(--heart); }
@@ -4185,6 +4192,8 @@ ${ink}${clear}`;
       };
       // A glass slider with a few stops: the stop under the pointer is the
       // value, saved once on release; arrow keys step.
+      // "{X}" in a line of text: X's logo, drawn where the words mean X's feed
+      const withX = (t) => t.split(/(\{X\})/).filter(Boolean).map((x) => (x === '{X}' ? svg(P.x, 'xlogo') : x));
       const range = (label, ends, value, stops, hint, onSet, centred) => {
         const at = (v) => stops.indexOf(stops.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)));
         let i = at(value);
@@ -4196,8 +4205,8 @@ ${ink}${clear}`;
           const f = k / (stops.length - 1);
           track.style.setProperty('--v', String(f));
           track.setAttribute('aria-valuenow', String(k));
-          track.setAttribute('aria-valuetext', hint(stops[k]));
-          note.textContent = hint(stops[k]);
+          track.setAttribute('aria-valuetext', hint(stops[k]).replace('{X}', 'X'));
+          note.replaceChildren(...withX(hint(stops[k])));
         };
         const commit = (k) => { paint(k); if (k !== i) { i = k; onSet(stops[k]); } };
         const pos = (e) => { const r = track.getBoundingClientRect(); return clamp(Math.round(((e.clientX - r.left) / r.width) * (stops.length - 1)), 0, stops.length - 1); };
@@ -4234,9 +4243,8 @@ ${ink}${clear}`;
         reset.textContent = 'Sure? Start over';
         setTimeout(() => { if (reset.isConnected) { delete reset.dataset.sure; reset.textContent = 'Start over'; } }, 3000);
       };
-      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Learned from ${noted} video${noted === 1 ? '' : 's'} in this tab` : 'Nothing learned yet in this tab'), reset);
+      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Your taste so far: ${noted} video${noted === 1 ? '' : 's'} you watched or liked` : 'Watch or like a few videos to start'), reset);
       const pr = tailored.prefs;
-      const nth = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 
       if (tasteTab === 'filter') {
         const lessChips = tailored.lessWords.map((w) => chip(w, 'less', () => tailored.removeLess(w)));
@@ -4363,9 +4371,9 @@ ${ink}${clear}`;
       if (pop) more.append(pop);
       tastePop.replaceChildren(
         tab,
-        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'This clip'), el('span', {}, reason))] : []),
-        ...range('Familiar or new', ['Familiar', 'New'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
-          (v) => `X’s own pick every ${nth(exploreOpts(v).exploreEvery)} clip`, (v) => tailored.setPref('explore', v)),
+        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'This clip'), el('span', {}, ...withX(reason)))] : []),
+        ...range('Your taste or surprises', ['Your taste', 'Surprises'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
+          (v) => `${['Close to your taste', 'Mostly your taste', 'Some surprises', 'More surprises', 'Lots of surprises'][Math.round(v * 4)]} · 1 in ${exploreOpts(v).exploreEvery} straight from {X}`, (v) => tailored.setPref('explore', v)),
         el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, tasteTune ? '− / + or drag' : 'click a tag for strength')] : [])),
         more,
         ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once')), ...suggestionRows] : []),

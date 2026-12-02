@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.49 (2026-12-02, test build)
+
+- Taste console wording:
+  - "This clip" says why in plain words: "Picked by X to keep things fresh", "This creator often posts what you like", "Its Community often posts what you like", "Like the clips you liked and watched" (was "Close to what you watched this session"), "Order from X until Tailored learns your taste".
+  - Where the words mean X's feed, X is drawn as its logo (a local SVG, nothing fetched).
+  - Familiar ↔ New is now **Your taste ↔ Surprises**, with a plain line per stop, e.g. "Some surprises · 1 in 6 straight from X" (was "X's own pick every 6th clip").
+  - Footer: "Your taste so far: N videos you watched or liked" (was "Learned from N videos in this tab"); empty: "Watch or like a few videos to start".
+
 ## 1.0.48 (2026-12-02, test build)
 
 - Tailored understands weak captions better (`reco/infer.js`):
