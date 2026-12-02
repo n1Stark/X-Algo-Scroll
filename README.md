@@ -4,7 +4,7 @@
 
 **Unlocks X's algorithmic video feed on desktop.**
 
-Swipe through videos on x.com like you do on your phone, with a sleek glass control rail and a feed that learns your taste right on your device.
+Swipe through videos on x.com like you do on your phone app, with a control rail and a added on-device algorithmic feed that tailors to your preferences on your browser.
 
 ![Version](https://img.shields.io/badge/version-1.0.94-8b5cf6)
 ![Firefox](https://img.shields.io/badge/Firefox-142%2B-ff7139?logo=firefoxbrowser&logoColor=white)
@@ -18,9 +18,9 @@ Swipe through videos on x.com like you do on your phone, with a sleek glass cont
 
 ## 🤔 What is this?
 
-X has a full-screen, swipe-to-the-next-video feed hiding in its web app. It works, but X keeps it switched off on desktop. **X Vibe Scroll switches it on** and gives you everything you need to enjoy it: wheel-to-swipe, keyboard shortcuts, likes, comments, downloads and a feed tuned to you.
+X has a feed hiding in its web app. It works, but X keeps it switched off on desktop. **X Vibe Scroll switches the feed on** and gives you everything you need to enjoy it: wheel-to-swipe, keyboard shortcuts, likes, comments, downloads and adds an additional feed algorithm tuned to you and adjusted by you in the "Algorithm manager".
 
-No accounts, no tracking, no servers of our own. It all runs in your browser.
+No accounts, no tracking, no servers of our own. Runs in your browser as a Userscript or an Extension/Add-on.
 
 ## 📦 Install
 
@@ -31,7 +31,7 @@ No accounts, no tracking, no servers of our own. It all runs in your browser.
 
 1. Install a userscript add-on such as [Tampermonkey](https://www.tampermonkey.net/) or Violentmonkey.
 2. Hit **[Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js)**, or get it on **[Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser)**.
-3. Open x.com. That's it.
+3. Open x.com. Click on "Scroll Mode" on videos or press "v" on keyboard.
 
 ### 🧩 Extension
 
@@ -43,11 +43,11 @@ Everything the userscript does, plus **downloads of any size**.
 | 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.94)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.94-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
 
 > [!NOTE]
-> Loaded this way, the extension is removed when the browser restarts. Use **one** copy per browser profile: if you load the extension, switch the userscript off and reload x.com.
+> Loaded this way, the extension is removed when the browser restarts. The firefox one stays on for me, but cant promise anything until released officially, then it stays on all the time.
 
 ## ▶️ Get going
 
-Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll: one flick of the wheel, one video.
+Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll away.
 
 ## ✨ Features
 
@@ -61,7 +61,7 @@ Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll: 
 | **Creator** | More from that creator, then back to Algorithmic. **C** flips between them. |
 | **Tailored** | Your feed, re-ranked toward your taste and topped up with fresh clips that match it |
 
-### 🌶️ Tailored: a feed that gets you
+### 🌶️ Tailored: algorithmic local browser feed.
 
 - **Learns as you watch.** Super Like and Less (**+** / **−**), likes, bookmarks, reposts, replies and clips you watch to the end all count.
 - **Keeps it fresh.** Fast-rising clips and people you follow get a boost.
