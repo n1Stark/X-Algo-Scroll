@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.45 (2026-12-02, test build)
+
+- Taste console, More of: a tag's strength is no longer set by scrolling (the wheel's speed made it jump mid-scroll). Click a tag to open a 10-step strength bar under the field: click or drag to a step, the level is saved once when you let go; arrow keys, 1–9 and 0 (= 10) work too. Click the tag again, Enter or Escape closes it.
+- More tags are glass: a lime-cyan tint, ring and glow that power up toward 10; text stays readable in every look. The hint line no longer overflows the box.
+- Footer reads "Learned from N videos in this tab" instead of "N clips noted this tab".
+- "Clear Tailored data" wipes everything Tailored keeps: saved tags, strengths, Less words, hidden creators, Mix, the search queue and timing, and what this tab learned. Other open x.com tabs forget theirs at once too. Only a wait X asked for still holds.
+
 ## 1.0.44 (2026-12-02, test build)
 
 - Several tabs: saved choices (typed tags, strengths, Less words, hidden creators) were overwritten by whichever tab saved last, so a tag added in one tab vanished at the next like in another. Saves now merge each tab's own changes into what is stored, and other tabs pick up changes at once. Search spacing and X's waits are shared by all tabs.

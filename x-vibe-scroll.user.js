@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.44
+// @version      1.0.45
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.44'; // keep in step with @version
+  const VERSION = '1.0.45'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1253,12 +1253,23 @@
       } catch { /* storage unavailable */ }
       try { ui.refreshTaste(); } catch { /* the UI isn't built yet (posts seeded at start) */ }
     },
+    // Clear Tailored data: saved choices, Mix, search queue and timing, and
+    // what this tab learned. Other tabs see the saved choices go (storage
+    // event) and forget their session too (forget()). A wait X asked for is
+    // X's rule, not your data, so it still holds.
     clear() {
       try { localStorage.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
+      try { localStorage.removeItem(GATE_KEY); } catch { /* storage unavailable */ }
+      this.forget();
+    },
+    forget() {
       try { sessionStorage.removeItem(SESSION_KEY); } catch { /* storage unavailable */ }
+      const wait = xSearch.d.blockedUntil;
       xSearch.reset();
+      if (wait > Date.now()) { xSearch.d.blockedUntil = wait; xSearch.gateOut(); }
       this.ready = false;
       this.init();
+      try { ui.refreshTaste(); } catch { /* the UI isn't built yet */ }
     },
     failed: false,
     fail(e) {
@@ -1854,8 +1865,11 @@
 
   // Another x.com tab changed the saved choices (tags, Less words, hidden
   // creators, mix): take them on here at once.
+  // Saved choices removed (Clear Tailored data in another tab, or the site's
+  // data cleared): forget everything here too.
   addEventListener('storage', (e) => {
     if ((e.key !== null && e.key !== TAILORED_KEY) || !tailored.ready) return;
+    if (e.newValue === null) { tailored.forget(); return; }
     tailored.syncSaved();
     try { ui.refreshTaste(); } catch { /* the UI isn't built yet */ }
   });
@@ -2631,7 +2645,6 @@
       // Taste tags: acid gradient by strength (HSL parts, used as hsl(var(--x) / alpha))
       'acid-lime': '95 100% 55%', 'acid-cyan': '175 100% 55%', 'acid-mint': '160 100% 55%', 'acid-ring': '150 100% 55%',
       'acid-magenta': '300 100% 70%', 'acid-magenta-glow': '300 100% 62%',
-      'on-acid': '#071208', 'on-acid-muted': 'rgba(7, 18, 8, .6)',
       spring: 'cubic-bezier(.34, 1.56, .64, 1)', out: 'cubic-bezier(.2, .8, .2, 1)',
       // corner radii, scaled with Size: pills (rail, chips, buttons), popups, menu rows, small tags
       'r-pill': 'calc(999px * var(--cs, 1))', 'r-pop': 'calc(16px * var(--cs, 1))', 'r-row': 'calc(10px * var(--cs, 1))', 'r-tag': 'calc(6px * var(--cs, 1))',
@@ -2922,7 +2935,7 @@ ${ink}${clear}`;
 
   // Event target, including inside the shadow root.
   const origin = (e) => e.composedPath?.()[0] ?? e.target;
-  const typing = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], [role="spinbutton"]');
+  const typing = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], .meter[role="slider"]');
 
   function toggleCollapsed(force) {
     settings.collapsed = typeof force === 'boolean' ? force : !settings.collapsed;
@@ -3259,7 +3272,7 @@ ${ink}${clear}`;
   .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1)); }
   .panel.tastebox { max-width: calc(236px * var(--cs, 1)); }
   .tastebox .grp { display: flex; align-items: baseline; justify-content: space-between; gap: calc(6px * var(--cs, 1)); }
-  .tastebox .grp i { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: calc(10px * var(--ts, 1)); }
+  .tastebox .grp i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: calc(10px * var(--ts, 1)); }
   /* a tag field: small chips and the input in one box, like a form's tag input */
   .tfield {
     display: flex; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--cs, 1)); margin: calc(2px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0;
@@ -3280,10 +3293,26 @@ ${ink}${clear}`;
   }
   .chip:focus-visible { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg); }
   /* More tags: tinted by strength (--s 0.1..1); 6+ dark text, 10 the lime-cyan gradient */
-  .chip.more { --c: hsl(var(--acid-ring) / calc(.25 + .5 * var(--s, 1))); background: hsl(var(--acid-ring) / calc(.08 + .62 * var(--s, 1) * var(--s, 1))); cursor: ns-resize; }
-  .chip.more.hot { color: var(--on-acid); font-weight: 600; }
-  .chip.more.hot :is(.x, .lv) { color: var(--on-acid-muted); }
-  .chip.more.max { background: linear-gradient(100deg, hsl(var(--acid-lime)), hsl(var(--acid-cyan))); }
+  /* More tags are glass: a lime-cyan tint, ring and glow that power up with strength (--s 0.1..1) */
+  .chip.more {
+    --a: calc(.05 + .3 * var(--s, 1) * var(--s, 1));
+    background: linear-gradient(100deg, hsl(var(--acid-lime) / var(--a)), hsl(var(--acid-cyan) / var(--a)));
+    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(var(--acid-ring) / calc(.2 + .6 * var(--s, 1))), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.45 * var(--s, 1) * var(--s, 1)));
+    cursor: pointer;
+  }
+  .chip.more.max { font-weight: 600; }
+  .chip.more[aria-expanded="true"] { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.45 * var(--s, 1) * var(--s, 1))); }
+  /* strength of the picked tag: 10 glass steps, set by where you click or drag */
+  .tpow { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(5px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; font-size: calc(11px * var(--ts, 1)); color: var(--muted); }
+  .tpow .tw { flex: 0 1 auto; min-width: 0; max-width: calc(64px * var(--cs, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 600; }
+  .meter {
+    flex: 1; display: flex; gap: calc(2px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)); border-radius: calc(5px * var(--cs, 1));
+    background: var(--soft); box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--line); cursor: pointer; touch-action: none; outline: none;
+  }
+  .meter:focus-visible { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--muted); }
+  .meter i { flex: 1; border-radius: calc(2px * var(--cs, 1)); background: var(--hover); transition: background .15s var(--out), box-shadow .15s var(--out); }
+  .meter i.on { background: linear-gradient(180deg, hsl(var(--acid-lime) / calc(.35 + .65 * var(--p))), hsl(var(--acid-cyan) / calc(.35 + .65 * var(--p)))); box-shadow: 0 0 calc(6px * var(--p) * var(--p) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.6 * var(--p))); }
+  .tpow b { flex: none; min-width: calc(24px * var(--cs, 1)); text-align: right; color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
   .chip .lv { flex: none; font-size: calc(10px * var(--ts, 1)); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
   .chip.less { --c: var(--heart); }
   .chip.q { --c: var(--line); background: transparent; }
@@ -3772,18 +3801,22 @@ ${ink}${clear}`;
     }
     // The Taste box: what Tailored has learned, as tags you can edit.
     let tasteSeen = new Set();
+    let tasteTune = null; // the More tag whose strength is open
     // While the box is open it follows along; never while you type in it.
     function refreshTaste() {
       if (!tastePop || tastePop.hidden) return;
+      if (tastePop.querySelector('.meter.drag')) return; // never under a drag
       const typingIn = tastePop.querySelector('input:focus');
       if (typingIn?.value) return;
       const ph = typingIn?.placeholder;
+      const onMeter = !!tastePop.querySelector('.meter:focus');
       renderTaste(true);
       placeMenus();
       if (ph) tastePop.querySelector(`input[placeholder="${ph}"]`)?.focus({ preventScroll: true });
+      if (onMeter) tastePop.querySelector('.meter')?.focus({ preventScroll: true });
     }
     // The Taste console: what steers Tailored, all editable in place.
-    //   More of: tag field; each tag's strength 1-10 (scroll it, or arrow keys)
+    //   More of: tag field; click a tag to set its strength 1-10 on a 10-step bar
     //   Less of: tag field; Hidden creators; From this video: add as tag / search once
     //   Searching: what Tailored is looking for on X now
     function renderTaste(live) {
@@ -3811,31 +3844,70 @@ ${ink}${clear}`;
         return box;
       };
       const top = tailored.topTags(32);
+      const levelOf = (w, v) => tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
+      if (tasteTune && !top.some(([w]) => w === tasteTune)) tasteTune = null;
+      const tuneSel = (w) => `.chip[data-tag="${w.replace(/["\\]/g, '\\$&')}"]`;
       const moreChips = top.map(([w, v]) => {
-        const level = tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
+        const level = levelOf(w, v);
         const c = chip(w, 'more', () => tailored.removeMore(w));
         c.style.setProperty('--s', String(level / 10));
-        if (level >= 6) c.classList.add('hot'); // bright enough for dark text
         if (level === 10) c.classList.add('max');
         c.insertBefore(el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)), c.lastChild);
         Object.assign(c.dataset, { tag: w });
-        for (const [k, v2] of Object.entries({ tabindex: '0', role: 'spinbutton', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10', 'aria-valuenow': String(level) })) c.setAttribute(k, v2);
-        const set = (d) => {
-          const next = clamp(level + d, 1, 10);
-          if (next === level) return;
-          tailored.adjustTag(w, next);
-          redraw();
-          refocus(`.chip[data-tag="${w.replace(/["\\]/g, '\\$&')}"]`);
-        };
-        wheelSteps(c, (dir) => set(-dir)); // up = stronger
+        for (const [k, v2] of Object.entries({ tabindex: '0', role: 'button', 'aria-label': `${w}, strength ${level} of 10`, 'aria-expanded': String(tasteTune === w) })) c.setAttribute(k, v2);
+        const tune = (byKey) => { tasteTune = tasteTune === w ? null : w; redraw(); if (byKey) refocus(tasteTune ? '.meter' : tuneSel(w)); };
+        c.onclick = (e) => { if (!e.target.closest('.x')) tune(false); };
         c.addEventListener('keydown', (e) => {
-          const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
-          if (d) { e.preventDefault(); set(d); }
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tune(true); }
           if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); tailored.removeMore(w); redraw(); }
         });
         if (live && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
         return c;
       });
+      // Strength of the picked tag: the step under the pointer is the level.
+      // Dragging only moves the bar; the level is saved once, on release.
+      let power = null;
+      if (tasteTune) {
+        const w = tasteTune;
+        let level = levelOf(w, top.find(([t]) => t === w)[1]);
+        const steps = Array.from({ length: 10 }, (_, i) => el('i', {}));
+        const num = el('b', {}, `${level}/10`);
+        const meter = el('div', { class: 'meter', role: 'slider', tabindex: '0', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10' }, ...steps);
+        const paint = (n) => {
+          steps.forEach((s2, i) => { s2.classList.toggle('on', i < n); s2.style.setProperty('--p', String((i + 1) / 10)); });
+          meter.setAttribute('aria-valuenow', String(n));
+          num.textContent = `${n}/10`;
+          const c = tastePop.querySelector(tuneSel(w));
+          c?.style.setProperty('--s', String(n / 10));
+          c?.classList.toggle('max', n === 10);
+          if (c?.querySelector('.lv')) c.querySelector('.lv').textContent = String(n);
+        };
+        const commit = (n) => { if (n !== level) { level = n; tailored.adjustTag(w, n); } paint(n); };
+        const at = (e) => { const r = meter.getBoundingClientRect(); return clamp(Math.ceil(((e.clientX - r.left) / r.width) * 10), 1, 10); };
+        let pending = level;
+        meter.addEventListener('pointerdown', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          meter.focus({ preventScroll: true });
+          meter.setPointerCapture?.(e.pointerId);
+          meter.classList.add('drag');
+          pending = at(e); paint(pending);
+        });
+        meter.addEventListener('pointermove', (e) => { if (meter.classList.contains('drag')) { pending = at(e); paint(pending); } });
+        const end = () => { if (!meter.classList.contains('drag')) return; meter.classList.remove('drag'); commit(pending); };
+        meter.addEventListener('pointerup', end);
+        meter.addEventListener('pointercancel', end);
+        meter.addEventListener('lostpointercapture', end);
+        meter.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          const n = { ArrowRight: level + 1, ArrowUp: level + 1, ArrowLeft: level - 1, ArrowDown: level - 1, Home: 1, End: 10 }[e.key];
+          if (n !== undefined) { e.preventDefault(); commit(clamp(n, 1, 10)); }
+          if (e.key >= '1' && e.key <= '9') { e.preventDefault(); commit(+e.key); }
+          if (e.key === '0') { e.preventDefault(); commit(10); }
+          if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); tasteTune = null; redraw(); refocus(tuneSel(w)); }
+        });
+        paint(level);
+        power = el('div', { class: 'tpow' }, el('span', { class: 'tw' }, w), meter, num);
+      }
       tasteSeen = new Set(top.map(([w]) => w));
       const lessChips = tailored.lessWords.map((w) => chip(w, 'less', () => tailored.removeLess(w)));
       const hidden = [...tailored.profile.hidden];
@@ -3876,8 +3948,9 @@ ${ink}${clear}`;
         mix,
         el('div', { class: 'tnone tmix' }, MIX_LABEL[tailored.mix][1]),
         ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'This clip'), el('span', {}, reason))] : []),
-        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, 'scroll a tag: 1–10')] : [])),
+        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, tasteTune ? 'drag or click a step' : 'click a tag for strength')] : [])),
         field(moreChips, top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null),
+        ...(power ? [power] : []),
         el('div', { class: 'grp' }, 'Less of'),
         field(lessChips, 'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.length ? () => tailored.removeLess(tailored.lessWords[tailored.lessWords.length - 1]) : null),
         ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
@@ -3885,7 +3958,7 @@ ${ink}${clear}`;
         el('div', { class: 'grp' }, 'Searching on X'),
         queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing right now'),
         go,
-        el('div', { class: 'tfoot' }, el('span', {}, noted ? `${noted} clip${noted === 1 ? '' : 's'} noted this tab` : 'Nothing noted yet this tab'), reset),
+        el('div', { class: 'tfoot' }, el('span', {}, noted ? `Learned from ${noted} video${noted === 1 ? '' : 's'} in this tab` : 'Nothing learned yet in this tab'), reset),
       );
     }
     // A small dot on More / Less flashes once: noted (green) or less (red).
@@ -4363,7 +4436,7 @@ ${ink}${clear}`;
         clearArmed = 0;
         clearValue.textContent = '';
         tailored.clear();
-        toast('Tailored data cleared: likes, hidden creators, topics', '', 'tailored');
+        toast('Tailored data cleared in every tab', '', 'tailored');
       };
       const keysRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.keys), el('span', { class: 'mt' }, 'Help & shortcuts'), el('span', { class: 'mv' }, 'H'));
       keysRow.onclick = () => toggle('help');
