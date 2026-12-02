@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.104
+// @version      1.0.105
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.104'; // keep in step with @version
+  const VERSION = '1.0.105'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -4650,10 +4650,16 @@ ${ink}${clear}`;
   .tsz button:disabled { opacity: .3; cursor: default; background: transparent; }
   .tsz .aa { min-width: calc(26px * var(--cs, 1)); text-align: center; font-size: calc(12px * var(--ts, 1)); font-weight: 700; color: var(--muted); }
   .grp { padding: calc(7px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(2px * var(--cs, 1)); font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  /* scrollbars: a thin rounded thumb on a clear track, like the glass around it */
+  .root, .root * { scrollbar-width: thin; scrollbar-color: var(--press) transparent; }
+  .root ::-webkit-scrollbar { width: calc(6px * var(--cs, 1)); height: calc(6px * var(--cs, 1)); }
+  .root ::-webkit-scrollbar-track { background: transparent; }
+  .root ::-webkit-scrollbar-thumb { border-radius: var(--r-pill); background: var(--press); border: 1px solid transparent; background-clip: padding-box; }
+  .root ::-webkit-scrollbar-corner { background: transparent; }
   .help:focus { outline: none; }
   .help {
     position: fixed; z-index: 2147483647; left: 0; top: 0; width: calc(680px * var(--cs, 1)); max-width: calc(100vw - calc(32px * var(--cs, 1)));
-    max-height: calc(100vh - calc(32px * var(--cs, 1))); overflow: auto; scrollbar-width: thin; overscroll-behavior: contain;
+    max-height: calc(100vh - calc(32px * var(--cs, 1))); overflow: auto; overscroll-behavior: contain;
     padding: calc(4px * var(--cs, 1)); border-radius: var(--r-pop);
     background: var(--menu, var(--card)); box-shadow: var(--shadow);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
@@ -4683,8 +4689,22 @@ ${ink}${clear}`;
   .help header { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(30px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); }
   .help h2 { margin: 0; font-size: calc(14px * var(--ts, 1)); font-weight: 700; }
   .help .ver { font-size: calc(11px * var(--ts, 1)); color: var(--muted); }
-  .help .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 calc(6px * var(--cs, 1)); }
-  @media (max-width: 720px) { .help .cols { grid-template-columns: 1fr; } }
+  .help .hbar { display: grid; grid-template-columns: repeat(2, 1fr); gap: calc(2px * var(--cs, 1)) calc(6px * var(--cs, 1)); padding: 0 calc(2px * var(--cs, 1)) calc(4px * var(--cs, 1)); }
+  .help .hbar .menurow { min-height: calc(28px * var(--cs, 1)); }
+  .help #ob-start { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .35), hsl(var(--taste-end) / .3)); }
+  .help .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(205px * var(--cs, 1)), 1fr)); gap: calc(6px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
+  .help .hcard {
+    display: grid; grid-template-columns: auto 1fr; align-content: start; align-items: center; gap: calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1));
+    padding: calc(8px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(9px * var(--cs, 1)); border-radius: var(--r-row); background: var(--soft); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .help .hcard h3 { grid-column: 1 / -1; display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: 0 0 calc(2px * var(--cs, 1)); font-size: calc(11px * var(--ts, 1)); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .help .hcard h3 svg { width: calc(13px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); }
+  .help .hk { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: calc(3px * var(--cs, 1)); }
+  .help .hk kbd { min-width: calc(18px * var(--cs, 1)); padding: 0 calc(5px * var(--cs, 1)); background: var(--hover); }
+  .help.nokeys .hk kbd { opacity: .4; }
+  .help .how { display: inline-flex; align-items: center; gap: calc(3px * var(--cs, 1)); padding: 0 calc(6px * var(--cs, 1)); border-radius: var(--r-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; line-height: 1.6; white-space: nowrap; }
+  .help .how.wheel svg { width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); }
+  .help .hw { font-size: calc(11.5px * var(--ts, 1)); font-weight: 500; line-height: 1.3; }
   .help .row svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); flex: none; color: var(--muted); }
   .help .row > span:first-of-type { flex: 1; }
   .help .row { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); border-radius: var(--r-row); font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; }
@@ -5137,7 +5157,9 @@ ${ink}${clear}`;
     function syncFeed() {
       if (!seg) return;
       const mode = feedNow();
-      if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = tasteBtn.hidden = mode !== 'tailored'; place(); }
+      if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = mode !== 'tailored'; place(); }
+      const tasteHide = mode !== 'tailored' && !tasteShown; // the tour shows it in any feed
+      if (tasteBtn.hidden !== tasteHide) { tasteBtn.hidden = tasteHide; place(); }
       const picked = String(mode === 'tailored' && (tailored.init(), tailored.isMarked(currentTweetId())));
       if (moreBtn.getAttribute('aria-pressed') !== picked) moreBtn.setAttribute('aria-pressed', picked);
       for (const b of seg.querySelectorAll('button')) {
@@ -5749,6 +5771,7 @@ ${ink}${clear}`;
       b.dotTimer = setTimeout(() => b.classList.remove('noted', 'flash'), 1400);
     }
     let lastBox = null;
+    let tasteShown = false; // the onboarding tour shows Algorithm manager in any feed, for its step
     let revealed = false; // the onboarding tour shows folded or hidden controls for a while; saved layout is untouched
     function syncCollapsed() {
       if (!rail) return;
@@ -6403,16 +6426,12 @@ ${ink}${clear}`;
 
       // help
       help = el('div', { class: 'help', role: 'dialog', 'aria-label': 'Scroll mode help', hidden: '', tabindex: '-1' });
-      // laid out like the settings menu: a label on the left, the key or effect on the right
-      const keys = (k) => k.split('  ').map((x, i, a) => (x === '+' && i > 0 && i < a.length - 1 ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x))); // "+  −": two keys; "Shift  +  X": a combination
-      const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
-      const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
-      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, C: P.creator, A: P.chili, '+  −': P.tailored, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
       const shortcuts = el('button', { class: 'menurow', type: 'button', role: 'switch', 'aria-checked': String(settings.shortcuts) },
         svg(P.keys), el('span', { class: 'mt' }, 'Enable keyboard shortcuts'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       const helpFoot = el('p', { class: 'foot' });
       const syncShortcuts = () => {
         shortcuts.setAttribute('aria-checked', String(settings.shortcuts));
+        help.classList.toggle('nokeys', !settings.shortcuts); // keys shown faded while shortcuts are off
         helpFoot.textContent = settings.shortcuts ? 'H, Esc or a click outside closes this' : 'Esc or a click outside closes this';
       };
       shortcuts.onclick = () => { settings.shortcuts = !settings.shortcuts; saveSettings(); syncShortcuts(); };
@@ -6424,41 +6443,64 @@ ${ink}${clear}`;
         const on = onboard.nextStart(obAgain.getAttribute('aria-checked') !== 'true');
         obAgain.setAttribute('aria-checked', String(on));
       };
-      const obStart = el('button', { type: 'button', class: 'menurow', id: 'ob-start' }, svg(P.play), el('span', { class: 'mt' }, 'Start onboarding'), el('span', { class: 'mv' }, 'Feed choice + tour'));
+      const obStart = el('button', { type: 'button', class: 'menurow', id: 'ob-start' }, svg(P.play), el('span', { class: 'mt' }, 'Start onboarding'));
       obStart.onclick = () => { closeAll(false); onboard.open('replay'); };
-      const switches = el('section', {}, obStart, obAgain, shortcuts, dlRow);
+      // Help: a strip of actions and switches, then six cards. Each row is how (keys, wheel
+      // spot or gesture) → what happens, so nothing needs a second line to make sense.
+      const K = (...ks) => ks.map((k) => el('kbd', {}, k));
+      const W = (where) => [el('span', { class: 'how wheel' }, svg(P.wheel), where)];
+      const T = (what) => [el('span', { class: 'how' }, what)];
+      const card = (icon, title, rows) => el('section', { class: 'hcard' },
+        el('h3', {}, svg(icon), title),
+        ...rows.flatMap(([how, what]) => [el('span', { class: 'hk' }, ...how), el('span', { class: 'hw' }, what)]));
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
-        el('div', { class: 'cols' },
-          el('div', {}, switches, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
-          el('div', {},
-            part('Scroll wheel', [
-              [P.down, 'On the video', '↓ next video · ↑ previous'],
-              [P.play, 'On play', '↑ faster · ↓ slower'],
-              [P.heart, 'On next', 'Likes it, then ↓ next · ↑ previous'],
-              [P.line, 'On the time', 'Seeks 1 s per notch'],
-              [P.line, 'On the progress bar', 'Seeks 2 s per notch'],
-              [P.speaker, 'On the speaker', 'Volume 1% per notch'],
-            ]),
-            part('Feeds', [
-              [P.related, 'Algorithmic', 'X’s picks for the video you opened'],
-              [P.chili, 'Tailored (Beta)', 'Your own ranking, finds more via X search'],
-              [P.creator, 'Creator', 'This creator’s videos, then back'],
-              [P.repeat, 'Skip known repeats', 'Skips videos you’ve already seen'],
-            ]),
-            part('Caption box', [
-              [P.text, 'Drag the top bar', 'Moves the box'],
-              [P.text, 'Click the text', 'Shows all of it, or folds it'],
-              [P.expand, 'Drag an edge or corner', 'Resizes it (double-click resets)'],
-              [P.pin, 'Pin', 'Keeps it up, even with comments open'],
-              [P.reel, '#tag or @user', 'Opens in a new tab'],
-            ]),
-            part('Controls', [
-              [P.minimize, 'Fold', 'Shows only the main buttons'],
-              [P.hide, 'Hide', 'Leaves only the time and power'],
-              [P.line, 'Click the time', 'Brings hidden controls back'],
-              [P.power, 'Power', 'Turns controls off; you stay in the feed'],
-            ]))),
+        el('div', { class: 'hbar' }, obStart, obAgain, shortcuts, dlRow),
+        el('div', { class: 'hgrid' },
+          card(P.down, 'Browse', [
+            [W('video'), 'Next / previous, one per flick'],
+            [K('↓', '↑'), 'Next / previous video'],
+            [T('Drag'), 'Up: next · down: previous'],
+            [K('V'), 'Open / close Scroll mode'],
+          ]),
+          card(P.play, 'Playback', [
+            [K('Space'), 'Play or pause'],
+            [K('←', '→'), 'Back or forward 5 s'],
+            [W('time'), 'Seek 1 s per notch'],
+            [W('bar'), 'Seek 2 s per notch'],
+            [W('play'), 'Speed: up faster, down slower'],
+            [W('speaker'), 'Volume, 1% per notch'],
+          ]),
+          card(P.heart, 'React', [
+            [K('L'), 'Like'],
+            [K('B'), 'Bookmark'],
+            [K('R'), 'Repost'],
+            [K('T'), 'Comments'],
+            [W('next'), 'Like, then next ↓ / previous ↑'],
+          ]),
+          card(P.related, 'Feeds', [
+            [T('Algorithmic'), 'X’s picks for this video'],
+            [[...T('Tailored'), ...K('A')], 'Your own ranking, in your browser (Beta)'],
+            [K('+', '−'), 'Super Like / less like this'],
+            [[...T('Creator'), ...K('C')], 'This creator’s videos, then back'],
+            [T('Repeats'), 'Already-seen videos are skipped'],
+          ]),
+          card(P.text, 'Caption box', [
+            [K('D'), 'Show / hide'],
+            [T('Top bar'), 'Drag to move'],
+            [T('Edges'), 'Drag to resize, double-click resets'],
+            [T('Text'), 'Click to expand / fold'],
+            [T('Pin'), 'Stays up with comments open'],
+            [T('#tag @user'), 'Opens in a new tab'],
+          ]),
+          card(P.cog, 'Controls', [
+            [K('E'), 'Hide all but time and power'],
+            [T('Time'), 'Click to bring hidden controls back'],
+            [T('Fold'), 'Main buttons only'],
+            [K('P'), 'Progress bar on / off'],
+            [K('⇧ X'), 'Controls off (or ⏻); you stay in the feed'],
+            [K('H'), 'This help'],
+          ])),
         helpFoot);
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
@@ -6951,6 +6993,7 @@ ${ink}${clear}`;
         if (name === 'feedButton:tailored') return settings.collapsed && !revealed ? null : seg.querySelector('[data-mode="tailored"]');
         return null;
       },
+      showTaste(on) { if (tasteShown !== on) { tasteShown = on; syncFeed(); } },
       reveal(on) {
         if (revealed === on || !rail) return;
         revealed = on;
@@ -7139,9 +7182,11 @@ ${ink}${clear}`;
     };
     const STEPS = [
       () => ({ anchor: 'feed', title: 'Change your feed', body: 'Switch feeds anytime here.', where: 'The feed switch is at the top of the controls.' }),
-      () => (feedNow() === 'tailored'
-        ? { anchor: 'taste', hot: true, title: 'Algorithm manager', body: 'Your feed’s control room: steer your taste, discovery and filters. Only in the Tailored feed.', where: 'Algorithm manager sits under the feed switch.' }
-        : { anchor: 'feedButton:tailored', hot: true, title: 'Algorithm manager', body: 'Only in the Tailored feed: switch to Tailored here to steer your own algorithm.', where: 'Controls → feed switch → Tailored (Beta).' }),
+      () => ({
+        anchor: 'taste', hot: true, title: 'Algorithm manager',
+        body: `Your feed’s control room: steer your taste, discovery and filters.${feedNow() === 'tailored' ? '' : ' It appears when you switch to Tailored.'}`,
+        where: 'Algorithm manager sits under the feed switch, in the Tailored feed.',
+      }),
       () => ({
         anchor: 'settings', title: 'Settings and help',
         body: `Change appearance and controls here. Open Help & shortcuts here anytime.${settings.shortcuts ? ' Press H for Help.' : ''}`,
@@ -7249,6 +7294,7 @@ ${ink}${clear}`;
       card.hidden = true;
       call.hidden = false;
       ui.reveal(true);
+      ui.showTaste(s.anchor === 'taste');
       callCount.textContent = `${run.step + 1} of ${STEPS.length}`;
       callTitle.textContent = s.title;
       callBody.textContent = s.body;
@@ -7294,6 +7340,7 @@ ${ink}${clear}`;
       layer.hidden = true;
       layer.classList.remove('choosing', 'busy');
       ui.reveal(false);
+      ui.showTaste(false);
       const rr = reactRoot();
       if (rr && inertWas !== null) { rr.inert = inertWas; inertWas = null; }
       const h = held;
