@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.52 (2026-12-02, test build)
+
+- Current clip: when the clip matches your tags, it shows just those tags, as More of chips with their strength (no "Uses tags:" text). Other reasons stay as a line.
+
 ## 1.0.51 (2026-12-02, test build)
 
 - Clip length weighs heavily: Short / Long clips **only** at the ends of the slider (Long only leaves out clips under 30 s, Short only leaves out clips over 1½ min; unknown length stays; if nothing of that length is left, the closest lengths come first). The middle stops reorder ("Shorter / Longer clips first"), with 4× the old weight.

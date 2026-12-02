@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.51
+// @version      1.0.52
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.51'; // keep in step with @version
+  const VERSION = '1.0.52'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1464,7 +1464,8 @@
       this.lastActivity = 0;
       this.ensureSession();
     },
-    // Why the clip on screen is here, in plain words.
+    // Why the clip on screen is here: the tags it matches (an array, shown as
+    // More of chips), else a line in plain words.
     reason(id) {
       if (!this.ready || !id) return '';
       const why = this.why.get(id);
@@ -1472,7 +1473,7 @@
       const it = this.pool.get(id);
       const mine = new Set(this.topTags(32).map(([w]) => w));
       const hits = [...new Set(this.tagWords(it?.src).map((w) => w.replace(/^#/, '')))].filter((w) => mine.has(w)).slice(0, 3);
-      if (hits.length) return `Uses tag${hits.length > 1 ? 's' : ''}: ${hits.join(' · ')}`;
+      if (hits.length) return hits;
       if (why === 'ranked' && it && this.groups) {
         const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { len: this.prefs.len, age: this.prefs.age }, this.groups), it.rec);
         if (s.creatorTopic > s.direct && s.creatorTopic >= s.communityTopic) return 'This creator often posts what you like';
@@ -3771,6 +3772,10 @@ ${ink}${clear}`;
   .twhy { display: flex; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-row); background: var(--hover); font-size: calc(11px * var(--ts, 1)); }
   .twhy b { flex: none; font-weight: 700; }
   .twhy span { color: var(--muted); min-width: 0; }
+  .twhy { align-items: center; }
+  .twhy .chips { flex: 1; padding: 0; }
+  .twhy .chip.more { cursor: default; padding-right: calc(7px * var(--cs, 1)); }
+  .twhy .chip .ct { color: var(--fg); }
   :is(.twhy, .trhint) .xlogo { display: inline-block; width: .9em; height: .9em; margin: 0 .1em; vertical-align: -.12em; color: var(--fg); }
   .tfoot { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--cs, 1)); margin: calc(8px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding-top: calc(6px * var(--cs, 1)); border-top: calc(1px * var(--cs, 1)) solid var(--line); color: var(--muted); font-size: calc(10.5px * var(--ts, 1)); }
   .tlink { flex: none; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
@@ -4476,7 +4481,14 @@ ${ink}${clear}`;
       disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.tog'); };
       tastePop.replaceChildren(
         tab,
-        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'Current clip'), el('span', {}, ...withX(reason)))] : []),
+        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'Current clip'), Array.isArray(reason)
+          ? el('span', { class: 'chips' }, ...reason.map((w) => { // the tags it matches, as More of shows them (display only)
+            const level = levelOf(w, top.find(([t]) => t === w)?.[1] ?? 1);
+            const c = el('span', { class: `chip more${level === 10 ? ' max' : ''}`, 'aria-label': `${w}, strength ${level} of 10` }, el('span', { class: 'ct' }, w), el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)));
+            c.style.setProperty('--s', String(level / 10));
+            return c;
+          }))
+          : el('span', {}, ...withX(reason)))] : []),
         ...range('Your taste or surprises', ['Your taste', 'Surprises'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
           (v) => `${['Close to your taste', 'Mostly your taste', 'Some surprises', 'More surprises', 'Lots of surprises'][Math.round(v * 4)]} · 1 in ${exploreOpts(v).exploreEvery} from {X}’s own algorithm`, (v) => tailored.setPref('explore', v)),
         el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'No repeats: seen clips move back or are skipped' : 'Fewer repeats: never twice in a feed, no skipping')),
