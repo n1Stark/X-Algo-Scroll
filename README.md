@@ -4,7 +4,7 @@
 
 **Unlocks X's algorithmic video feed on desktop.**
 
-Swipe through videos on x.com like you do on your phone app, with a control rail and a added on-device algorithmic feed that tailors to your preferences on your browser.
+Swipe through videos on x.com like you do on your phone app, with new controls and an added on-device algorithmic feed that tailors to your preferences on your browser or tab session.
 
 ![Version](https://img.shields.io/badge/version-1.0.94-8b5cf6)
 ![Firefox](https://img.shields.io/badge/Firefox-142%2B-ff7139?logo=firefoxbrowser&logoColor=white)
@@ -19,6 +19,7 @@ Swipe through videos on x.com like you do on your phone app, with a control rail
 ## 🤔 What is this?
 
 X has a feed hiding in its web app. It works, but X keeps it switched off on desktop. **X Vibe Scroll switches the feed on** and gives you everything you need to enjoy it: wheel-to-swipe, keyboard shortcuts, likes, comments, downloads and adds an additional feed algorithm tuned to you and adjusted by you in the "Algorithm manager".
+You can hide or turn off the Control view by shortcut or button, And turn back on normal X feed view.  
 
 No accounts, no tracking, no servers of our own. Runs in your browser as a Userscript or an Extension/Add-on.
 
