@@ -103,35 +103,6 @@ test('userscript offers the requested post to DownloadHelper for oversized MP4s 
   assert.deepEqual(handoffs[1], ['No direct MP4', 'download', 'https://x.com/i/web/status/99']);
 });
 
-test('managed downloads hand the original URL to the browser and report the first progress or completion once', () => {
-  const { ctx } = fixture();
-  const results = [];
-  const url = mp4('111', 'large');
-  let options;
-  const companion = fs.readFileSync(path.join(__dirname, '..', 'x-vibe-scroll-downloader.user.js'), 'utf8');
-  const fn = companion.slice(companion.indexOf('  function startManagedDownload('), companion.indexOf('  const mark = '));
-  vm.runInContext(fn, ctx);
-  const start = () => ctx.startManagedDownload((value) => { options = value; }, url, '42', (status) => results.push(status));
-  start();
-  assert.equal(options.url, url);
-  assert.equal(options.name, 'x-42.mp4');
-  assert.equal(options.anonymous, true);
-  options.onprogress({ loaded: 0 });
-  assert.deepEqual(results, []);
-  options.onprogress({ loaded: 1024 });
-  options.onload();
-  assert.deepEqual(results, ['started']);
-  start();
-  options.onerror({ error: 'not_permitted' });
-  assert.deepEqual(results, ['started', 'unavailable']);
-  start();
-  options.onload();
-  assert.deepEqual(results, ['started', 'unavailable', 'started']);
-  start();
-  options.onerror({ error: 'not_succeeded' });
-  assert.deepEqual(results, ['started', 'unavailable', 'started', 'failed']);
-});
-
 test('the background only sends validated top-frame X media to the browser downloader', async () => {
   let handle;
   const queued = [];

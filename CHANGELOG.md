@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.84
+
+- Drop the 1.0.83 Downloader companion script. The userscript keeps its 128 MiB download; the README points to the extension for larger downloads.
+
 ## 1.0.83
 
 - Optional companion script **X Vibe Scroll Downloader** (`x-vibe-scroll-downloader.user.js`, `@grant GM_download`): userscript downloads go to the browser's download manager without the 128 MiB limit, like the extension. The main script stays `@grant none`; without the companion it keeps the 128 MiB in-page path. The companion stands aside when the extension is installed.

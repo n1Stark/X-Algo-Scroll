@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.83
+// @version      1.0.84
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.83'; // keep in step with @version
+  const VERSION = '1.0.84'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -5825,7 +5825,7 @@ ${ink}${clear}`;
     }
 
     function build() {
-      host = el('div', { id: 'x-scroll-mode', ...(nativeDownloads ? { 'data-native-downloads': '' } : {}) });
+      host = el('div', { id: 'x-scroll-mode' });
       root = host.attachShadow({ mode: 'open' });
       root.addEventListener('pointerdown', (e) => {
         if (e.target !== tasteInput) tasteInput = null;
@@ -5938,10 +5938,6 @@ ${ink}${clear}`;
         bindDownload(downloadBtn, false);
         bindDownload(moreBtn, true);
       } else {
-        // The optional X Vibe Scroll Downloader script hands the file to the
-        // browser's downloads and stops the gesture before these handlers.
-        bindDownload(downloadBtn, false, true);
-        bindDownload(moreBtn, true, true);
         downloadBtn.onclick = downloadInUserscript;
         wheelSteps(moreBtn, (direction, event) => { if (direction > 0) downloadInUserscript(event, true); });
       }
