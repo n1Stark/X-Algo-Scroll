@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.92
+// @version      1.0.93
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.92'; // keep in step with @version
+  const VERSION = '1.0.93'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -126,6 +126,9 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
+  // Light glass sits over dark video: a thin white fill turns grey and the dark
+  // text loses contrast, so light glass keeps at least 88% fill (the slider spans 91-100%).
+  const glassFill = (light) => (light ? Math.round(88 + settings.glassOpacity * 0.12) : settings.glassOpacity);
   const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnReplies: false, tastePalette: 'neon', shortcuts: true, glassOpacity: 40 };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
@@ -3404,7 +3407,7 @@
       // the chosen feed is a dark chip, easy to read on a bright video
       'seg-bg': 'rgba(0, 0, 0, .1)', 'seg-thumb': '#0f1419', 'seg-thumb-shadow': 'none', 'seg-on': '#ffffff',
       'switch-knob-on': '#ffffff',
-      'glass-head': 'rgba(244, 252, 255, .88)', 'glass-body': 'rgba(194, 214, 223, .85)', 'glass-foot': 'rgba(157, 184, 199, .90)',
+      'glass-head': 'rgba(246, 252, 255, .95)', 'glass-body': 'rgba(216, 229, 236, .94)', 'glass-foot': 'rgba(190, 207, 218, .95)',
       'glass-edge-top': 'rgba(255, 255, 255, .60)', 'glass-edge-bottom': 'rgba(42, 71, 93, .20)',
       'glass-depth': 'rgba(29, 57, 77, .19)', 'glass-sheen': 'rgba(255, 255, 255, .17)',
       'drawer-glass': 'rgba(221, 238, 247, .52)', 'drawer-blur': 'blur(16px) saturate(1.22)',
@@ -3438,7 +3441,7 @@
     const B = TOKENS.base;
     const T = light ? TOKENS.light : TOKENS.dark;
     const panel = minimal ? 'background: transparent; box-shadow: none;'
-      : `background: color-mix(in srgb, ${T['drawer-glass']} ${settings.glassOpacity}%, transparent); -webkit-backdrop-filter: ${T['drawer-blur']}; backdrop-filter: ${T['drawer-blur']}; box-shadow: inset 0 1px ${T['glass-edge-top']}, 0 3px 12px ${T['glass-depth']};`;
+      : `background: color-mix(in srgb, ${T['drawer-glass']} ${glassFill(light)}%, transparent); -webkit-backdrop-filter: ${T['drawer-blur']}; backdrop-filter: ${T['drawer-blur']}; box-shadow: inset 0 1px ${T['glass-edge-top']}, 0 3px 12px ${T['glass-depth']};`;
     const ink = minimal ? `${X.drawer} * { color: ${TOKENS.minimal.fg} !important; border-color: ${TOKENS.minimal.line} !important; text-shadow: ${B['halo-text']}; }
 ${X.drawer} svg { filter: ${B['halo-thin']}; }`
       : light !== xLight ? `${X.drawer} * { color: ${T['drawer-ink']} !important; border-color: ${T['drawer-line']} !important; }` : '';
@@ -6492,9 +6495,9 @@ ${ink}${clear}`;
         paintPalette(wrap, settings.tastePalette);
         wrap.dataset.palette = settings.tastePalette;
       }
-      const opacity = `${settings.glassOpacity}%`;
-      if (wrap && wrap.style.getPropertyValue('--glass-opacity') !== opacity) wrap.style.setProperty('--glass-opacity', opacity);
       const theme = settings.look === 'minimal' ? 'dark' : settings.theme;
+      const opacity = `${glassFill(theme === 'light')}%`;
+      if (wrap && wrap.style.getPropertyValue('--glass-opacity') !== opacity) wrap.style.setProperty('--glass-opacity', opacity);
       if (wrap && wrap.dataset.theme !== theme) wrap.dataset.theme = theme;
     }
 

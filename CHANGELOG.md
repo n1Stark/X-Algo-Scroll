@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.93
+
+- Light mode over dark video: light glass keeps at least 88% fill and brighter glass tokens, so panels stay light and text readable (was grey on grey at low Glass opacity).
+- Release layout: finished builds in `releases/` (userscript and both extension zips), test builds in `test/`.
+
 ## 1.0.92
 
 - Tailored chili redrawn: smaller chili with one clear AI sparkle.
