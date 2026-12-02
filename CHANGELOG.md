@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.46 (2026-12-02, test build)
+
+- Minimal look: the chosen Mix button (Focus / Balanced / Explore) was white text on a white thumb; now dark text, like the feed switch.
+
 ## 1.0.45 (2026-12-02, test build)
 
 - Taste console, More of: a tag's strength is no longer set by scrolling (the wheel's speed made it jump mid-scroll). Click a tag to open a 10-step strength bar under the field: click or drag to a step, the level is saved once when you let go; arrow keys, 1–9 and 0 (= 10) work too. Click the tag again, Enter or Escape closes it.
