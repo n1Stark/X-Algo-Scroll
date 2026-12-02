@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.91
+
+- "Reassessing" notice uses a brain icon.
+- Tailored chili (feed switch and console button) carries AI sparkles.
+- Taste console renamed Algorithm manager.
+- Long-video search (beta, 10–30 min / 30+ min) also looks for "15 min", "30 min", "1 hr", "1 hour".
+- Userscript download: no size shown; only when it hits the 128 MB wall: "Over 128 MB: get the extension" with a link to the repo.
+
 ## 1.0.90
 
 - Tailored auto search tags: every 2 min the 3 strongest Taste-meter tags become one X search. Strong tags hold their place longer (3 to 12 min); a challenger swaps in only when clearly stronger (1.25×). Removed and Less-of tags leave at once. Same queue, limits and shared tab pacing.

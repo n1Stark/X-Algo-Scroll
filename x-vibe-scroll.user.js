@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.90
+// @version      1.0.91
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.90'; // keep in step with @version
+  const VERSION = '1.0.91'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1429,7 +1429,7 @@
     return 63 & (63 << first);
   }
 
-  const LONG_WORDS = '"full video" OR "full episode" OR "full match" OR "full game" OR podcast OR documentary OR livestream OR lecture OR interview';
+  const LONG_WORDS = '"full video" OR "full episode" OR "full match" OR "full game" OR podcast OR documentary OR livestream OR lecture OR interview OR "15 min" OR "30 min" OR "1 hr" OR "1 hour"';
   const isLongQuery = (q) => q.includes('"full episode"');
   const SEARCH_STOP = new Set(('off like look watch watching video videos clip clips make made makes making going gonna wanna want wants know knew see seen saw way even still really much many time times day days today tonight '
     + 'got get gets getting one two three just never ever back down only also people person thing things guy guys man men woman women when then this that what which '
@@ -1446,7 +1446,7 @@
   const SESSION_KEY = 'x-vibe-scroll:tailored-session'; // this tab's session: what you did, inferred
   const SESSION_IDLE = 6 * 36e5; // a session left alone this long starts over (restored tabs)
   const GATE_KEY = 'x-vibe-scroll:search-gate'; // search spacing and X's waits, shared by all tabs
-  // Familiar <-> New (Taste console, 0..1): how often a slot is X's own pick
+  // Familiar <-> New (Algorithm manager, 0..1): how often a slot is X's own pick
   // (every 12th .. 6th at 0.5 .. 3rd) and how much Tailored avoids clips like
   // the last few (0.1 .. 0.2 .. 0.35). 0.5 = the engine's defaults.
   const exploreOpts = (v) => (v <= 0.5
@@ -1673,7 +1673,7 @@
       this.prefs = { explore: c.explore, bands: c.bands, age: c.age };
       this.applyLevels();
     },
-    // Familiar <-> New, Length, Age (Taste console).
+    // Familiar <-> New, Length, Age (Algorithm manager).
     setPref(k, v) {
       this.init();
       this.prefs = savedShape({ ...this.prefs, [k]: v });
@@ -1881,7 +1881,7 @@
         // Clip length: only the lengths you chose; when none is left, only the
         // nearest length that has clips (never any length), and you are told once.
         const { recs: candidates, nearest } = XVSRank.byLength(servable, effectiveBands(this.prefs.bands));
-        if (nearest && !this.lenOut) toast('Reassessing', '', 'shuffle');
+        if (nearest && !this.lenOut) toast('Reassessing', '', 'brain');
         this.lenOut = nearest;
         if (nearest || candidates.filter((r) => r.dur >= 6e5).length < 3) this.huntLong();
         if (!candidates.length) continue; // nothing new to serve: X's page stays as it is (an empty page would stop X paging)
@@ -3865,13 +3865,7 @@ ${ink}${clear}`;
         mode: 'cors', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(120000),
       });
       const clip = await readDownload(response);
-      if (!clip) {
-        // the real size only when X sent it; MB and GB as Windows shows them (1024-based)
-        const mb = Number(response.headers.get('content-length')) / 1048576;
-        const size = mb > 128 ? (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`) : 'over 128 MB';
-        ui.showToast(`Too big for the userscript (${size})`, 'download', { href: EXTENSION_URL, label: 'Get the extension' });
-        return;
-      }
+      if (!clip) { ui.showToast('Over 128 MB: get the extension', 'download', { href: EXTENSION_URL, label: 'Extension on GitHub' }); return; }
       const link = document.createElement('a');
       const objectUrl = URL.createObjectURL(clip);
       link.href = objectUrl;
@@ -4045,7 +4039,7 @@ ${ink}${clear}`;
     pen: '<path d="M5 19l4-.9L19.3 7.8l-3.1-3.1L5.9 15zM14.5 6.4l3.1 3.1" stroke-linejoin="round"/>',
     search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
     palette: '<path d="M12 3a9 9 0 100 18h1a1.7 1.7 0 001.2-2.9 1.7 1.7 0 011.2-2.9H18a3 3 0 003-3A9 9 0 0012 3z"/><circle cx="7.5" cy="10" r=".8" fill="currentColor"/><circle cx="11" cy="7" r=".8" fill="currentColor"/><circle cx="15.5" cy="8" r=".8" fill="currentColor"/>',
-    chili: '<path d="M16 7c0-2 1.4-3.6 3.5-4M17 7c2.4 0 3.7 1.9 3.2 4.2-.9 4.2-4.6 7.6-9.5 8.8-2.9.7-5.5.4-7.4-.2 4.7-1.2 7.4-4.3 8.7-8.8.7-2.5 2.1-4 5-4Z" stroke-linecap="round" stroke-linejoin="round"/>',
+    chili: '<path d="M16 7c0-2 1.4-3.6 3.5-4M17 7c2.4 0 3.7 1.9 3.2 4.2-.9 4.2-4.6 7.6-9.5 8.8-2.9.7-5.5.4-7.4-.2 4.7-1.2 7.4-4.3 8.7-8.8.7-2.5 2.1-4 5-4Z" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 3l.75 2.25L9.5 6l-2.25.75L6.5 9l-.75-2.25L3.5 6l2.25-.75z" fill="currentColor" stroke="none"/><path d="M11 2.2l.4 1.1 1.1.4-1.1.4-.4 1.1-.4-1.1-1.1-.4 1.1-.4z" fill="currentColor" stroke="none"/>',
     less: '<g transform="rotate(180 12 12)"><path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/></g>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     chev: '<path d="M9.5 6l6 6-6 6"/>',
@@ -4053,6 +4047,7 @@ ${ink}${clear}`;
     speed: '<circle cx="12" cy="12" r="8.5"/><path d="M10.2 9v6l4.8-3z" fill="currentColor" stroke="none"/>',
     line: '<path d="M4 12h8"/><path d="M12 12h8" opacity=".35"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>',
     bars: '<path d="M6 19v-4M10 19V9M14 19v-7M18 19V5"/>',
+    brain: '<path d="M12 5.5a3 3 0 00-5.2-1.6A3 3 0 004 7.5a3 3 0 00-.5 5 3.2 3.2 0 002.5 5 3 3 0 006 .5z" stroke-linejoin="round"/><path d="M12 5.5a3 3 0 015.2-1.6A3 3 0 0120 7.5a3 3 0 01.5 5 3.2 3.2 0 01-2.5 5 3 3 0 01-6 .5z" stroke-linejoin="round"/><path d="M12 5.5v13M8 10.5a2 2 0 002-2M16 10.5a2 2 0 01-2-2M8.5 14.5H10M15.5 14.5H14" stroke-linecap="round"/>',
     shuffle: '<path d="M16 4h4v4"/><path d="M20 4l-6.5 6.5"/><path d="M4 20l6.5-6.5"/><path d="M16 20h4v-4"/><path d="M20 20L4 4"/>',
     repeat: '<path d="M4 11V9.5A3.5 3.5 0 017.5 6H19"/><path d="M16 3l3 3-3 3"/><path d="M20 13v1.5a3.5 3.5 0 01-3.5 3.5H5"/><path d="M8 21l-3-3 3-3"/>',
     tip: '<path d="M5 6.5h14a1.5 1.5 0 011.5 1.5v7a1.5 1.5 0 01-1.5 1.5h-7l-4 3v-3H5A1.5 1.5 0 013.5 15V8A1.5 1.5 0 015 6.5z"/>',
@@ -4260,7 +4255,7 @@ ${ink}${clear}`;
   }
   .rail > .boost svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); stroke-width: 3; }
   .rail > .boost:hover { transform: scale(1.2); }
-  /* Taste console: compact like every popup (.panel sizes to content; capped here) */
+  /* Algorithm manager: compact like every popup (.panel sizes to content; capped here) */
   .panel.tastebox {
     width: min(calc(236px * var(--cs, 1)), calc(270px * var(--ts, 1)), calc(100vw - 16px));
     padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1));
@@ -5144,7 +5139,7 @@ ${ink}${clear}`;
       if (onCog) tastePop.querySelector('#taste-cog')?.focus({ preventScroll: true });
       if (onMeter) tastePop.querySelector(onMeter === '.meter' ? '.meter' : `.trk[aria-label="${onMeter}"]`)?.focus({ preventScroll: true });
     }
-    // The Taste console: what steers Tailored, all editable in place.
+    // The Algorithm manager: what steers Tailored, all editable in place.
     //   More of: tag field; click a tag to set its strength 1-10 on a 10-step bar
     //   Less of: tag field; Hidden creators; From this video: add as tag / search once
     //   Searching: what Tailored is looking for on X now
@@ -5336,12 +5331,12 @@ ${ink}${clear}`;
         tastePop.onclick = (e) => { if (tasteTune && !e.target.closest('.tpop, .chip.more, .chip.less')) { tasteTune = null; redraw(); } };
       };
       tastePop.onclick = null;
-      const tabs = el('div', { class: 'mix ttabs', role: 'tablist', 'aria-label': 'Taste' }, ...[['steer', 'Steer'], ['filter', 'Filter']].map(([t, name]) => {
+      const tabs = el('div', { class: 'mix ttabs', role: 'tablist', 'aria-label': 'Algorithm manager' }, ...[['steer', 'Steer'], ['filter', 'Filter']].map(([t, name]) => {
         const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(tasteTab === t), 'data-tab': t }, name);
         b.onclick = (e) => { tasteTab = t; tasteTune = null; profileMenuOpen = false; profileRename = ''; redraw(); if (!e.detail) refocus(`[data-tab="${t}"]`); };
         return b;
       }));
-      const settingsButton = iconButton('taste-cog', 'Taste settings', null, P.cog, {
+      const settingsButton = iconButton('taste-cog', 'Algorithm manager settings', null, P.cog, {
         class: 'ib taste-cog', 'aria-haspopup': 'dialog', 'aria-expanded': String(!tasteSettings.hidden), 'aria-controls': 'taste-settings',
       });
       settingsButton.onclick = (e) => {
@@ -5978,7 +5973,7 @@ ${ink}${clear}`;
       lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
       for (const b of [moreBtn, lessBtn]) b.append(el('span', { class: 'dot', 'aria-hidden': 'true' }));
-      tasteBtn = iconButton('taste', 'Taste Console', 'Taste Console', P.chili, { class: 'ib act taste', hidden: '', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'taste-console' });
+      tasteBtn = iconButton('taste', 'Algorithm manager', 'Algorithm manager', P.chili, { class: 'ib act taste', hidden: '', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'taste-console' });
       tasteBtn.onclick = () => toggle('taste');
 
       const prev = iconButton('prev', 'Previous video', 'Previous   ↑', P.up);
@@ -6446,13 +6441,13 @@ ${ink}${clear}`;
       addEventListener('blur', capEnd);
       addEventListener('resize', placeCap);
       guide = el('div', { class: 'guide', hidden: '', 'aria-hidden': 'true' });
-      tastePop = el('div', { class: 'pop panel tastebox', id: 'taste-console', role: 'dialog', 'aria-label': 'Taste Console', hidden: '', tabindex: '-1' });
+      tastePop = el('div', { class: 'pop panel tastebox', id: 'taste-console', role: 'dialog', 'aria-label': 'Algorithm manager', hidden: '', tabindex: '-1' });
       tastePop.addEventListener('wheel', wheelTaste, { passive: false });
       tastePop.addEventListener('pointerout', leaveWheelTaste);
       tastePop.addEventListener('pointerover', (event) => {
         if (wheelTasteTune && tagTuneKey(event.target) === wheelTasteTune) clearTimeout(wheelTasteClose);
       });
-      tasteSettings = el('div', { class: 'pop panel taste-settings', id: 'taste-settings', role: 'dialog', 'aria-label': 'Taste settings', hidden: '' });
+      tasteSettings = el('div', { class: 'pop panel taste-settings', id: 'taste-settings', role: 'dialog', 'aria-label': 'Algorithm manager settings', hidden: '' });
       // A click back in Taste closes the sibling panel after the clicked control can run.
       tastePop.addEventListener('click', (e) => {
         if (tasteSettings.hidden || e.target.closest('#taste-cog')) return;
@@ -6504,7 +6499,7 @@ ${ink}${clear}`;
     }
 
     const TOAST_ICON = {
-      repeat: P.repeat, shuffle: P.shuffle, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
+      repeat: P.repeat, brain: P.brain, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
       related: P.related, creator: P.creator, line: P.line, tailored: P.tailored, more: P.more, less: P.less, download: P.download,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
