@@ -1,10 +1,14 @@
 // Tailored feed: one score per candidate. Pure.
-//   score = 1.0 cos(liked, x) - 0.8 cos(disliked, x) + 0.5 creator
-//         + 0.2 freshness + 0.1 X's own rank
-// Hidden creators get -Infinity and are never shown.
+//   score = 1.0 match(session) + 1.0 match(recent) - 0.8 match(disliked)
+//         + 0.5 creator + 0.15 freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
+// match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
+// |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
+// on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
+// full-strength topic. Hidden creators get -Infinity and are never shown.
 const XVSRank = (() => {
-  const F = typeof require === 'function' ? require('./features.js') : XVSFeatures;
-  const WEIGHTS = { liked: 1, disliked: 0.8, creator: 0.5, fresh: 0.2, prior: 0.1 };
+  const F = typeof XVSFeatures !== 'undefined' ? XVSFeatures : require('./features.js');
+  const P = typeof XVSProfile !== 'undefined' ? XVSProfile : require('./profile.js');
+  const WEIGHTS = { liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.15, prior: 0.05, quality: 0.1, shrink: 1 };
   const HOUR = 36e5;
 
   const norm = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s); };
@@ -16,27 +20,44 @@ const XVSRank = (() => {
 
   // Precompute what does not depend on the candidate.
   function context(profile, corpus, now, pageSize, weights = WEIGHTS) {
-    return { profile, corpus, now, pageSize, w: weights, nLiked: norm(profile.liked), nDisliked: norm(profile.disliked) };
+    const v = P.view(profile);
+    const w = { ...WEIGHTS, ...weights };
+    return { profile, v, corpus, now, pageSize, w, nLiked: norm(v.liked), nRecent: norm(v.recent), nDisliked: norm(v.disliked) };
   }
 
+  // total: blended score; session: the same with the session layer standing
+  // in for recent intent (used for slots kept for earlier interests).
   function score(ctx, rec) {
     const p = ctx.profile;
-    if (p.hidden.has(rec.creator)) return { total: -Infinity, liked: 0, disliked: 0 };
+    if (p.hidden.has(rec.creator)) return { total: -Infinity, session: -Infinity, liked: 0, recent: 0, disliked: 0, sim: 0 };
     const v = F.vector(rec, ctx.corpus);
+    const L = ctx.v.liked;
+    const R = ctx.v.recent;
+    const D = ctx.v.disliked;
     let dl = 0;
+    let dr = 0;
     let dd = 0;
     for (let i = 0; i < v.length; i++) {
-      dl += p.liked[rec.slots[i]] * v[i];
-      dd += p.disliked[rec.slots[i]] * v[i];
+      const s = rec.slots[i];
+      dl += L[s] * v[i];
+      dr += R[s] * v[i];
+      dd += D[s] * v[i];
     }
-    const liked = ctx.nLiked ? dl / ctx.nLiked : 0;
-    const disliked = ctx.nDisliked ? dd / ctx.nDisliked : 0;
     const w = ctx.w;
-    const total = w.liked * liked - w.disliked * disliked
-      + w.creator * (p.creators.get(rec.creator) || 0)
+    const liked = ctx.nLiked ? dl / (ctx.nLiked + w.shrink) : 0;
+    const recent = ctx.nRecent ? dr / (ctx.nRecent + w.shrink) : 0;
+    const disliked = ctx.nDisliked ? dd / (ctx.nDisliked + w.shrink) : 0;
+    const base = -w.disliked * disliked
+      + w.creator * (ctx.v.creators.get(rec.creator) || 0)
       + w.fresh * freshness(ctx.now - rec.createdAt)
-      + w.prior * prior(rec.xRank, ctx.pageSize);
-    return { total, liked, disliked };
+      + w.prior * prior(rec.xRank, ctx.pageSize)
+      + (w.quality || 0) * ((rec.quality ?? 0.5) - 0.5); // sharper video, a small lift
+    return {
+      total: base + w.liked * liked + w.recent * recent,
+      session: base + (w.liked + w.recent) * liked,
+      liked, recent, disliked,
+      sim: ctx.nLiked ? dl / ctx.nLiked : 0, // plain cosine, for diagnostics
+    };
   }
 
   return { WEIGHTS, freshness, prior, context, score };

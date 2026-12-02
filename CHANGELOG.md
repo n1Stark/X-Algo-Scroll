@@ -1,5 +1,181 @@
 # Changelog
 
+## 1.0.45 (2026-12-02, test build)
+
+- Taste console, More of: a tag's strength is no longer set by scrolling (the wheel's speed made it jump mid-scroll). Click a tag to open a 10-step strength bar under the field: click or drag to a step, the level is saved once when you let go; arrow keys, 1–9 and 0 (= 10) work too. Click the tag again, Enter or Escape closes it.
+- More tags are glass: a lime-cyan tint, ring and glow that power up toward 10; text stays readable in every look. The hint line no longer overflows the box.
+- Footer reads "Learned from N videos in this tab" instead of "N clips noted this tab".
+- "Clear Tailored data" wipes everything Tailored keeps: saved tags, strengths, Less words, hidden creators, Mix, the search queue and timing, and what this tab learned. Other open x.com tabs forget theirs at once too. Only a wait X asked for still holds.
+
+## 1.0.44 (2026-12-02, test build)
+
+- Several tabs: saved choices (typed tags, strengths, Less words, hidden creators) were overwritten by whichever tab saved last, so a tag added in one tab vanished at the next like in another. Saves now merge each tab's own changes into what is stored, and other tabs pick up changes at once. Search spacing and X's waits are shared by all tabs.
+- Taste console:
+  - Mix: Focus / Balanced / Explore sets how often Tailored plays X's own pick (every 12th / 6th / 3rd slot) and how hard it avoids clips like the last few. Saved, shared by tabs.
+  - "This clip" says why the clip on screen is there: matches your tags, close to this session, X's own pick, or X's order while Tailored is still learning.
+  - Footer: how many clips this tab has noted, and "Start over" (asks once) to reset this tab's session; saved tags stay.
+- Tests: `eval/tabs.test.js` (merge), adapter check updated for the shared search gate.
+
+## 1.0.43 (2026-12-02, test build)
+
+- Like / Bookmark / Repost: the button shows the new state the moment you press, and holds it until X's own record catches up (up to 4 s). In 1.0.41/1.0.42 the heart stayed off after a like until X updated, and a quick second wheel on Next could unlike.
+- Like + is now worded as what it does: "A bit more like this" (tip and a short confirmation), still a small badge on the heart in Tailored.
+- Skip repeats, Algorithmic and Creator feeds: posts and media already served in this feed are left out of X's next pages before they play, so they are not flashed and skipped on screen. A page of only repeats is kept as is so X keeps loading more; the on-screen skip stays as the fallback and shows the repeat when nothing new is left.
+- Taste console (tag button in Tailored): More of and Less of are tag fields like a form's tag input (small rounded-rectangle chips with the input inside the same box; Backspace in the empty input removes the last tag). A More tag's strength 1–10 is set by scrolling over it or with the arrow keys (Delete removes); its tint follows the strength. Suggestions read "From this video" with two worded buttons: Tag (keeps it in More of) and Search (searches X once). "Searching on X" lists the live searches, each removable.
+- New `eval/repeats.test.js` for the page filter.
+
+## 1.0.42 (2026-12-02, test build)
+
+Design system and stability pass over 1.0.39–1.0.41. No ranking-weight changes.
+
+- Design system: [DESIGN.md](DESIGN.md) (principles, tokens, component rules) and [AGENTS.md](AGENTS.md) for every agent. All colours, glass, shadows, radii and motion now come from one `TOKENS` object (Glass dark/light, Minimal, Minimal bar); the CSS token block and the comments drawer are generated from it. `eval/design.test.js` fails on colour literals outside `TOKENS`, looping animations, native `title` tooltips, font sizes that ignore Size, and `@version` / `VERSION` drift. Rendering unchanged except Minimal's parked power-button halo (same halo as the rail). Reference screenshots per look in `docs/design/`.
+- Taste box back to the compact look: sized to its content (max 236 px × size), pill chips, no title header. More chips keep the 1–10 strength with a small − level + inside the chip (faint until hovered). Searches and suggestions are pills with icon buttons; search chips hide `-word` exclusions.
+- Like + is a small badge on the heart's corner (only in Tailored, on a liked post, until used) instead of a "+" row that shifted the rail.
+- Fix: Like + never counted (its once-per-post key collided with Like's).
+- Fix: Like / Bookmark / Repost state falls back to X's button when X's store has no flag for the post (1.0.41 showed it as off).
+- Fix: a repost confirmed after a quick swipe no longer leaves X's repost menu open; no "couldn't reach" toast for a post you already left.
+
+## 1.0.41 (local userscript test build)
+
+- Restore normal rail idle behavior and read each post’s own X action flags.
+- Like + adds 0.05 once per liked post in Tailored.
+- Restore compact Taste tiles with ten editable levels. Suggest tags from the current video and allow individual queued searches to be removed.
+
+## 1.0.40 (local userscript test build)
+
+- Selected Like and Repost controls stay visible on the idle rail. Unknown X action state retains the last reading for the current post.
+- Your taste shows ten strength levels with editable More of rows. Manual levels are saved as explicit choices and affect local matching.
+- In Tailored, a + beside an already liked post applies one session Super Like.
+
+## 1.0.39 (2026-12-02, local test build)
+
+- Finalize Tailored viewing observations through the main loop on SPA viewer exit, and immediately when disabling controls or leaving Tailored mode.
+- Honor full server-requested rate-limit waits, including numeric and HTTP-date Retry-After; use the later wait when both headers exist.
+- Expire inferred evidence in already-open tabs after six hours of inactivity. Preserve saved tags/exclusions/hidden creators, deduplication of already served videos and server wait times; discard expired observations and supported searches. Hidden-tab/background saves do not renew activity.
+- Regression checks cover the actual main-loop entry path, inactivity before new feedback, and waits exceeding two hours. Ranking weights unchanged.
+
+## 1.0.38 (2026-12-01, test build)
+
+Tailored stabilization: reliable evidence, session timescales, steadier discovery. No new features.
+
+- Watching counts qualified playback only: media time that advanced while the clip was on screen, playing, buffered and the tab visible. Seeks and jumps, paused, buffering and hidden-tab time count nothing; speed is accounted for. Watched = 90% of the clip (half of a clip of 2 min+), weaker for clips under 20 s. Automatic loops are neutral; a replay counts only when you jump back with the scroll-mode controls. Leaving before a clip really played is unknown, not dislike; leaving the viewer is never a skip. Judged once per clip, also on viewer exit and page close.
+- One bounded entry per post: Super Like +1 and Less-topic −1 win; like, bookmark, repost and watched combine with diminishing returns up to 0.5; comments and profile visits add at most 0.05 (curiosity). The same action twice counts once.
+- Two layers in the session: everything this session, and recent intent (halves every 4 posts). No per-signal fade, so actions on one post no longer shrink other interests. One slot in six ranks by the whole session so earlier interests keep a seat.
+- Confidence separate from similarity: a lone weak signal no longer scores like a full-strength topic.
+- Undo removes the Super Like's part exactly; no opposite preference is left behind.
+- Session scope: inferred evidence lives in `sessionStorage` (kept on refresh and viewer exit, gone when the tab closes or after 6 h untouched). Typed tags, Less words and hidden creators stay saved. 1.0.37's lasting profile is dropped on first start; those saved choices carry over.
+- Discovery: a queue of up to 4 supported searches; next pages rotate between them. Same limits; on HTTP 429 no search until X's reset time (15 min at least); other errors back off 1–30 min; undone topics are cancelled and late results discarded; empty topics are retired.
+- Console lines are off by default (`localStorage['x-vibe-scroll:debug'] = '1'` for counts).
+- Privacy policy and README now state the search requests (since 1.0.24).
+
+## 1.0.37 (2026-12-01, test build)
+
+- Comments count: opening a clip's comments (0.2 of a Super Like, creator +0.05); opening the creator's profile from the caption box or the comments (0.15, creator +0.25); opening someone else's profile from the comments counts as comment engagement. Once per clip each.
+
+## 1.0.36 (2026-12-01, test build)
+
+- Shorter memory: taste halves every day (was 30 days), and every new signal pushes older ones back by 3% (half after about 23 signals), so what you do now leads. Taste tags fade the same way.
+- Taste tags glow with strength: weak tags fade out, stronger ones go green, the strongest is a full lime, cyan and magenta gradient with a glow (static, no animation).
+
+## 1.0.35 (2026-12-01, test build)
+
+- Taste tags and search words skip filler: a much longer stop list (it's, same, took, …), no words with apostrophes, and a word is shown as a tag only once two clips taught it (hashtags and typed tags always). Older one-clip tags hide until reinforced.
+- The Taste box updates live while open (new tags pop in), and Super Like / Less keys keep working with it open; it never redraws while you type in it.
+
+## 1.0.34 (2026-12-01, test build)
+
+- Taste box: a tag button on the rail in Tailored opens what Tailored has learned, as editable tags. More of (green, stronger tags brighter), Less of (red), Hidden creators, and the current search. Type a tag + Enter to add (adds it like a Super Like and searches it); × removes (forgets it in the ranking; for a creator, shows them again). "Search my top tags" searches your three strongest.
+- Taste tags are learned from Super Likes (1), reposts (0.6), bookmarks (0.5), likes (0.35), watched to the end (0.1), quick skips (−0.1); they fade like the rest (half in 30 days). Hidden creators keep their @handle for the box.
+
+## 1.0.33 (2026-12-01, test build)
+
+- More is now called Super Like (button label, tooltip, keys list, help).
+
+## 1.0.32 (2026-12-01, test build)
+
+- Bookmark (0.5 of a More, creator +0.15) and repost (0.6, +0.2) count, made here or already on X. All signals on one post add up: More + like + bookmark + repost = 2.45 Mores.
+- Video form: length (under 15 s, under 1 min, under 3 min, longer), shape (tall, square, wide) and quality (short side under 720, 720, 1080+) are light tokens (0.3), so the form of clips you like is learned with their topic; sharper video gets a small lift (0.1). Topic stays dominant.
+
+## 1.0.31 (2026-12-01, test build)
+
+- Quieter feedback: More shows a small green dot on its button instead of a toast (again when the search finds clips); Less shows a red dot. Short toasts only where needed: "Taken back", "Hidden · − again: topic", "Topic instead". The "N new videos" toast is gone.
+
+## 1.0.30 (2026-12-01, test build)
+
+- Weights (share of one More): like 0.35 topic / +0.1 creator (was 0.1 / +0.03), watched to the end 0.1 (was 0.15). Deliberate signals now outweigh passive ones. Applies to likes made here (button, L, wheel) and to posts already liked on X.
+
+## 1.0.29 (2026-12-01, test build)
+
+- How you watch counts, weakly and on this device: a clip watched to the end or replayed = a little more (0.15 of a More); swiped away within 2 s = a little less of its topic (0.1). Once per post per visit; a More or Less on the post wins.
+- Checked: X's own video descriptions (`post_video_description`, `grok_annotations`) are empty in the feed data (0 of 146 clips), so they're not used.
+
+## 1.0.28 (2026-12-01, test build)
+
+- Each clip is also matched by its creator's bio (single words, weight 0.25; 0.6 when the caption has under 3 words) and by the @accounts it mentions. Live sample: bio on 87% of clips, rescues 19 of 33 caption-less ones; mentions 13%.
+- `vector()`: terms lighter than 1 keep their weight (was `1 + log(tf)`, negative below 1).
+
+## 1.0.27 (2026-12-01, test build)
+
+- Sharper search words: hashtags, then words that are specific but shared with other posts, boosted by what your Mores have in common; search-only stop words; words as written (no stripped plural). Example: "my cat knocks the glass off the table" searched `knock OR glass OR off`, now `cat OR knocks OR glass OR table`.
+- Topics you press Less on (the second press) add their two main words to an exclusion list (`-word` in searches, last 20 kept).
+
+## 1.0.26 (2026-12-01, test build)
+
+- Placebo removed: More teaches the post's own topic and searches for it; likes count again (weak); data back in `x-vibe-scroll:tailored`. Console lines per page and search stay for tuning.
+
+## 1.0.25 (2026-12-01, test build, placebo on)
+
+- Sooner: X is handed 4 posts per feed page instead of 12, so it asks for the next page sooner and a More shows within a few swipes; held-back posts stay in the pool.
+- Stronger: ranking weights liked 2 (was 1), freshness 0.15, X rank 0.05; variety 0.2; X's own pick every 6th slot, counted across pages (`offset` in compose). Offline eval: all 8 checks pass.
+- Placebo twist is now volcanoes & lava.
+
+## 1.0.24 (2026-12-01, test build, placebo still on)
+
+- Tailored finds new videos: after a More, one search on x.com for that post's topic (its hashtags, then its rarest words; videos only), the same POST request X's search page makes, with X's own query id and web token read from X's main script. Results join the pool; while you watch, each new feed page fetches the next results of that search (once a minute, for 30 min). At most one search per 15 s, the same words once per 10 min. Requests go to x.com only.
+- Placebo build: the search is for trucks and factories.
+
+## 1.0.23 (2026-12-01, test build)
+
+- Console line per feed page in Tailored (`[X Scroll Mode] Tailored page`: counts and match scores only), and why a page was skipped. For the placebo check; to be removed.
+
+## 1.0.22 (2026-12-01, test build: placebo check, not for release)
+
+- `PLACEBO.on`: More teaches a fixed off-topic probe (trucks, factories) instead of the post, with stronger ranking weights (liked 3, variety 0.1); likes are ignored; data in its own key `x-vibe-scroll:tailored-placebo`. Shows that the feed follows More rather than X's order. To be removed.
+
+## 1.0.21 (2026-12-01, userscript only, test build)
+
+- Tailored: a like made with the rail (button, `L`, next-button wheel) counts at once as a very weak "more", once per post. Before, only posts X sent back already liked counted.
+
+## 1.0.20 (2026-12-01, userscript only, test build)
+
+- Tailored: More is remembered per post, like a like. The button is green whenever you are on a post you marked, after a reload too; pressing More (click or `+`) on a marked post takes it back (`more-undo` in `reco/profile.js`). Replaces 1.0.19's click-only lit state.
+
+## 1.0.19 (2026-12-01, userscript only, test build)
+
+- Tailored: clicking More keeps it green on that post (also when you come back to it); the `+` key only flashes it. Both give a short pop.
+
+## 1.0.18 (2026-12-01, userscript only, test build)
+
+- Tailored feed: a third feed beside Algorithmic and Creator, ranked on this device by the engine in `reco/` (joined into the script by `tools/build.js`). It re-ranks each feed page X sends (12 posts) and adds video posts captured from other X pages (Home, profiles); X's own order is untouched in Algorithmic.
+- More / Less buttons on the rail in Tailored (keys `+` / `−`). Less hides the creator; Less again within 6 s brings the creator back and marks the topic instead. Hidden creators are skipped.
+- Posts you have liked give a weak starting direction.
+- Data stays in this browser (`localStorage` key `x-vibe-scroll:tailored`); Settings → Clear Tailored data (two clicks).
+
+## 1.0.16 (2026-12-01, userscript only)
+
+- Firefox: works on a normal reload, not only after a hard refresh. In the script-manager sandbox the script re-runs itself in the page through a script element, which x.com's CSP blocks without its nonce; a hard refresh let the script manager rewrite the header, a normal reload (page from X's service worker) did not. The element now carries the nonce of X's first script and is added before that script runs.
+- One console line per load (`[X Scroll Mode] started`, with late / service worker / ready state); a blocked run says so with the same details.
+- Comments panel follows the look and theme: Glass dark or light panel (text recoloured only when X's own theme would clash), Minimal with no panel and white text on a dark halo.
+
+## 1.0.15 (2026-12-01)
+
+- Store readiness: the extension is listed as "Vibe Scroll for X", with "Not affiliated with X Corp." in its description.
+- Permanent Firefox add-on ID `x-vibe-scroll@n1stark` (was a placeholder).
+- Icons (16, 48, 128 px; sources `icons/icon.svg`, `icons/icon-16.svg` for the 16 px size) in both manifests.
+- LICENSE names the project (Vibe Scroll for X, n1Stark) and keeps the x-scroll-mode notice (maiki74).
+- The Chromium manifest is now in the repo (`chromium/manifest.json`).
+- `PRIVACY.md`: privacy policy for the store listings (no data collected).
+
 ## 1.0.14 (2026-12-01)
 
 - Reload in the feed works when the script manager injects after X has started (Firefox on a normal reload, with X served from its service-worker cache). The script now switches the feed on once X's store is up and reopens the post's feed, including when X has already sent the page back to the post. Before, only a hard refresh worked.
