@@ -25,7 +25,7 @@ To package the current source, run `tools/package-extensions.ps1`. Use one Vibe 
 
 The rail download button saves the clip on screen when X provides a matching direct MP4. In Tailored, wheel down over **Super Like** to download, mark the clip and advance. The extension advances when its download manager accepts the file.
 
-In Firefox with Tampermonkey, select **Options → Downloads → Download Mode → Browser API**, allow download permission, and make sure `.mp4` is whitelisted. Reload X after changing the setting. The userscript sends the original URL to the browser and advances once Tampermonkey reports progress or completion. When Browser API mode is unavailable, the userscript uses its 128 MiB buffered path.
+The userscript downloads clips up to 128 MiB in the page; the extension has no size limit.
 
 If the userscript hits its size limit or has no direct MP4, **Open for DownloadHelper** opens the exact X post in a separate tab. Play the clip there if needed, then start the download in the Video DownloadHelper toolbar.
 

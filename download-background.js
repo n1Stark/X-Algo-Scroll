@@ -6,7 +6,9 @@ const lastDownload = new Map();
 function downloadRequest(message, sender) {
   if (message?.type !== 'xvs:download' || sender.id !== extensionApi.runtime.id ||
       !Number.isInteger(sender.tab?.id) || sender.frameId !== 0 ||
-      !/^https:\/\/x\.com\/\w+\/status\/\d+\/mediaViewer\/?(?:[?#]|$)/i.test(sender.url ?? '') ||
+      // Chromium keeps the URL from before X's in-page navigation, so only the
+      // origin is checked here; download-controls.js checks the viewer path.
+      !/^https:\/\/x\.com\//i.test(sender.url ?? '') ||
       typeof message.id !== 'string' || !/^\d{1,25}$/.test(message.id) ||
       typeof message.url !== 'string' || message.url.length > 2048) return null;
   try {

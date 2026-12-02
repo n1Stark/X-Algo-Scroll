@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.81
+
+- Userscript: back to `@grant none`, so script managers run it in the page again (1.0.79–1.0.80 sandboxed it: no scroll mode, V and Shift+X dead). Tampermonkey Browser API downloads are dropped; userscript downloads use the 128 MiB in-page path and the DownloadHelper handoff. The extension keeps native downloads.
+- Chromium extension: fix "Couldn't start download". Chromium reports the tab URL from before X's in-page navigation, so the background checks only the x.com origin; the content script still checks the viewer path and a trusted gesture.
+- Resolution pop sits at the lower center. Stronger seek bar gradient.
+
 ## 1.0.80
 
 - Fix "X has changed: app state not found" when a script manager sandboxes the userscript (any `@grant` other than none): run in the page through `unsafeWindow` / `GM_addElement`, find X's store from the on-screen video's fiber, and retry briefly before opening.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.80
+// @version      1.0.81
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -9,10 +9,7 @@
 // @updateURL    https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @match        https://x.com/*
-// @grant        GM_download
-// @grant        GM_info
-// @grant        unsafeWindow
-// @grant        GM_addElement
+// @grant        none
 // @run-at       document-start
 // @sandbox      raw
 // @inject-into  page
@@ -106,7 +103,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.80'; // keep in step with @version
+  const VERSION = '1.0.81'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -4484,8 +4481,8 @@ ${ink}${clear}`;
   .buffered, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
   .buffered { background: var(--seek-buffer); }
   .fill {
-    background: linear-gradient(90deg, color-mix(in srgb, var(--seek-knob) 82%, var(--track-start)),
-      color-mix(in srgb, var(--seek-knob) 68%, var(--track-end)));
+    background: linear-gradient(90deg, color-mix(in srgb, var(--seek-knob) 55%, var(--track-start)),
+      color-mix(in srgb, var(--seek-knob) 25%, var(--track-end)));
   }
   .knob {
     position: absolute; top: 50%; left: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
@@ -4693,6 +4690,7 @@ ${ink}${clear}`;
   .toast[data-resolution="hd"] svg { color: var(--resolution-hd); }
   .toast[data-resolution="full-hd"] svg { color: var(--resolution-full-hd); }
   .toast[data-resolution="uhd"] svg { color: var(--resolution-uhd); }
+  .root .toast[data-resolution] { animation: pop .18s var(--out); }
   .toast span { overflow: hidden; text-overflow: ellipsis; }
   .toast.download-handoff {
     pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr);
@@ -6673,6 +6671,11 @@ ${ink}${clear}`;
       } else if (a) {
         left = a.right - w;
         top = a.top - h - 10;
+      }
+      // resolution: lower center, clear of the seek bar
+      if (resolution) {
+        left = innerWidth / 2 - w / 2;
+        top = innerHeight - h - 56;
       }
       toastEl.style.left = `${clamp(left, 8, innerWidth - w - 8)}px`;
       toastEl.style.top = `${clamp(top, 8, innerHeight - h - 8)}px`;
