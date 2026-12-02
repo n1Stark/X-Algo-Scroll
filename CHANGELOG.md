@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.51 (2026-12-02, test build)
+
+- Clip length weighs heavily: Short / Long clips **only** at the ends of the slider (Long only leaves out clips under 30 s, Short only leaves out clips over 1½ min; unknown length stays; if nothing of that length is left, the closest lengths come first). The middle stops reorder ("Shorter / Longer clips first"), with 4× the old weight.
+- More discovery off is now **Fewer repeats** instead of repeats allowed: a clip already served in this feed is taken out of X's next pages before it plays (no on-screen skipping). On adds: clips from earlier feeds move to the end of a page, and a repeat that still reaches the screen is skipped.
+- Footer: "Session preference based on N clips".
+
 ## 1.0.50 (2026-12-02, test build)
 
 - Less of words take the same 1–10 strength as More of tags: click a word for the pop (− / + / ten steps); the glass glows in the heart colour as it gets stronger.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.50
+// @version      1.0.51
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.50'; // keep in step with @version
+  const VERSION = '1.0.51'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -699,6 +699,8 @@
         liked[slot] = level / 5;
         recent[slot] = level / 5;
       }
+      // ... and the strength of Less words (same 1-10 scale).
+      for (const [slot, level] of p.lessLevels || []) disliked[slot] = level / 5;
       for (const c of p.hidden) creators.set(c, -1);
       p._view = { liked, recent, disliked, creators, mass };
       return p._view;
@@ -861,10 +863,11 @@
   //   score = 1.0 match(session) + 1.0 match(recent) - 0.8 match(disliked)
   //         + 0.5 creator + fresh x freshness + 0.05 X's own rank + 0.1 (quality - 0.5)
   //         + 0.15 buzz (engagement per hour) + 0.1 you follow the creator
-  //         + 0.25 len x clip length fit
+  //         + 1.0 len x clip length fit (heavy: a length choice outweighs most extras)
   //         + creator topic + community topic (inferred, below)
   // fresh = 0.6 x (1 - age): the Age preference (0 fresh .. 1 any time), 0.3 by default.
-  // len: the clip length preference (-1 short .. 0 any .. 1 long).
+  // len: the clip length preference (-1 short .. 0 any .. 1 long). At -1 / 1
+  // fitsLength() also leaves the other length out (see there).
   // match(L) = (L . x) / (|L| + SHRINK): cosine similarity times a confidence
   // |L| / (|L| + SHRINK) that grows with the evidence behind L. One Super Like
   // on an identical post gives 0.5; a lone weak signal (0.1) gives ~0.09, not a
@@ -889,7 +892,7 @@
     const P = typeof XVSProfile !== 'undefined' ? XVSProfile : require('./profile.js');
     const I = typeof XVSInfer !== 'undefined' ? XVSInfer : require('./infer.js');
     const WEIGHTS = {
-      liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 0.25, shrink: 1,
+      liked: 1, recent: 1, disliked: 0.8, creator: 0.5, fresh: 0.6, prior: 0.05, quality: 0.1, buzz: 0.15, follows: 0.1, len: 1, shrink: 1,
       creatorTopic: 1, creatorCap: 0.3, communityTopic: 0.5, communityCap: 0.1, unsaid: 0.5,
     };
     const PREFS = { age: 0.5, len: 0 };
@@ -901,6 +904,11 @@
     const freshness = (age) => (age <= 6 * HOUR ? 1 : 0.5 ** ((age - 6 * HOUR) / (24 * HOUR)));
     // -1 for a clip under 15 s .. 1 for 3 min and more (0 at about 50 s); 0 unknown.
     const lengthOf = (dur) => (dur > 0 ? Math.max(-1, Math.min(1, Math.log2(dur / 5e4) / 1.8)) : 0);
+    // "Short clips only" (len -1) leaves out clips over 90 s; "Long clips only"
+    // (len 1) leaves out clips under 30 s. Unknown length stays; in between
+    // (-0.5 .. 0.5) nothing is left out, only reordered.
+    const LEN_CUT = { short: 9e4, long: 3e4 };
+    const fitsLength = (dur, len) => !(dur > 0) || (len <= -1 ? dur <= LEN_CUT.short : len >= 1 ? dur >= LEN_CUT.long : true);
     // 1 for X's first pick of a page, falling to 0 at the end; 0 for cached posts.
     const prior = (xRank, pageSize) => (Number.isFinite(xRank) && pageSize > 1 ? 1 - Math.min(xRank, pageSize - 1) / (pageSize - 1) : 0);
 
@@ -983,7 +991,7 @@
       };
     }
 
-    return { WEIGHTS, PREFS, freshness, lengthOf, prior, context, groupMatch, score };
+    return { WEIGHTS, PREFS, LEN_CUT, freshness, lengthOf, fitsLength, prior, context, groupMatch, score };
   })();
 
   // Tailored feed: choose the next slots from scored candidates. Pure.
@@ -1623,7 +1631,11 @@
         const template = JSON.parse(JSON.stringify(page[0]));
         for (const item of this.pool.values()) item.rec.xRank = Infinity;
         page.forEach((e, i) => { this.pool.get(e.entryId.slice(6)).rec.xRank = i; });
-        const candidates = [...this.pool.values()].filter((it) => this.servable(it)).map((it) => it.rec);
+        const servable = [...this.pool.values()].filter((it) => this.servable(it)).map((it) => it.rec);
+        // Short / Long clips only: the other length is left out; if nothing of
+        // the length you chose is left, the closest lengths come first instead.
+        const fit = servable.filter((r) => XVSRank.fitsLength(r.dur, this.prefs.len));
+        const candidates = fit.length ? fit : servable;
         if (!candidates.length) continue; // nothing new to serve: X's page stays as it is (an empty page would stop X paging)
         // what creators and Communities usually post, from their clips in the pool (reco/infer.js)
         const groups = (this.groups = XVSInfer.build([...this.pool.values()].map((it) => it.rec), this.corpus, this.profile.hidden));
@@ -1972,14 +1984,16 @@
       step(1);
     },
   };
-  // Algorithmic and Creator: with More discovery on, posts and media already
-  // served in this feed are taken out of X's next pages before they play, so
-  // they are never skipped on screen. A page made only of repeats is kept as
+  // Algorithmic and Creator: posts and media already served in this feed are
+  // taken out of X's next pages before they play, so they are never skipped
+  // on screen (always: "fewer repeats"). More discovery on also moves clips
+  // from earlier feeds of this tab to the end of a page, and skips a repeat
+  // that still reaches the screen. A page made only of repeats is kept as
   // is, so X keeps paging and the feed can't corner itself (the on-screen skip
   // then handles it, and shows the repeat when nothing else is left).
   const repeatSeen = new WeakMap();
   function repeatXhr(xhr, url, value) {
-    if (!settings.skipRepeats || settings.off || !FEED_PAGE.test(url) || !inViewer()) return value;
+    if (settings.off || !FEED_PAGE.test(url) || !inViewer()) return value;
     const hit = repeatSeen.get(xhr);
     if (hit) return typeof value === 'string' ? hit.text ?? value : value;
     try {
@@ -2813,9 +2827,9 @@
       const media = [r, orig?.tweet ?? orig].flatMap((x) => X.mediaOf(x?.legacy ?? x)).map((m) => m?.id_str ?? m?.media_key).filter(Boolean);
       return [`t:${r.rest_id}`, ...media.map((m) => `m:${m}`)];
     },
-    // More discovery, a feed page (Algorithmic / Creator): posts already served
-    // in this feed are left out; posts served in an earlier feed of this tab
-    // move to the end of the page (still there, just later).
+    // A feed page (Algorithmic / Creator): posts already served in this feed
+    // are left out; with More discovery on, posts served in an earlier feed of
+    // this tab also move to the end of the page (still there, just later).
     filterPage(json) {
       const pin = location.pathname.match(statusPath)?.[2];
       if (pin) for (const k of this.keysOf(pin)) this.served.add(k);
@@ -2832,7 +2846,7 @@
             dropped += repeat.length;
           }
           const kept = keyed.filter(([e]) => o.entries.includes(e));
-          const old = kept.filter(([, k]) => k.some((x) => this.seen.has(x)));
+          const old = settings.skipRepeats ? kept.filter(([, k]) => k.some((x) => this.seen.has(x))) : [];
           if (old.length && old.length < kept.length) {
             const big = (e) => BigInt(e.sortIndex ?? 0);
             const vals = kept.map(([e]) => e.sortIndex).sort((x, y) => (BigInt(y) > BigInt(x) ? 1 : BigInt(y) < BigInt(x) ? -1 : 0));
@@ -4405,7 +4419,7 @@ ${ink}${clear}`;
         reset.textContent = 'Sure? New session';
         setTimeout(() => { if (reset.isConnected) { delete reset.dataset.sure; reset.textContent = 'Start over'; } }, 3000);
       };
-      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Preferences based on ${noted} clip${noted === 1 ? '' : 's'} this session` : 'Watch or like a few clips to start'), reset);
+      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Session preference based on ${noted} clip${noted === 1 ? '' : 's'}` : 'Watch or like a few clips to start'), reset);
       const pr = tailored.prefs;
 
       if (tasteTab === 'filter') {
@@ -4423,7 +4437,7 @@ ${ink}${clear}`;
           tab,
           el('div', { class: 'grp' }, 'Clip length'),
           ...range('Clip length', ['Short', 'Long'], pr.len, [-1, -0.5, 0, 0.5, 1],
-            (v) => ({ '-1': 'Short clips first', '-0.5': 'Shorter clips a bit first', 0: 'Any length', 0.5: 'Longer clips a bit first', 1: 'Long clips first' })[v], (v) => tailored.setPref('len', v), true),
+            (v) => ({ '-1': 'Short clips only (under 1½ min)', '-0.5': 'Shorter clips first', 0: 'Any length', 0.5: 'Longer clips first', 1: 'Long clips only (30 s and up)' })[v], (v) => tailored.setPref('len', v), true),
           el('div', { class: 'grp' }, 'Age'),
           ...range('Age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
             (v) => `${v < 0.5 ? 'Newest first' : v === 0.5 ? 'Newer first' : v < 1 ? 'Age matters little' : 'Any age'} · searches the last ${Math.round(7 + 83 * v ** 2)} days`, (v) => tailored.setPref('age', v)),
@@ -4465,7 +4479,7 @@ ${ink}${clear}`;
         ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'Current clip'), el('span', {}, ...withX(reason)))] : []),
         ...range('Your taste or surprises', ['Your taste', 'Surprises'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
           (v) => `${['Close to your taste', 'Mostly your taste', 'Some surprises', 'More surprises', 'Lots of surprises'][Math.round(v * 4)]} · 1 in ${exploreOpts(v).exploreEvery} from {X}’s own algorithm`, (v) => tailored.setPref('explore', v)),
-        el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'New clips first; seen ones move back' : 'Repeats allowed')),
+        el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'No repeats: seen clips move back or are skipped' : 'Fewer repeats: never twice in a feed, no skipping')),
         el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, morePop ? '− / + or drag · lock keeps its place' : 'click a tag for strength')] : [])),
         more,
         ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once')), ...suggestionRows] : []),
@@ -5030,7 +5044,7 @@ ${ink}${clear}`;
               [P.related, 'Algorithmic', 'X picks videos like this'],
               [P.tailored, 'Tailored', 'X’s videos re-ranked here by your Super Likes (+) and Less (−)'],
               [P.creator, 'Creator', 'This account’s feed, then back'],
-              [P.repeat, 'More discovery', 'New clips first; what you’ve seen moves back'],
+              [P.repeat, 'More discovery', 'On: no repeats, seen clips move back. Off: fewer repeats, never twice in a feed'],
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],

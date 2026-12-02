@@ -527,3 +527,18 @@ test('Less words take a 1-10 strength like More tags', () => {
   const at = (level) => { p.lessLevels = new Map(level ? [...spam.slots].map((s) => [s, level]) : []); p._view = null; return E.rank.score(E.rank.context(p, c, 0, 12), clip).disliked; };
   assert.ok(at(10) > at(5) && at(5) > at(1) && at(1) > 0, `${at(1)} ${at(5)} ${at(10)}`);
 });
+
+test('Short / Long clips only leave the other length out; the middle stops only reorder', () => {
+  const { fitsLength } = E.rank;
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 0].map((d) => fitsLength(d, 1)), [false, true, true, true]); // Long only: under 30 s out, unknown stays
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 0].map((d) => fitsLength(d, -1)), [true, true, false, true]); // Short only: over 90 s out
+  assert.ok([-0.5, 0, 0.5].every((len) => [10e3, 300e3].every((d) => fitsLength(d, len))));
+  // the length choice now outweighs a small topic edge
+  const c = E.features.corpus();
+  const p = E.profile.create();
+  const rec = (id, dur) => E.features.extract({ id, creator: id, text: 'restoring an old motorcycle engine', form: { dur } }, c);
+  const s = rec('s', 12e3);
+  const l = rec('l', 200e3);
+  const ctx = E.rank.context(p, c, 1, 12, undefined, { len: 0.5, age: 1 });
+  assert.ok(E.rank.score(ctx, l).total - E.rank.score(ctx, s).total >= 0.9);
+});
