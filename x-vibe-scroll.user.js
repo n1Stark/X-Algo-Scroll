@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.102
+// @version      1.0.103
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.102'; // keep in step with @version
+  const VERSION = '1.0.103'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -126,7 +126,7 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnReplies: false, tastePalette: 'neon', shortcuts: true, glassOpacity: 40, download: false };
+  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: true, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 0.75, tips: true, look: 'glass', guide: false, suggest: true, learnReplies: false, tastePalette: 'ghost', shortcuts: true, glassOpacity: 40, download: false };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (Number.isFinite(saved.glassOpacity)) settings.glassOpacity = Math.min(100, Math.max(25, Math.round(saved.glassOpacity)));
@@ -3968,7 +3968,7 @@ ${ink}${clear}`;
       if (inViewer() && urlMode() === 'creator') switchFeed(mainFeed);
     } else { if (inViewer()) keepXUiHidden(); wake(); }
     ui.syncPower();
-    toast(on ? 'Controls on' : 'Controls off · Shift + X or ⏻ turns them back on', '', 'power');
+    toast(on ? 'Controls on' : 'Controls off · ⏻ or Shift+X to undo', '', 'power');
   }
   function toggleSeekbar() {
     settings.seekbar = !settings.seekbar;
@@ -4528,14 +4528,22 @@ ${ink}${clear}`;
   .time { position: relative; display: grid; justify-items: center; gap: 0; padding: calc(1px * var(--cs, 1)) 0; font-size: calc(11px * var(--ts, 1)); font-weight: 700; letter-spacing: -.05em; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: inherit; }
   .time span:last-child { color: var(--muted); font-weight: 500; }
 
-  /* progress bar */
+  /* progress bar: a short centred line, low-key until you use it; then its ends and times show */
   .seek {
-    position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; height: 24px;
-    display: flex; align-items: flex-end; cursor: pointer; touch-action: none;
+    position: fixed; z-index: 2147483646; left: 50%; bottom: calc(6px * var(--cs, 1)); transform: translateX(-50%);
+    width: min(calc(300px * var(--cs, 1)), calc(100vw - 120px)); height: 22px;
+    display: flex; align-items: flex-end; padding-bottom: 4px; box-sizing: border-box; cursor: pointer; touch-action: none;
   }
-  .track { position: relative; width: 100%; height: calc(2.5px * var(--cs, 1)); opacity: .55; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out), margin .18s var(--out); }
-  /* in use it lifts off the window's edge, so the knob is never cut by the browser frame */
-  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(5px * var(--cs, 1)); margin-bottom: 5px; opacity: 1; }
+  .track { position: relative; width: 100%; height: calc(2.5px * var(--cs, 1)); border-radius: var(--r-pill); opacity: .5; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out), box-shadow .18s var(--out); }
+  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(5px * var(--cs, 1)); opacity: 1; box-shadow: 0 0 0 1px var(--line); }
+  .fill, .buffered, .ghost { border-radius: inherit; }
+  .seek .end {
+    position: absolute; bottom: 0; color: var(--on-video); filter: var(--halo-soft);
+    font-size: calc(10px * var(--ts, 1)); font-weight: 600; line-height: 12px; font-variant-numeric: tabular-nums; opacity: 0; pointer-events: none; transition: opacity .15s;
+  }
+  .seek .end.a { right: calc(100% + 8px); }
+  .seek .end.b { left: calc(100% + 8px); }
+  .seek:is(:hover, .dragging, :focus-visible) .end { opacity: .9; }
   .buffered, .ghost, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
   .buffered { background: var(--seek-buffer); }
   /* where a click would land: a faint fill up to the pointer */
@@ -4551,7 +4559,7 @@ ${ink}${clear}`;
   }
   .seek:hover .knob, .seek.dragging .knob, .seek:focus-visible .knob { transform: scale(1); }
   .hovertime {
-    position: absolute; bottom: 20px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
+    position: absolute; bottom: 18px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
     background: var(--hero); color: var(--hero-fg); font-size: calc(11px * var(--ts, 1)); font-weight: 600; font-variant-numeric: tabular-nums;
     opacity: 0; pointer-events: none; transition: opacity .12s; white-space: nowrap;
   }
@@ -4985,7 +4993,7 @@ ${ink}${clear}`;
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let tasteBtn, tastePop, tasteSettings, obAgain;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
-    let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl;
+    let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl, seekA, seekB;
     let glassOpacityRow, glassOpacityInput, glassOpacityOutput, overlayRow, resolutionRow;
     let syncDownload = () => {};
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, dlRow, themeRow, sizeMinus, sizePlus, sizeLabel;
@@ -5029,7 +5037,7 @@ ${ink}${clear}`;
     }
     function place() {
       if (!rail || rail.hidden) return;
-      const pos = settings.pos ?? { h: 'left', x: MARGIN / innerWidth, y: 0.5 };
+      const pos = settings.pos ?? { h: 'left', x: MARGIN / innerWidth, y: 0.4 }; // default: left, a little above the middle
       const w = rail.offsetWidth; // layout size, ignores transforms
       const h = rail.offsetHeight;
       const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - w - 8));
@@ -5885,10 +5893,10 @@ ${ink}${clear}`;
       const t = ok ? v.currentTime : 0;
       const cur = ok ? fmt(t) : '0:00';
       const dur = ok ? fmt(d) : '0:00';
-      for (const [a, b] of [[curEl, durEl], [pillCur, pillDur]]) {
+      for (const [a, b] of [[curEl, durEl], [pillCur, pillDur], [seekA, seekB]]) {
         if (a.textContent !== cur) a.textContent = cur;
         if (b.textContent !== dur) b.textContent = dur;
-        a.parentElement.classList.toggle('hrs', dur.length > 5); // 1:06:53 sets a smaller size
+        if (a !== seekA) a.parentElement.classList.toggle('hrs', dur.length > 5); // 1:06:53 sets a smaller size
       }
       if (seekBar.hidden) return;
       const p = ok ? t / d : 0;
@@ -5939,7 +5947,7 @@ ${ink}${clear}`;
     function openMenu(pop, button) {
       closeAll(false);
       pop.hidden = false;
-      if (pop === help) obAgain.setAttribute('aria-checked', String(!onboard.record().feedChosen));
+      if (pop === help) { obAgain.setAttribute('aria-checked', String(!onboard.record().feedChosen)); dlRow.setAttribute('aria-checked', String(!!settings.download)); }
       if (pop === panel) { view = 'main'; mainView.hidden = false; subView.hidden = true; syncPanel(); }
       button?.setAttribute('aria-expanded', 'true');
       placeMenus();
@@ -6271,8 +6279,8 @@ ${ink}${clear}`;
       guideRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.wheel), el('span', { class: 'mt' }, 'Wheel guide on start'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       guideRow.onclick = () => { settings.guide = !settings.guide; saveSettings(); syncPanel(); };
-      // Download stays out of sight unless you switch it on (last row of the panel)
-      dlRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
+      // Download stays out of sight unless you switch it on (a switch in Help, with the other Help switches)
+      dlRow = el('button', { type: 'button', class: 'menurow', id: 'dl-switch', role: 'switch' },
         svg(P.download), el('span', { class: 'mt' }, 'Download button'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       dlRow.onclick = () => { settings.download = !settings.download; saveSettings(); syncPanel(); syncDownload(); place(); placeMenus(); }; // the rail grows or shrinks: move the hide button and menus with it
       themeRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
@@ -6309,7 +6317,7 @@ ${ink}${clear}`;
       mainView = el('div', {},
         menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
         menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
-        skipRow, barRow, overlayRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), themeRow, glassOpacityRow, sizeRow, keysRow, dlRow);
+        skipRow, barRow, overlayRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), themeRow, glassOpacityRow, sizeRow, keysRow);
       subTitle = el('span');
       const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
       back.onclick = () => showView('main');
@@ -6337,8 +6345,11 @@ ${ink}${clear}`;
       ghostEl = el('div', { class: 'ghost' });
       knobEl = el('div', { class: 'knob' });
       hoverTime = el('div', { class: 'hovertime' });
-      seekBar.append(el('div', { class: 'track' }, bufEl, ghostEl, fillEl, knobEl), hoverTime);
-      const ratioAt = (x) => clamp(x / innerWidth, 0, 1);
+      seekA = el('span', { class: 'end a', 'aria-hidden': 'true' }, '0:00');
+      seekB = el('span', { class: 'end b', 'aria-hidden': 'true' }, '0:00');
+      const track = el('div', { class: 'track' }, bufEl, ghostEl, fillEl, knobEl);
+      seekBar.append(seekA, track, seekB, hoverTime);
+      const ratioAt = (x) => { const r = track.getBoundingClientRect(); return r.width ? clamp((x - r.left) / r.width, 0, 1) : 0; };
       let seeking = false;
       seekBar.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
@@ -6354,7 +6365,7 @@ ${ink}${clear}`;
         const v = currentVideo();
         const d = v && isFinite(v.duration) ? v.duration : 0;
         hoverTime.textContent = fmt(ratioAt(e.clientX) * d);
-        hoverTime.style.left = `${clamp(e.clientX, 24, innerWidth - 24)}px`;
+        hoverTime.style.left = `${ratioAt(e.clientX) * 100}%`;
         ghostEl.style.width = `${ratioAt(e.clientX) * 100}%`;
         if (seeking && d) seekTo(ratioAt(e.clientX) * d);
       });
@@ -6395,15 +6406,15 @@ ${ink}${clear}`;
         b.onclick = fn;
         return b;
       };
+      const switches = el('section', {}, shortcuts, dlRow, obAgain);
       const gettingStarted = el('section', {}, el('div', { class: 'grp' }, 'Getting started'),
         startRow('ob-choose', P.tailored, 'Choose a feed again', () => { closeAll(false); onboard.open('choose'); }),
         startRow('ob-replay', P.play, 'Replay introduction', () => { closeAll(false); onboard.open('replay'); }),
-        startRow('ob-wheel', P.wheel, 'Show wheel guide', () => { closeAll(false); introGuide(true); }),
-        obAgain);
+        startRow('ob-wheel', P.wheel, 'Show wheel guide', () => { closeAll(false); introGuide(true); }));
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
-          el('div', {}, shortcuts, gettingStarted, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
+          el('div', {}, switches, gettingStarted, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
           el('div', {},
             part('Scroll wheel', [
               [P.down, 'On the video', 'One video per flick'],
@@ -6416,7 +6427,7 @@ ${ink}${clear}`;
               [P.related, 'Algorithmic', 'X picks videos like this'],
               [P.chili, 'Tailored (Beta)', 'Ranked on this device; searches go to X'],
               [P.creator, 'Creator', 'This account’s feed, then back'],
-              [P.repeat, 'Skip known repeats', 'Settings; in Tailored: More discovery in Algorithm manager'],
+              [P.repeat, 'Skip repeats', 'Settings · Tailored: Algorithm manager'],
             ]),
             part('Caption box', [
               [P.text, 'Top bar', 'Drag to move'],
@@ -7029,7 +7040,8 @@ ${ink}${clear}`;
         if (state !== 'idle') end('replaced');
         return begin(kind);
       },
-      async choose(mode) {
+      // quiet: chosen without the tour (a click outside the first-run chooser takes Algorithmic)
+      async choose(mode, quiet = false) {
         if (state !== 'choosing' || !env.canChoose(mode)) return false; // one transition per choice
         state = 'selecting';
         const t = run.token;
@@ -7039,11 +7051,18 @@ ${ink}${clear}`;
         if (t !== token) return false;
         env.busy(false);
         if (!ok) { state = 'choosing'; env.failed(); return false; }
-        save({ feedChosen: true, ...(run.kind === 'auto' && { tour: 'pending' }) });
-        if (run.kind === 'choose') { end('chosen'); return true; }
+        save({ feedChosen: true, ...(run.kind === 'auto' && { tour: quiet ? 'skipped' : 'pending' }) });
+        if (run.kind === 'choose' || quiet) { end('chosen'); return true; }
         state = 'touring';
         run.step = 0;
         env.step(run);
+        return true;
+      },
+      // A click outside the chooser: first run goes ahead with Algorithmic; from Help it returns there.
+      outside() {
+        if (state !== 'choosing') return false;
+        if (run.kind === 'auto') return ob.choose('related', true);
+        end('dismissed');
         return true;
       },
       // "No controller": counts as chosen (no tour), then the controls power off.
@@ -7061,7 +7080,7 @@ ${ink}${clear}`;
         env.step(run);
       },
       done() { if (state === 'touring') { save({ tour: 'completed' }); end('toured'); } },
-      skip() { if (state === 'touring') { save({ tour: 'skipped' }); end('skipped'); } },
+      skip() { if (state === 'touring') { if (run.kind === 'auto') save({ tour: 'skipped' }); end('skipped'); } }, // Return from a replay keeps the earlier status
       // Escape or Close: the chooser leaves without a choice; the tour is skipped.
       dismiss() {
         if (state === 'choosing') end('dismissed');
@@ -7094,6 +7113,7 @@ ${ink}${clear}`;
     let inertWas = null; // #react-root's inert before we set it
     let backTo = ''; // the Help row that started a replay
     let placeKey = '';
+    let pressAt = null; // where a press on the backdrop started
     const el = (tag, attrs = {}, ...children) => {
       const n = document.createElement(tag);
       for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
@@ -7190,7 +7210,8 @@ ${ink}${clear}`;
       card.hidden = false;
       err.hidden = true;
       busy(false);
-      exitBtn.textContent = run.kind === 'auto' ? 'Close Scroll mode' : 'Back to Help';
+      exitBtn.textContent = run.kind === 'auto' ? 'Close Scroll mode' : 'Return to Help';
+      skipBtn.textContent = run.kind === 'auto' ? 'Skip tour' : 'Return';
       syncCreator();
       layer.hidden = false;
       card.scrollTop = 0;
@@ -7265,6 +7286,7 @@ ${ink}${clear}`;
         if (run?.kind === 'auto') return close(); // leave the viewer; the chooser comes back next time
         return ui.openHelp(backTo);
       }
+      if (run?.kind === 'replay' && (why === 'skipped' || why === 'toured')) return ui.openHelp(backTo); // Return / Done: back where it started
       // chosen, toured or skipped: carry on watching, focus on the feed switch
       if (h?.playing && live() && currentTweetId() === h.clip) {
         const v = currentVideo();
@@ -7313,7 +7335,11 @@ ${ink}${clear}`;
       }
       if (inside) {
         // pointer and clicks reach our buttons; a press on the empty backdrop never takes focus away
-        if ((e.type === 'pointerdown' || e.type === 'mousedown') && !e.composedPath().some((n) => n === card || n === call)) e.preventDefault();
+        const onBox = e.composedPath().some((n) => n === card || n === call);
+        if ((e.type === 'pointerdown' || e.type === 'mousedown') && !onBox) e.preventDefault();
+        if (e.type === 'pointerdown') pressAt = onBox ? null : [e.clientX, e.clientY];
+        // a plain click on the backdrop (not the end of a drag) answers the chooser
+        if (e.type === 'click' && !onBox && e.button === 0 && pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) < 8 && onboard.state === 'choosing') onboard.outside();
         return;
       }
       if (e.cancelable) e.preventDefault();
