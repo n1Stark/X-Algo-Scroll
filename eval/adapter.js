@@ -179,6 +179,15 @@ env.fetchImpl = async (url, init) => {
   assert.ok(owners.includes('community:geo'), `related Community searched: ${owners}`);
   assert.ok(!owners.includes('community:food'), 'one good clip does not make a Community related');
   assert.ok(xSearch.d.queue.find((e) => e.owners.has('community:geo')).support < 1, 'behind your own searches');
+  // Not served again: videos you liked on X, and the same video under another post.
+  tailored.forget();
+  const vid = (e, mid) => { e.content.itemContent.tweet_results.result.legacy.extended_entities.media[0].id_str = mid; return e; };
+  const p1 = tailored.rewrite({ data: { timeline: { instructions: [{ entries: [vid(tw(800, 'a', 'one', true), 'M1'), vid(tw(801, 'b', 'two'), 'M2'), vid(tw(802, 'c', 'three'), 'M3')] }] } } });
+  const ids1 = p1.data.timeline.instructions[0].entries.map((e) => e.entryId);
+  assert.ok(!ids1.includes('tweet-800'), 'a video you liked is not served');
+  const p2 = tailored.rewrite({ data: { timeline: { instructions: [{ entries: [vid(tw(810, 'd', 'repost of two'), 'M2'), vid(tw(811, 'e', 'repost of one'), 'M1'), vid(tw(812, 'f', 'fresh'), 'M9')] }] } } });
+  const ids2 = p2.data.timeline.instructions[0].entries.map((e) => e.entryId);
+  assert.deepStrictEqual(ids2, ['tweet-812'], `reposted videos are repeats: ${ids2}`);
   console.log('taste tags:', tailored.topTags(5).map(([w, v]) => `${w}:${v.toFixed(2)}`).join(' '));
   console.log('queries:', xSearch.queries());
   console.log('ADAPTER OK; search calls', calls, 'blocked until +', Math.round((xSearch.d.blockedUntil - Date.now()) / 1000), 's');

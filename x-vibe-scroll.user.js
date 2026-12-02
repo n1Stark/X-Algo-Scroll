@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.49
+// @version      1.0.50
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.49'; // keep in step with @version
+  const VERSION = '1.0.50'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1312,12 +1312,15 @@
   const savedShape = (o) => {
     const typed = cleanList(o?.typed, 40);
     const hidden = Array.isArray(o?.hidden) ? [...new Set(o.hidden.map(String))].slice(-500) : [];
-    const lv = o?.levels && typeof o.levels === 'object' ? o.levels : {};
     const names = o?.hiddenNames && typeof o.hiddenNames === 'object' ? o.hiddenNames : {};
+    const lessWords = cleanList(o?.lessWords, 20);
+    const levelsOf = (m, words) => { const lv = m && typeof m === 'object' ? m : {}; return Object.fromEntries(words.filter((w) => Number.isInteger(lv[w]) && lv[w] >= 1 && lv[w] <= 10).map((w) => [w, lv[w]])); };
     return {
       typed,
-      levels: Object.fromEntries(typed.filter((w) => Number.isInteger(lv[w]) && lv[w] >= 1 && lv[w] <= 10).map((w) => [w, lv[w]])),
-      lessWords: cleanList(o?.lessWords, 20),
+      levels: levelsOf(o?.levels, typed),
+      lessWords,
+      lessLevels: levelsOf(o?.lessLevels, lessWords), // Less words' strength, 1-10 like More tags
+      locked: cleanList(o?.locked, 60).filter((w) => typed.includes(w) || lessWords.includes(w)), // tags kept in place
       hidden,
       hiddenNames: Object.fromEntries(Object.entries(names).filter(([id, h]) => hidden.includes(id) && /^\w{1,15}$/.test(h))),
       explore: unit(o?.explore ?? OLD_MIX[o?.mix], 0, 1, 0.5), // Familiar <-> New
@@ -1343,8 +1346,8 @@
       return out;
     };
     return savedShape({
-      typed: list('typed', 40), lessWords: list('lessWords', 20), hidden: list('hidden', 500),
-      levels: map('levels'), hiddenNames: map('hiddenNames'),
+      typed: list('typed', 40), lessWords: list('lessWords', 20), hidden: list('hidden', 500), locked: list('locked', 60),
+      levels: map('levels'), lessLevels: map('lessLevels'), hiddenNames: map('hiddenNames'),
       ...Object.fromEntries(['explore', 'len', 'age'].map((k) => [k, mine[k] !== base[k] ? mine[k] : theirs[k]])),
     });
   }
@@ -1383,6 +1386,8 @@
       this.typed = [...choices.typed];
       this.levels = new Map(Object.entries(choices.levels));
       this.lessWords = [...choices.lessWords]; // kept out of searches
+      this.lessLevels = new Map(Object.entries(choices.lessLevels));
+      this.locked = [...choices.locked];
       for (const c of choices.hidden) this.profile.hidden.add(c);
       this.hiddenNames = { ...choices.hiddenNames }; // creator id -> @handle
       this.prefs = { explore: choices.explore, len: choices.len, age: choices.age };
@@ -1392,6 +1397,8 @@
       for (const w of this.lessWords) XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true, seed: true });
       this.pool = new Map(); // post id -> { rec, result, entry, handle, src }
       this.shown = new Set(); // ids already put into X's feed
+      this.shownMedia = new Set(); // their videos: the same video reposted by another account is a repeat
+      this.likedMedia = new Set(); // videos you liked on X: not served again, reposts included
       this.recent = []; // records last put into the feed
       this.skipped = new Set();
       this.lastLess = null;
@@ -1404,7 +1411,7 @@
     },
     // ----- Saved choices, shared by every x.com tab -----
     choicesNow() {
-      return savedShape({ typed: this.typed, levels: Object.fromEntries(this.levels), lessWords: this.lessWords, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames, ...this.prefs });
+      return savedShape({ typed: this.typed, levels: Object.fromEntries(this.levels), lessWords: this.lessWords, lessLevels: Object.fromEntries(this.lessLevels), locked: this.locked, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames, ...this.prefs });
     },
     // Merge this tab's changes into storage, then take on the other tabs' changes.
     syncSaved() {
@@ -1430,6 +1437,8 @@
       this.typed = [...c.typed]; // copies: never share arrays with the merge base
       this.lessWords = [...c.lessWords];
       this.levels = new Map(Object.entries(c.levels));
+      this.lessLevels = new Map(Object.entries(c.lessLevels));
+      this.locked = [...c.locked];
       this.hiddenNames = { ...c.hiddenNames };
       this.prefs = { explore: c.explore, len: c.len, age: c.age };
       this.applyLevels();
@@ -1455,13 +1464,13 @@
       const it = this.pool.get(id);
       const mine = new Set(this.topTags(32).map(([w]) => w));
       const hits = [...new Set(this.tagWords(it?.src).map((w) => w.replace(/^#/, '')))].filter((w) => mine.has(w)).slice(0, 3);
-      if (hits.length) return `Matches ${hits.join(' · ')}`;
+      if (hits.length) return `Uses tag${hits.length > 1 ? 's' : ''}: ${hits.join(' · ')}`;
       if (why === 'ranked' && it && this.groups) {
         const s = XVSRank.score(XVSRank.context(this.profile, this.corpus, Date.now(), 12, undefined, { len: this.prefs.len, age: this.prefs.age }, this.groups), it.rec);
         if (s.creatorTopic > s.direct && s.creatorTopic >= s.communityTopic) return 'This creator often posts what you like';
         if (s.communityTopic > s.direct) return 'Its Community often posts what you like';
       }
-      if (why === 'ranked') return 'Like the clips you liked and watched';
+      if (why === 'ranked') return 'Matches your preferences';
       return 'Order from {X} until Tailored learns your taste';
     },
     // Expire an open tab too, preserving saved choices and server wait times.
@@ -1547,11 +1556,12 @@
       if (!item) {
         const rec = XVSFeatures.extract(p);
         XVSFeatures.addToCorpus(this.corpus, rec);
-        item = { rec, result, entry: null, handle: p.handle, src: { text: p.text, hashtags: p.hashtags } };
+        item = { rec, result, entry: null, handle: p.handle, src: { text: p.text, hashtags: p.hashtags }, media: this.mediaOf(result), liked: p.liked };
         this.pool.set(p.id, item);
         if (this.pool.size > POOL_MAX) this.pool.delete(this.pool.keys().next().value);
       } else if (entry) { this.pool.delete(p.id); this.pool.set(p.id, item); } // on this page again: newest, so the page's own adds never evict it
       if (entry) item.entry = entry;
+      if (p.liked) { item.liked = true; for (const m of item.media) this.likedMedia.add(m); }
       // posts you already liked, bookmarked or reposted on X count, once per session
       for (const [on, kind] of [[p.liked, 'like'], [p.bookmarked, 'bookmark'], [p.reposted, 'repost']]) {
         if (on && this.mark(kind, p.id)) {
@@ -1561,6 +1571,15 @@
       }
       return item;
     },
+    // A post's video ids, and a reposted original's (the same video posted again keeps its id).
+    mediaOf(result) {
+      const r = result?.tweet ?? result;
+      const orig = r?.legacy?.retweeted_status_result?.result;
+      return [r, orig?.tweet ?? orig].flatMap((x) => x?.legacy?.extended_entities?.media ?? []).filter((m) => m?.type === 'video').map((m) => String(m.id_str ?? m.media_key ?? '')).filter(Boolean);
+    },
+    // Not served again: posts already shown, the same video under another post,
+    // and videos you liked on X (they stay in the pool as evidence of your taste).
+    servable(it) { return !this.shown.has(it.rec.id) && !it.liked && !(it.media ?? []).some((m) => this.shownMedia.has(m) || this.likedMedia.has(m)); },
     // Any other GraphQL response: collect its video posts.
     capture(json) {
       this.init();
@@ -1604,7 +1623,8 @@
         const template = JSON.parse(JSON.stringify(page[0]));
         for (const item of this.pool.values()) item.rec.xRank = Infinity;
         page.forEach((e, i) => { this.pool.get(e.entryId.slice(6)).rec.xRank = i; });
-        const candidates = [...this.pool.values()].filter((it) => !this.shown.has(it.rec.id)).map((it) => it.rec);
+        const candidates = [...this.pool.values()].filter((it) => this.servable(it)).map((it) => it.rec);
+        if (!candidates.length) continue; // nothing new to serve: X's page stays as it is (an empty page would stop X paging)
         // what creators and Communities usually post, from their clips in the pool (reco/infer.js)
         const groups = (this.groups = XVSInfer.build([...this.pool.values()].map((it) => it.rec), this.corpus, this.profile.hidden));
         const { order, explore } = XVSCompose.compose({
@@ -1639,6 +1659,7 @@
           e.sortIndex = vals[i];
           entries.push(e);
           this.shown.add(rec.id);
+          for (const m of it.media ?? []) this.shownMedia.add(m);
           this.recent.push(rec);
           this.served++;
         });
@@ -1717,10 +1738,33 @@
     },
     applyLevels() {
       this.profile.levels = new Map();
+      this.profile.lessLevels = new Map();
       for (const [word, level] of this.levels) {
         for (const slot of this.tagRec(word).slots) this.profile.levels.set(slot, level);
       }
+      for (const [word, level] of this.lessLevels) {
+        for (const slot of this.tagRec(word).slots) this.profile.lessLevels.set(slot, level);
+      }
       this.profile._view = null;
+    },
+    // A Less word's strength, 1-10 (as More tags).
+    adjustLess(word, level) {
+      this.init();
+      this.lastActivity = Date.now();
+      if (!this.lessWords.includes(word)) return;
+      this.lessLevels.set(word, clamp(level, 1, 10));
+      this.applyLevels();
+      this.save();
+    },
+    // A locked tag keeps its place in the list (locked first, in the order you locked them).
+    toggleLock(word, kind) {
+      this.init();
+      if (this.locked.includes(word)) this.locked = this.locked.filter((w) => w !== word);
+      else {
+        if (kind === 'more' && !this.typed.includes(word)) this.adjustTag(word, clamp(Math.round((this.topTags(80).find(([w]) => w === word)?.[1] ?? 1) * 5), 1, 10)); // a learned tag becomes yours
+        this.locked = [...this.locked, word].slice(-60);
+      }
+      this.save();
     },
     adjustTag(word, level) {
       this.init();
@@ -1764,6 +1808,7 @@
     removeMore(w) {
       this.init();
       this.lastActivity = Date.now();
+      this.locked = this.locked.filter((x) => x !== w);
       if (this.typed.includes(w)) {
         this.typed = this.typed.filter((x) => x !== w);
         this.levels.delete(w);
@@ -1789,6 +1834,9 @@
       this.lastActivity = Date.now();
       if (!this.lessWords.includes(w)) return;
       this.lessWords = this.lessWords.filter((x) => x !== w);
+      this.lessLevels.delete(w);
+      this.locked = this.locked.filter((x) => x !== w);
+      this.applyLevels();
       XVSProfile.remove(this.profile, `tag:${w}`);
       if (!quiet) this.save();
     },
@@ -3358,6 +3406,8 @@ ${ink}${clear}`;
 
   // SVG icon bodies, parsed with DOMParser (no innerHTML).
   const P = {
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+    unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 017.6-1.8"/>',
     x: '<path fill="currentColor" stroke="none" d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/>', // X's logo (local, drawn in place of the letter)
     up: '<path d="M6 14.5l6-6 6 6"/>',
     down: '<path d="M6 9.5l6 6 6-6"/>',
@@ -3625,7 +3675,7 @@ ${ink}${clear}`;
   /* strength of the picked tag: a small glass pop under it, − / + or 10 steps (click or drag) */
   .tfield { position: relative; }
   .tpop {
-    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(168px * var(--cs, 1)); padding: calc(4px * var(--cs, 1));
+    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(190px * var(--cs, 1)); padding: calc(4px * var(--cs, 1));
     border-radius: var(--r-pill); background: var(--menu, var(--card)); box-shadow: var(--shadow), inset 0 0 0 calc(1px * var(--cs, 1)) var(--line);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); font-size: calc(11px * var(--ts, 1)); animation: pop .2s var(--out);
   }
@@ -3642,6 +3692,7 @@ ${ink}${clear}`;
   .trk i { position: absolute; inset: 0 auto 0 0; width: calc(var(--v, .5) * 100%); border-radius: inherit; background: linear-gradient(90deg, hsl(var(--acid-lime) / .45), hsl(var(--acid-cyan) / .9)); }
   .trk b { position: absolute; top: 50%; left: calc(var(--v, .5) * (100% - 12px * var(--cs, 1)) + 6px * var(--cs, 1)); width: calc(12px * var(--cs, 1)); height: calc(12px * var(--cs, 1)); border-radius: 50%; background: var(--hero); box-shadow: var(--seg-thumb-shadow); transform: translate(-50%, -50%); transition: left .15s var(--out); }
   .trk.mid i { display: none; } /* two-sided: no fill */
+  .trk u { position: absolute; top: 50%; left: calc(var(--t) * (100% - 12px * var(--cs, 1)) + 6px * var(--cs, 1)); width: calc(2px * var(--cs, 1)); height: calc(2px * var(--cs, 1)); border-radius: 50%; background: var(--fg); opacity: .45; transform: translate(-50%, -50%); pointer-events: none; }
   .trk.drag b { transition: none; }
   .trk:focus-visible b { box-shadow: 0 0 0 calc(2px * var(--cs, 1)) var(--muted); }
   .trhint { padding-top: 0; font-size: calc(10.5px * var(--ts, 1)); }
@@ -3659,7 +3710,19 @@ ${ink}${clear}`;
   .meter i.on { background: linear-gradient(180deg, hsl(var(--acid-lime) / calc(.35 + .65 * var(--p))), hsl(var(--acid-cyan) / calc(.35 + .65 * var(--p)))); box-shadow: 0 0 calc(6px * var(--p) * var(--p) * var(--cs, 1)) hsl(var(--acid-ring) / calc(.6 * var(--p))); }
   .tpow b { flex: none; min-width: calc(24px * var(--cs, 1)); text-align: right; color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
   .chip .lv { flex: none; font-size: calc(10px * var(--ts, 1)); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .chip.less { --c: var(--heart); }
+  /* Less words: the same glass strength as More tags, in the heart colour */
+  .chip.less {
+    --k: calc(var(--s, .5) * var(--s, .5));
+    background: color-mix(in srgb, var(--heart) calc(6% + 30% * var(--k)), transparent);
+    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) color-mix(in srgb, var(--heart) calc(30% + 60% * var(--s, .5)), transparent), 0 0 calc(10px * var(--k) * var(--cs, 1)) color-mix(in srgb, var(--heart) calc(45% * var(--k)), transparent);
+    cursor: pointer;
+  }
+  .chip.less[aria-expanded="true"] { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg); }
+  .tpop.less .meter i.on { background: color-mix(in srgb, var(--heart) calc(35% + 65% * var(--p)), transparent); box-shadow: 0 0 calc(6px * var(--p) * var(--p) * var(--cs, 1)) color-mix(in srgb, var(--heart) calc(60% * var(--p)), transparent); }
+  .chip .lk { flex: none; width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); color: var(--muted); }
+  .tpop .lock.on { background: var(--press); }
+  .tdisc { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; }
+  .tdisc .tnone { padding: 0; }
   .chip.q { --c: var(--line); background: transparent; }
   .chip.fresh { animation: pop .35s var(--spring); }
   .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3868,7 +3931,7 @@ ${ink}${clear}`;
   .help .row svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); flex: none; color: var(--muted); }
   .help .row > span:first-of-type { flex: 1; }
   .help .row { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); border-radius: var(--r-row); font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; }
-  .help .row > span:last-child { flex: 0 1 auto; min-width: 0; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: right; }
+  .help .row > span:last-child { flex: 0 1 auto; min-width: 0; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: right; white-space: nowrap; }
   .help .row kbd { margin-left: calc(3px * var(--cs, 1)); }
   .help .row .plus { margin: 0 calc(1px * var(--cs, 1)) 0 calc(4px * var(--cs, 1)); font-weight: 600; }
   .help .foot { margin: calc(4px * var(--cs, 1)) 0 calc(2px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: center; }
@@ -4146,8 +4209,8 @@ ${ink}${clear}`;
     }
     // The Taste box: what Tailored has learned, as tags you can edit.
     let tasteSeen = new Set();
-    let tasteTune = null; // the More tag whose strength is open
-    let tasteOrder = null; // More tags' order, frozen while one is adjusted
+    let tasteTune = null; // 'more:<tag>' / 'less:<word>': the tag whose strength is open
+    const tasteOrder = { more: null, less: null }; // each list's order, frozen while one of its tags is adjusted
     let tasteTab = 'steer';
     // While the box is open it follows along; never while you type in it.
     function refreshTaste() {
@@ -4200,7 +4263,8 @@ ${ink}${clear}`;
         const fill = el('i', {});
         const knob = el('b', {});
         const note = el('div', { class: 'tnone trhint' });
-        const track = el('div', { class: `trk${centred ? ' mid' : ''}`, role: 'slider', tabindex: '0', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(stops.length - 1) }, fill, knob);
+        const track = el('div', { class: `trk${centred ? ' mid' : ''}`, role: 'slider', tabindex: '0', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(stops.length - 1) },
+          fill, ...stops.map((_, k) => el('u', { style: `--t: ${k / (stops.length - 1)}` })), knob); // a tick at each stop
         const paint = (k) => {
           const f = k / (stops.length - 1);
           track.style.setProperty('--v', String(f));
@@ -4230,24 +4294,123 @@ ${ink}${clear}`;
         paint(i);
         return [el('div', { class: 'trange' }, el('span', {}, ends[0]), track, el('span', {}, ends[1])), note];
       };
+      // Tag chips with a 1-10 strength, for More of and Less of alike. Click a
+      // chip: a small glass pop right under it (− / + / ten steps / lock).
+      // Locked tags come first and keep their place; the rest go strongest
+      // first, frozen while one is open so it never slips away.
+      const tagList = (kind, items, onRemove, onLevel, placeholder, onAdd, onPop, live) => {
+        const open = tasteTune?.startsWith(`${kind}:`) ? tasteTune.slice(kind.length + 1) : null;
+        const locked = tailored.locked;
+        const rank = items.map(([w, level], i) => [w, level, i]).sort((a, b) => {
+          const la = locked.indexOf(a[0]);
+          const lb = locked.indexOf(b[0]);
+          if (la >= 0 || lb >= 0) return (la < 0 ? 1e3 : la) - (lb < 0 ? 1e3 : lb);
+          return b[1] - a[1] || a[2] - b[2];
+        });
+        if (open && !rank.some(([w]) => w === open)) tasteTune = null;
+        if (!tasteTune?.startsWith(`${kind}:`) || !tasteOrder[kind]) tasteOrder[kind] = rank.map(([w]) => w);
+        const sorted = tasteTune?.startsWith(`${kind}:`) ? [...rank].sort((a, b) => (tasteOrder[kind].indexOf(a[0]) + 1 || 1e3) - (tasteOrder[kind].indexOf(b[0]) + 1 || 1e3)) : rank;
+        const sel = (w) => `.chip.${kind}[data-tag="${w.replace(/["\\]/g, '\\$&')}"]`;
+        const chips = sorted.map(([w, level]) => {
+          const c = chip(w, kind, () => onRemove(w));
+          c.style.setProperty('--s', String(level / 10));
+          if (level === 10) c.classList.add('max');
+          if (locked.includes(w)) c.insertBefore(svg(P.lock, 'lk'), c.lastChild);
+          c.insertBefore(el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)), c.lastChild);
+          Object.assign(c.dataset, { tag: w });
+          for (const [k, v2] of Object.entries({ tabindex: '0', role: 'button', 'aria-label': `${w}, strength ${level} of 10${locked.includes(w) ? ', locked' : ''}`, 'aria-expanded': String(tasteTune === `${kind}:${w}`) })) c.setAttribute(k, v2);
+          const tune = (byKey) => { tasteTune = tasteTune === `${kind}:${w}` ? null : `${kind}:${w}`; redraw(); if (byKey) refocus(tasteTune ? '.tpop .meter' : sel(w)); };
+          c.onclick = (e) => { if (!e.target.closest('.x')) tune(false); };
+          c.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tune(true); }
+            if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onRemove(w); redraw(); }
+          });
+          if (live && kind === 'more' && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
+          return c;
+        });
+        let pop = null;
+        if (tasteTune?.startsWith(`${kind}:`)) {
+          const w = tasteTune.slice(kind.length + 1);
+          let level = sorted.find(([t]) => t === w)[1];
+          const steps = Array.from({ length: 10 }, () => el('i', {}));
+          const num = el('b', {}, String(level));
+          const meter = el('div', { class: 'meter', role: 'slider', tabindex: '0', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10' }, ...steps);
+          const paint = (n) => {
+            steps.forEach((s2, i) => { s2.classList.toggle('on', i < n); s2.style.setProperty('--p', String((i + 1) / 10)); });
+            meter.setAttribute('aria-valuenow', String(n));
+            num.textContent = String(n);
+            const c = tastePop.querySelector(sel(w));
+            c?.style.setProperty('--s', String(n / 10));
+            c?.classList.toggle('max', n === 10);
+            if (c?.querySelector('.lv')) c.querySelector('.lv').textContent = String(n);
+          };
+          const commit = (n) => { n = clamp(n, 1, 10); if (n !== level) { level = n; onLevel(w, n); } paint(n); };
+          const at = (e) => { const r = meter.getBoundingClientRect(); return clamp(Math.ceil(((e.clientX - r.left) / r.width) * 10), 1, 10); };
+          let pending = level;
+          meter.addEventListener('pointerdown', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            meter.focus({ preventScroll: true });
+            meter.setPointerCapture?.(e.pointerId);
+            meter.classList.add('drag');
+            pending = at(e); paint(pending);
+          });
+          meter.addEventListener('pointermove', (e) => { if (meter.classList.contains('drag')) { pending = at(e); paint(pending); } });
+          const end = () => { if (!meter.classList.contains('drag')) return; meter.classList.remove('drag'); commit(pending); };
+          for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) meter.addEventListener(t, end);
+          const close = () => { tasteTune = null; redraw(); refocus(sel(w)); };
+          meter.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            const n = { ArrowRight: level + 1, ArrowUp: level + 1, ArrowLeft: level - 1, ArrowDown: level - 1, Home: 1, End: 10 }[e.key];
+            if (n !== undefined) { e.preventDefault(); commit(n); }
+            if (e.key >= '1' && e.key <= '9') { e.preventDefault(); commit(+e.key); }
+            if (e.key === '0') { e.preventDefault(); commit(10); }
+            if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); }
+          });
+          const step = (d, label, icon) => {
+            const b = el('button', { type: 'button', class: 'pm', 'aria-label': `${label} ${w}` }, svg(icon));
+            b.onclick = (e) => { e.stopPropagation(); commit(level + d); };
+            return b;
+          };
+          const isLocked = locked.includes(w);
+          const lock = el('button', { type: 'button', class: `pm lock${isLocked ? ' on' : ''}`, 'aria-pressed': String(isLocked), 'aria-label': isLocked ? `Unlock ${w}: sort by strength` : `Lock ${w} in place` }, svg(isLocked ? P.lock : P.unlock));
+          lock.onclick = (e) => { e.stopPropagation(); tailored.toggleLock(w, kind); tasteOrder[kind] = null; redraw(); refocus('.tpop .lock'); };
+          paint(level);
+          pop = el('div', { class: `tpop ${kind}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock);
+          pop.addEventListener('click', (e) => e.stopPropagation());
+        }
+        const box = field(chips, placeholder, onAdd, onPop);
+        if (pop) box.append(pop);
+        return [box, pop];
+      };
+      // under the picked tag, over what follows (nothing moves while you adjust)
+      const placePop = (box, pop) => {
+        if (!pop) return;
+        const c = box.querySelector(`.chip[data-tag="${pop.dataset.tag.replace(/["\\]/g, '\\$&')}"]`);
+        if (!c) return;
+        pop.style.left = `${clamp(c.offsetLeft + c.offsetWidth / 2 - pop.offsetWidth / 2, 4, box.clientWidth - pop.offsetWidth - 4)}px`;
+        pop.style.top = `${c.offsetTop + c.offsetHeight + 4}px`;
+        tastePop.onclick = (e) => { if (tasteTune && !e.target.closest('.tpop, .chip.more, .chip.less')) { tasteTune = null; redraw(); } };
+      };
+      tastePop.onclick = null;
       const tab = el('div', { class: 'mix ttabs', role: 'tablist', 'aria-label': 'Taste' }, ...[['steer', 'Steer'], ['filter', 'Filter']].map(([t, name]) => {
         const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(tasteTab === t), 'aria-checked': String(tasteTab === t), 'data-tab': t }, name);
         b.onclick = (e) => { tasteTab = t; tasteTune = null; redraw(); if (!e.detail) refocus(`[data-tab="${t}"]`); }; // keyboard: keep focus
         return b;
       }));
       const noted = [...tailored.profile.posts.values()].filter((e) => !e.saved).length;
-      const reset = el('button', { type: 'button', class: 'tlink' }, 'Start over');
+      const reset = el('button', { type: 'button', class: 'tlink', 'aria-label': 'Start over: forget this session, keep your tags and settings' }, 'Start over');
       reset.onclick = () => {
         if (reset.dataset.sure) { tailored.resetSession(); redraw(); return; }
         reset.dataset.sure = '1';
-        reset.textContent = 'Sure? Start over';
+        reset.textContent = 'Sure? New session';
         setTimeout(() => { if (reset.isConnected) { delete reset.dataset.sure; reset.textContent = 'Start over'; } }, 3000);
       };
-      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Your taste so far: ${noted} video${noted === 1 ? '' : 's'} you watched or liked` : 'Watch or like a few videos to start'), reset);
+      const foot = el('div', { class: 'tfoot' }, el('span', {}, noted ? `Preferences based on ${noted} clip${noted === 1 ? '' : 's'} this session` : 'Watch or like a few clips to start'), reset);
       const pr = tailored.prefs;
 
       if (tasteTab === 'filter') {
-        const lessChips = tailored.lessWords.map((w) => chip(w, 'less', () => tailored.removeLess(w)));
+        const [less, lessPop] = tagList('less', tailored.lessWords.map((w) => [w, tailored.lessLevels.get(w) ?? 5]), (w) => tailored.removeLess(w), (w, n) => tailored.adjustLess(w, n),
+          'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.length ? () => tailored.removeLess(tailored.lessWords[tailored.lessWords.length - 1]) : null);
         const hidden = [...tailored.profile.hidden];
         const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
         const queries = xSearch.queries();
@@ -4255,8 +4418,6 @@ ${ink}${clear}`;
         const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(words(q), 'q', () => xSearch.removeQuery(q), `search ${words(q)}`)));
         const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
         go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
-        const disc = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(!!settings.skipRepeats) }, svg(P.check), el('span', { class: 'ct' }, 'More discovery'));
-        disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.tog'); };
         const days = Math.round(7 + 83 * pr.age ** 2);
         tastePop.replaceChildren(
           tab,
@@ -4266,94 +4427,24 @@ ${ink}${clear}`;
           el('div', { class: 'grp' }, 'Age'),
           ...range('Age', ['Fresh', 'Any time'], pr.age, [0, 0.25, 0.5, 0.75, 1],
             (v) => `${v < 0.5 ? 'Newest first' : v === 0.5 ? 'Newer first' : v < 1 ? 'Age matters little' : 'Any age'} · searches the last ${Math.round(7 + 83 * v ** 2)} days`, (v) => tailored.setPref('age', v)),
-          el('div', { class: 'grp' }, 'Less of'),
-          field(lessChips, 'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.length ? () => tailored.removeLess(tailored.lessWords[tailored.lessWords.length - 1]) : null),
+          el('div', { class: 'grp' }, 'Less of', ...(tailored.lessWords.length ? [el('i', {}, lessPop ? '− / + or drag · lock keeps its place' : 'click a word for strength')] : [])),
+          less,
           ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
-          el('div', { class: 'chips' }, disc),
-          el('div', { class: 'tnone' }, settings.skipRepeats ? 'New clips first; clips you’ve seen move back.' : 'X’s order, repeats included.'),
           el('div', { class: 'grp' }, 'Searching on X', el('i', {}, `last ${days} days`)),
           queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing right now'),
           go,
           foot,
         );
+        placePop(less, lessPop);
         return;
       }
 
-      // Steer: This clip, Familiar <-> New, More of (strength pops under the tag), From this video
+      // Steer: Current clip, Your taste <-> Surprises, More discovery, More of (strength pops under the tag), From this video
       const top = tailored.topTags(32);
       const levelOf = (w, v) => tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
-      if (tasteTune && !top.some(([w]) => w === tasteTune)) tasteTune = null;
-      // strongest first; frozen while a tag is being adjusted so it doesn't slip away
-      const rank = top.map(([w, v], i) => [w, v, levelOf(w, v), i]).sort((a, b) => b[2] - a[2] || a[3] - b[3]);
-      if (!tasteTune || !tasteOrder) tasteOrder = rank.map(([w]) => w);
-      const sorted = tasteTune ? [...rank].sort((a, b) => (tasteOrder.indexOf(a[0]) + 1 || 1e3) - (tasteOrder.indexOf(b[0]) + 1 || 1e3)) : rank;
-      const tuneSel = (w) => `.chip[data-tag="${w.replace(/["\\]/g, '\\$&')}"]`;
-      const moreChips = sorted.map(([w, , level]) => {
-        const c = chip(w, 'more', () => tailored.removeMore(w));
-        c.style.setProperty('--s', String(level / 10));
-        if (level === 10) c.classList.add('max');
-        c.insertBefore(el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)), c.lastChild);
-        Object.assign(c.dataset, { tag: w });
-        for (const [k, v2] of Object.entries({ tabindex: '0', role: 'button', 'aria-label': `${w}, strength ${level} of 10`, 'aria-expanded': String(tasteTune === w) })) c.setAttribute(k, v2);
-        const tune = (byKey) => { tasteTune = tasteTune === w ? null : w; redraw(); if (byKey) refocus(tasteTune ? '.tpop .meter' : tuneSel(w)); };
-        c.onclick = (e) => { if (!e.target.closest('.x')) tune(false); };
-        c.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tune(true); }
-          if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); tailored.removeMore(w); redraw(); }
-        });
-        if (live && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
-        return c;
-      });
+      const [more, morePop] = tagList('more', top.map(([w, v]) => [w, levelOf(w, v)]), (w) => tailored.removeMore(w), (w, n) => tailored.adjustTag(w, n),
+        top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null, live);
       tasteSeen = new Set(top.map(([w]) => w));
-      // The picked tag's strength, in a small glass pop right under it:
-      // − / + step, or click / drag a step (saved on release).
-      let pop = null;
-      if (tasteTune) {
-        const w = tasteTune;
-        let level = sorted.find(([t]) => t === w)[2];
-        const steps = Array.from({ length: 10 }, () => el('i', {}));
-        const num = el('b', {}, String(level));
-        const meter = el('div', { class: 'meter', role: 'slider', tabindex: '0', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10' }, ...steps);
-        const paint = (n) => {
-          steps.forEach((s2, i) => { s2.classList.toggle('on', i < n); s2.style.setProperty('--p', String((i + 1) / 10)); });
-          meter.setAttribute('aria-valuenow', String(n));
-          num.textContent = String(n);
-          const c = tastePop.querySelector(tuneSel(w));
-          c?.style.setProperty('--s', String(n / 10));
-          c?.classList.toggle('max', n === 10);
-          if (c?.querySelector('.lv')) c.querySelector('.lv').textContent = String(n);
-        };
-        const commit = (n) => { n = clamp(n, 1, 10); if (n !== level) { level = n; tailored.adjustTag(w, n); } paint(n); };
-        const at = (e) => { const r = meter.getBoundingClientRect(); return clamp(Math.ceil(((e.clientX - r.left) / r.width) * 10), 1, 10); };
-        let pending = level;
-        meter.addEventListener('pointerdown', (e) => {
-          e.preventDefault(); e.stopPropagation();
-          meter.focus({ preventScroll: true });
-          meter.setPointerCapture?.(e.pointerId);
-          meter.classList.add('drag');
-          pending = at(e); paint(pending);
-        });
-        meter.addEventListener('pointermove', (e) => { if (meter.classList.contains('drag')) { pending = at(e); paint(pending); } });
-        const end = () => { if (!meter.classList.contains('drag')) return; meter.classList.remove('drag'); commit(pending); };
-        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) meter.addEventListener(t, end);
-        const close = () => { tasteTune = null; redraw(); refocus(tuneSel(w)); };
-        meter.addEventListener('keydown', (e) => {
-          e.stopPropagation();
-          const n = { ArrowRight: level + 1, ArrowUp: level + 1, ArrowLeft: level - 1, ArrowDown: level - 1, Home: 1, End: 10 }[e.key];
-          if (n !== undefined) { e.preventDefault(); commit(n); }
-          if (e.key >= '1' && e.key <= '9') { e.preventDefault(); commit(+e.key); }
-          if (e.key === '0') { e.preventDefault(); commit(10); }
-          if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); }
-        });
-        const step = (d, label, icon) => {
-          const b = el('button', { type: 'button', class: 'pm', 'aria-label': `${label} ${w}` }, svg(icon));
-          b.onclick = (e) => { e.stopPropagation(); commit(level + d); };
-          return b;
-        };
-        paint(level);
-        pop = el('div', { class: 'tpop', role: 'group', 'aria-label': `${w} strength` }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num);
-        pop.addEventListener('click', (e) => e.stopPropagation());
-      }
       const reason = tailored.reason(currentTweetId());
       const current = tailored.pool.get(currentTweetId());
       const queries = xSearch.queries();
@@ -4367,26 +4458,20 @@ ${ink}${clear}`;
       const suggestionRows = suggestions.map((w) => el('div', { class: 'trow' }, el('span', { class: 'tw' }, w),
         tbtn(P.plus, 'Tag', `Add ${w} to More of`, () => tailored.addMore(w)),
         tbtn(P.search, 'Search', `Search ${w} once`, () => xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true))));
-      const more = field(moreChips, top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null);
-      if (pop) more.append(pop);
+      const disc = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(!!settings.skipRepeats) }, svg(P.check), el('span', { class: 'ct' }, 'More discovery'));
+      disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.tog'); };
       tastePop.replaceChildren(
         tab,
-        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'This clip'), el('span', {}, ...withX(reason)))] : []),
+        ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'Current clip'), el('span', {}, ...withX(reason)))] : []),
         ...range('Your taste or surprises', ['Your taste', 'Surprises'], pr.explore, [0, 0.25, 0.5, 0.75, 1],
-          (v) => `${['Close to your taste', 'Mostly your taste', 'Some surprises', 'More surprises', 'Lots of surprises'][Math.round(v * 4)]} · 1 in ${exploreOpts(v).exploreEvery} straight from {X}`, (v) => tailored.setPref('explore', v)),
-        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, tasteTune ? '− / + or drag' : 'click a tag for strength')] : [])),
+          (v) => `${['Close to your taste', 'Mostly your taste', 'Some surprises', 'More surprises', 'Lots of surprises'][Math.round(v * 4)]} · 1 in ${exploreOpts(v).exploreEvery} from {X}’s own algorithm`, (v) => tailored.setPref('explore', v)),
+        el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'New clips first; seen ones move back' : 'Repeats allowed')),
+        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, morePop ? '− / + or drag · lock keeps its place' : 'click a tag for strength')] : [])),
         more,
         ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once')), ...suggestionRows] : []),
         foot,
       );
-      if (pop) { // under the picked tag, over what follows (nothing moves while you adjust)
-        const c = more.querySelector(tuneSel(tasteTune));
-        const left = clamp(c.offsetLeft + c.offsetWidth / 2 - pop.offsetWidth / 2, 4, more.clientWidth - pop.offsetWidth - 4);
-        pop.style.left = `${left}px`;
-        pop.style.top = `${c.offsetTop + c.offsetHeight + 4}px`;
-      }
-      if (pop) tastePop.onclick = (e) => { if (tasteTune && !e.target.closest('.tpop, .chip.more')) { tasteTune = null; redraw(); } };
-      else tastePop.onclick = null;
+      placePop(more, morePop);
     }
     // A small dot on More / Less flashes once: noted (green) or less (red).
     function noteDot(kind) {
@@ -4852,19 +4937,19 @@ ${ink}${clear}`;
       const sizeRow = el('div', { class: 'menurow', role: 'group', 'aria-label': 'Text size' },
         svg(P.size), el('span', { class: 'mt' }, 'Size'), el('span', { class: 'tsz' }, sizeMinus, el('span', { class: 'aa', 'aria-hidden': 'true' }, 'aA'), sizeLabel, sizePlus));
       const clearValue = el('span', { class: 'mv' });
-      const clearRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.tailored), el('span', { class: 'mt' }, 'Clear Tailored data'), clearValue);
+      const clearRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.tailored), el('span', { class: 'mt' }, 'Reset all Tailored taste'), clearValue);
       let clearArmed = 0;
       clearRow.onclick = () => {
         if (Date.now() - clearArmed > 4000) {
           clearArmed = Date.now();
-          clearValue.textContent = 'Again to clear';
+          clearValue.textContent = 'Again: wipes everything';
           setTimeout(() => { clearValue.textContent = ''; }, 4000);
           return;
         }
         clearArmed = 0;
         clearValue.textContent = '';
         tailored.clear();
-        toast('Tailored data cleared in every tab', '', 'tailored');
+        toast('Tailored taste wiped in every tab: starting new', '', 'tailored');
       };
       const keysRow = el('button', { type: 'button', class: 'menurow', role: 'menuitem' }, svg(P.keys), el('span', { class: 'mt' }, 'Help & shortcuts'), el('span', { class: 'mv' }, 'H'));
       keysRow.onclick = () => toggle('help');
@@ -4925,7 +5010,7 @@ ${ink}${clear}`;
       // help
       help = el('div', { class: 'help', role: 'dialog', 'aria-label': 'Scroll mode help', hidden: '', tabindex: '-1' });
       // laid out like the settings menu: a label on the left, the key or effect on the right
-      const keys = (k) => k.split('  ').map((x) => (x === '+' ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x)));
+      const keys = (k) => k.split('  ').map((x, i, a) => (x === '+' && i > 0 && i < a.length - 1 ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x))); // "+  −": two keys; "Shift  +  X": a combination
       const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
       const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
       const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, C: P.creator, '+  −': P.tailored, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };

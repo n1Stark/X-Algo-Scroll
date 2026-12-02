@@ -65,10 +65,10 @@ Sampled every 250 ms. Qualified seconds = media time that advanced while the cli
 | | Refresh | Leave the viewer | Close tab / browser restart |
 | --- | --- | --- | --- |
 | Session ledger (Super Likes, Less on a topic, likes, bookmarks, reposts, watching, curiosity), learned Taste tags, muted tags | kept (`sessionStorage['x-vibe-scroll:tailored-session']`) | kept | gone. Also reset after 6 h untouched (a restored tab) |
-| Typed Taste tags, Less words, hidden creators | kept (`localStorage['x-vibe-scroll:tailored']`) | kept | kept, until removed in the Taste box or "Clear Tailored data" |
+| Typed Taste tags, Less words, hidden creators | kept (`localStorage['x-vibe-scroll:tailored']`) | kept | kept, until removed in the Taste box or "Reset all Tailored taste" |
 | Pool of candidates, search queue | gone | kept | gone |
 
-**Several tabs.** Each tab has its own session ledger (a duplicated tab starts with a copy). Saved choices (typed tags and their strengths, Less words, hidden creators, Mix) are shared: every save merges this tab's changes since it last read them into what is stored now, and other tabs take the change on at once (`storage` event), so tabs never erase each other's edits. Search spacing and X's waits are shared too (`localStorage['x-vibe-scroll:search-gate']`), so two Tailored tabs don't search twice as often; each tab keeps its own queue. "Clear Tailored data" removes the saved choices, the shared search timing and this tab's session; the other tabs see the saved choices go and drop their sessions too.
+**Several tabs.** Each tab has its own session ledger (a duplicated tab starts with a copy). Saved choices (typed tags and their strengths, Less words, hidden creators, Mix) are shared: every save merges this tab's changes since it last read them into what is stored now, and other tabs take the change on at once (`storage` event), so tabs never erase each other's edits. Search spacing and X's waits are shared too (`localStorage['x-vibe-scroll:search-gate']`), so two Tailored tabs don't search twice as often; each tab keeps its own queue. "Reset all Tailored taste" removes the saved choices, the shared search timing and this tab's session; the other tabs see the saved choices go and drop their sessions too.
 
 **Your taste ↔ Surprises** (Taste console, Steer, 5 stops; was Familiar ↔ New): X's own pick every 12th, 9th, 6th (default), 5th or 3rd slot; variety 0.1 … 0.2 … 0.35. 1.0.44–1.0.46 Mix carries over (Focus = Familiar end, Explore = New end).
 

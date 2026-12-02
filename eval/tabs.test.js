@@ -53,3 +53,14 @@ test('junk in storage is cleaned', () => {
   const s = savedShape({ typed: ['ok', 7, ''], levels: { ok: 99 }, mix: 'wild', explore: 'x', len: 9, age: null, hiddenNames: { x: 'bad name!' }, hidden: ['x'] });
   assert.deepStrictEqual([s.typed, s.levels, s.explore, s.len, s.age, s.hiddenNames], [['ok'], {}, 0.5, 1, 0.5, {}]);
 });
+
+test('Less strengths and locks are saved and merged like More strengths', () => {
+  const base = S({ typed: ['cats'], lessWords: ['spam'] });
+  const mine = S({ typed: ['cats'], lessWords: ['spam'], lessLevels: { spam: 9 }, locked: ['cats'] });
+  const theirs = S({ typed: ['cats'], lessWords: ['spam', 'ads'], lessLevels: { ads: 3 } });
+  const m = mergeSaved(base, mine, theirs);
+  assert.deepStrictEqual(m.lessLevels, { ads: 3, spam: 9 });
+  assert.deepStrictEqual(m.locked, ['cats']);
+  assert.deepStrictEqual(S({ lessWords: ['x'], lessLevels: { x: 11, y: 4 }, locked: ['zz'] }).lessLevels, {}); // out of range or not a Less word
+  assert.deepStrictEqual(S({ lessWords: ['x'], locked: ['zz', 'x'] }).locked, ['x']);
+});

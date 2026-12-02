@@ -517,3 +517,13 @@ test('Filter preferences: Age moves freshness, Length favours short or long clip
   assert.ok(s({ len: 1 }, long) > s({ len: 1 }, short));
   assert.ok(Math.abs(s({ len: 0 }, short) - s({ len: 0 }, long)) < 1e-9);
 });
+test('Less words take a 1-10 strength like More tags', () => {
+  const c = F.corpus();
+  const spam = F.extract({ id: 'tag:spam', creator: '', text: 'spam', hashtags: ['spam'] });
+  const clip = F.extract({ id: 'x', creator: 'a', text: 'spam giveaway now' });
+  F.addToCorpus(c, spam); F.addToCorpus(c, clip);
+  const p = P.create();
+  P.feedback(p, spam, 'less-topic', c, { saved: true });
+  const at = (level) => { p.lessLevels = new Map(level ? [...spam.slots].map((s) => [s, level]) : []); p._view = null; return E.rank.score(E.rank.context(p, c, 0, 12), clip).disliked; };
+  assert.ok(at(10) > at(5) && at(5) > at(1) && at(1) > 0, `${at(1)} ${at(5)} ${at(10)}`);
+});

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.50 (2026-12-02, test build)
+
+- Less of words take the same 1–10 strength as More of tags: click a word for the pop (− / + / ten steps); the glass glows in the heart colour as it gets stronger.
+- Lock a tag (More or Less) from its pop: locked tags come first, in the order you locked them, and keep their place; the rest sort by strength. Locking a learned tag makes it yours.
+- More discovery moved to Steer, right under Your taste ↔ Surprises.
+- Tailored no longer serves videos you liked on X, or the same video reposted by another account (matched by the video's own id), besides clips it already served. Liked clips still teach your taste, and a quick skip never counts against a clip you liked.
+- Wording: "Current clip" (was "This clip"); "Uses tag: cats" / "Uses tags: cats · jazz"; "Matches your preferences"; "1 in 6 from X's own algorithm"; footer "Preferences based on N clips this session".
+- Sliders show a small tick at each stop.
+- Start over = a new session (your tags and settings stay; it asks "Sure? New session"). Settings → **Reset all Tailored taste** (was Clear Tailored data) wipes everything in every tab and starts new.
+- Help: the + and − keys for Super Like / Less look alike (+ was drawn as a separator).
+
 ## 1.0.49 (2026-12-02, test build)
 
 - Taste console wording:
