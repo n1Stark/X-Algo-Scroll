@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.42
+// @version      1.0.43
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.42'; // keep in step with @version
+  const VERSION = '1.0.43'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1539,10 +1539,33 @@
       step(1);
     },
   };
+  // Algorithmic and Creator: with Skip repeats on, posts and media already
+  // served in this feed are taken out of X's next pages before they play, so
+  // they are never skipped on screen. A page made only of repeats is kept as
+  // is, so X keeps paging and the feed can't corner itself (the on-screen skip
+  // then handles it, and shows the repeat when nothing else is left).
+  const repeatSeen = new WeakMap();
+  function repeatXhr(xhr, url, value) {
+    if (!settings.skipRepeats || settings.off || !FEED_PAGE.test(url) || !inViewer()) return value;
+    const hit = repeatSeen.get(xhr);
+    if (hit) return typeof value === 'string' ? hit.text ?? value : value;
+    try {
+      if (typeof value === 'string') {
+        const text = JSON.stringify(repeats.filterPage(JSON.parse(value)));
+        repeatSeen.set(xhr, { text });
+        return text;
+      }
+      if (value && typeof value === 'object') { repeatSeen.set(xhr, {}); repeats.filterPage(value); }
+    } catch (e) {
+      repeatSeen.set(xhr, { text: typeof value === 'string' ? value : undefined });
+      debugLog('Repeat filter skipped', { error: e.message });
+    }
+    return value;
+  }
   // Tailored only touches X's responses while that feed is chosen.
   const tailoredSeen = new WeakMap();
   function tailoredXhr(xhr, url, value) {
-    if (!tailored.on()) return value;
+    if (!tailored.on()) return repeatXhr(xhr, url, value);
     const hit = tailoredSeen.get(xhr);
     if (hit) return typeof value === 'string' ? hit.text ?? value : value;
     const isPage = FEED_PAGE.test(url) && inViewer() && urlMode() !== 'creator' && !settings.off;
@@ -2289,7 +2312,9 @@
     last: null,
     lastTop: 0,
     skips: 0,
+    served: new Set(), // keys X's pages already brought in this feed
     newFeed() {
+      this.served.clear();
       this.places.clear();
       this.last = null;
       this.lastTop = 0;
@@ -2300,6 +2325,38 @@
       const t = getState()?.entities?.tweets?.entities?.[id];
       const media = X.mediaOf(t).map((m) => m?.id_str ?? m?.media_key).filter(Boolean);
       return [`t:${id}`, ...media.map((m) => `m:${m}`)];
+    },
+    // Keys of a post in a feed page: its id, its media, and a reposted original's.
+    resultKeys(r) {
+      r = r?.tweet ?? r;
+      if (!r?.rest_id) return [];
+      const orig = r.legacy?.retweeted_status_result?.result;
+      const media = [r, orig?.tweet ?? orig].flatMap((x) => X.mediaOf(x?.legacy ?? x)).map((m) => m?.id_str ?? m?.media_key).filter(Boolean);
+      return [`t:${r.rest_id}`, ...media.map((m) => `m:${m}`)];
+    },
+    // A feed page (Algorithmic / Creator): drop posts already served in this feed.
+    filterPage(json) {
+      const pin = location.pathname.match(statusPath)?.[2];
+      if (pin) for (const k of this.keysOf(pin)) this.served.add(k);
+      let dropped = 0;
+      const find = (o, depth) => {
+        if (!o || typeof o !== 'object' || depth > 12) return;
+        if (Array.isArray(o.entries) && o.entries.some((e) => e?.entryId)) {
+          const tweets = o.entries.filter((e) => /^tweet-\d+$/.test(e?.entryId ?? '') && e.entryId !== `tweet-${pin}`); // the post you opened stays
+          const keyed = tweets.map((e) => [e, this.resultKeys(e.content?.itemContent?.tweet_results?.result)]);
+          const repeat = keyed.filter(([, k]) => k.length && k.some((x) => this.served.has(x)));
+          if (repeat.length && repeat.length < tweets.length) { // never empty a page: X would stop paging
+            for (const [e] of repeat) o.entries.splice(o.entries.indexOf(e), 1);
+            dropped += repeat.length;
+          }
+          for (const [e, k] of keyed) if (o.entries.includes(e)) for (const x of k) this.served.add(x);
+          return;
+        }
+        for (const k in o) find(o[k], depth + 1);
+      };
+      find(json, 0);
+      if (dropped) debugLog('Repeats left out of a page', { dropped });
+      return json;
     },
     // Called every tick. Returns true when the current video changed.
     check() {
@@ -2648,6 +2705,11 @@ ${ink}${clear}`;
     b = await poll(sel, 6, 80);
     return b ? press(b) : null;
   }
+  // What you just pressed, shown at once and kept until X's store agrees
+  // (X updates it a moment later; reading it alone made the heart flicker and
+  // let the next-wheel like twice, i.e. unlike). kind -> { id, on, until }
+  const pressed = {};
+  const PRESS_HOLD = 4000;
   function actionState() {
     const id = currentTweetId();
     const t = id && getState()?.entities?.tweets?.entities?.[id];
@@ -2657,13 +2719,19 @@ ${ink}${clear}`;
     const like = id && xButton(X.like);
     const mark = id && xButton(X.bookmark);
     const rt = id && xButton(X.repost);
+    const held = (kind, fromX) => {
+      const p = pressed[kind];
+      if (!p || p.id !== id || Date.now() > p.until) return fromX;
+      if (fromX === p.on) delete pressed[kind]; // X caught up
+      return p.on;
+    };
     return {
       canLike: !!like || !!t,
-      liked: t?.favorited ?? t?.legacy?.favorited ?? (like ? like.dataset.testid === X.liked : false),
+      liked: held('like', t?.favorited ?? t?.legacy?.favorited ?? (like ? like.dataset.testid === X.liked : false)),
       canMark: !!mark || !!t,
-      marked: t?.bookmarked ?? t?.legacy?.bookmarked ?? (mark ? mark.dataset.testid === X.bookmarked : false),
+      marked: held('bookmark', t?.bookmarked ?? t?.legacy?.bookmarked ?? (mark ? mark.dataset.testid === X.bookmarked : false)),
       canRepost: !!rt || !!t,
-      reposted: t?.retweeted ?? t?.legacy?.retweeted ?? (rt ? rt.dataset.testid === X.reposted : false),
+      reposted: held('repost', t?.retweeted ?? t?.legacy?.retweeted ?? (rt ? rt.dataset.testid === X.reposted : false)),
     };
   }
   let pressing = false;
@@ -2675,6 +2743,7 @@ ${ink}${clear}`;
       const id = currentTweetId();
       if (!id) return;
       const was = await pressX(sel, onSel, confirm, id);
+      if (was !== null) pressed[kind] = { id, on: !was, until: Date.now() + PRESS_HOLD };
       if (currentTweetId() !== id) return; // you moved on: nothing to report
       if (was === null) return toast(`Couldn’t reach X’s ${kind} button`, 'no X action button for the video on screen', 'warn');
       ui.pulse(kind, !was);
@@ -2732,7 +2801,7 @@ ${ink}${clear}`;
 
   // Event target, including inside the shadow root.
   const origin = (e) => e.composedPath?.()[0] ?? e.target;
-  const typing = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]');
+  const typing = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], [role="spinbutton"]');
 
   function toggleCollapsed(force) {
     settings.collapsed = typeof force === 'boolean' ? force : !settings.collapsed;
@@ -2854,7 +2923,7 @@ ${ink}${clear}`;
     tailored: '<path d="M4.5 7h9M17.5 7h2M4.5 17h3M11.5 17h8"/><circle cx="15.5" cy="7" r="2"/><circle cx="9.5" cy="17" r="2"/>',
     more: '<path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
-    minus: '<path d="M5 12h14"/>',
+    close: '<path d="M7 7l10 10M17 7L7 17"/>',
     search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
     taste: '<path d="M3.5 12.3V4.5a1 1 0 011-1h7.8l8.2 8.2a1 1 0 010 1.4l-7.4 7.4a1 1 0 01-1.4 0z" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.4"/>',
     less: '<g transform="rotate(180 12 12)"><path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/></g>',
@@ -3065,52 +3134,53 @@ ${ink}${clear}`;
   .rail > .boost svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); stroke-width: 3; }
   .rail > .boost:hover { transform: scale(1.2); }
   .rail.folded > .boost { display: none; }
-  .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)); }
+  /* Taste console: compact like every popup (.panel sizes to content; capped here) */
+  .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1)); }
+  .panel.tastebox { max-width: calc(236px * var(--cs, 1)); }
+  .tastebox .grp { display: flex; align-items: baseline; justify-content: space-between; gap: calc(6px * var(--cs, 1)); }
+  .tastebox .grp i { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: calc(10px * var(--ts, 1)); }
+  /* a tag field: small chips and the input in one box, like a form's tag input */
+  .tfield {
+    display: flex; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--cs, 1)); margin: calc(2px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0;
+    padding: calc(4px * var(--cs, 1)); border-radius: var(--r-row); background: var(--soft); box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--line); cursor: text;
+  }
+  .tfield:focus-within { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--muted); }
+  .tin {
+    flex: 1 1 calc(60px * var(--cs, 1)); min-width: calc(60px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)) calc(4px * var(--cs, 1));
+    border: 0; background: transparent; color: var(--fg); font: inherit; font-size: calc(11.5px * var(--ts, 1)); outline: none;
+  }
+  .tin::placeholder { color: var(--muted); }
   .chips { display: flex; flex-wrap: wrap; gap: calc(4px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)); }
   .chip {
-    display: inline-flex; align-items: center; gap: calc(2px * var(--cs, 1)); max-width: 100%; padding: calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(8px * var(--cs, 1));
-    border-radius: var(--r-pill); background: var(--hover); color: var(--fg); font-size: calc(11.5px * var(--ts, 1)); font-weight: 500;
-    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c, var(--muted));
+    display: inline-flex; align-items: center; gap: calc(3px * var(--cs, 1)); max-width: 100%; min-height: calc(20px * var(--cs, 1));
+    padding: 0 calc(2px * var(--cs, 1)) 0 calc(7px * var(--cs, 1)); border-radius: var(--r-tag);
+    background: var(--hover); color: var(--fg); font-size: calc(11.5px * var(--ts, 1)); font-weight: 500;
+    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c, transparent); outline: none;
   }
-  /* More tags: the stronger, the more acid. Weak ones fade out; the strongest
-     is a full lime, cyan, magenta gradient with a glow. --s = strength 0..1 */
-  .chip.more {
-    --c: hsl(var(--acid-ring) / calc(.35 + .65 * var(--s, 1)));
-    opacity: calc(.4 + .6 * var(--s, 1));
-    background:
-      linear-gradient(100deg,
-        hsl(var(--acid-lime) / calc(var(--s, 1) * var(--s, 1))),
-        hsl(var(--acid-cyan) / calc(var(--s, 1) * var(--s, 1) * .9)) 55%,
-        hsl(calc(175 + 125 * var(--s, 1)) 100% 62% / calc(var(--s, 1) * var(--s, 1) * var(--s, 1)))),
-      var(--hover);
-    box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) var(--c), 0 0 calc(10px * var(--s, 1) * var(--s, 1) * var(--cs, 1)) hsl(var(--acid-mint) / calc(.55 * var(--s, 1) * var(--s, 1)));
-  }
-  .chip.more.hot { color: var(--on-acid); font-weight: 650; }
-  .chip.more.hot .x { color: var(--on-acid-muted); }
-  .chip.more.max { font-weight: 750; box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(var(--acid-magenta)), 0 0 calc(14px * var(--cs, 1)) hsl(var(--acid-magenta-glow) / .55), 0 0 calc(6px * var(--cs, 1)) hsl(var(--acid-lime) / .5); }
-  /* compact like every popup: sized to its content, never wider than 236 px × size (.panel sets max-content) */
-  .panel.tastebox { max-width: calc(236px * var(--cs, 1)); }
-  /* strength 1..10 inside a More chip: − level + (faint until the chip is hovered or focused) */
-  .chip .lv { display: inline-flex; align-items: center; flex: none; margin-left: calc(2px * var(--cs, 1)); }
-  .chip .lv b { min-width: calc(12px * var(--cs, 1)); text-align: center; font-size: calc(10px * var(--ts, 1)); font-weight: 700; font-variant-numeric: tabular-nums; }
-  .chip .lv .x { width: calc(13px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); opacity: .45; transition: opacity .15s; }
-  .chip:is(:hover, :focus-within) .lv .x:not(:disabled) { opacity: 1; }
-  .chip .x:disabled { opacity: .3; cursor: default; background: transparent; }
-  .chip .x svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); margin: auto; }
-  .chip.q { --c: var(--line); }
-  .chip.fresh { animation: pop .35s var(--spring); }
+  .chip:focus-visible { box-shadow: inset 0 0 0 calc(1.5px * var(--cs, 1)) var(--fg); }
+  /* More tags: tinted by strength (--s 0.1..1); 6+ dark text, 10 the lime-cyan gradient */
+  .chip.more { --c: hsl(var(--acid-ring) / calc(.25 + .5 * var(--s, 1))); background: hsl(var(--acid-ring) / calc(.08 + .62 * var(--s, 1) * var(--s, 1))); cursor: ns-resize; }
+  .chip.more.hot { color: var(--on-acid); font-weight: 600; }
+  .chip.more.hot :is(.x, .lv) { color: var(--on-acid-muted); }
+  .chip.more.max { background: linear-gradient(100deg, hsl(var(--acid-lime)), hsl(var(--acid-cyan))); }
+  .chip .lv { flex: none; font-size: calc(10px * var(--ts, 1)); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
   .chip.less { --c: var(--heart); }
+  .chip.q { --c: var(--line); background: transparent; }
+  .chip.fresh { animation: pop .35s var(--spring); }
   .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chip .x { flex: none; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; font-size: calc(12px * var(--ts, 1)); line-height: 1; }
+  .chip .x { flex: none; display: grid; place-items: center; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+  .chip .x svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); }
   .chip .x:hover, .chip .x:focus-visible { background: var(--press); color: var(--fg); outline: none; }
-  .tadd {
-    display: block; width: calc(100% - calc(18px * var(--cs, 1))); margin: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(4px * var(--cs, 1)) calc(9px * var(--cs, 1));
-    border: 0; border-radius: var(--r-pill); background: var(--hover); color: var(--fg); font: inherit; font-size: calc(11.5px * var(--ts, 1));
+  /* a suggestion: the word, then two worded choices */
+  .trow { display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); min-height: calc(24px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); font-size: calc(11.5px * var(--ts, 1)); }
+  .trow .tw { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tbtn {
+    flex: none; display: inline-flex; align-items: center; gap: calc(3px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)) calc(7px * var(--cs, 1)); border: 0; border-radius: var(--r-pill);
+    background: var(--hover); color: var(--fg); font: inherit; font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; cursor: pointer;
   }
-  .tadd::placeholder { color: var(--muted); }
-  .tadd:focus { outline: calc(1.5px * var(--cs, 1)) solid var(--muted); outline-offset: 0; }
+  .tbtn svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
+  .tbtn:hover, .tbtn:focus-visible { background: var(--press); outline: none; }
   .tnone { padding: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); white-space: normal; }
-  .tq { color: var(--fg); }
   .tgo {
     margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; padding: calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)); border: 0; border-radius: var(--r-pill);
     background: var(--press); color: var(--fg); font: inherit; font-size: calc(11.5px * var(--ts, 1)); font-weight: 600; cursor: pointer;
@@ -3546,6 +3616,7 @@ ${ink}${clear}`;
     function pulse(kind, on) {
       lastActions = '';
       const b = { like: likeBtn, bookmark: markBtn, repost: rtBtn }[kind];
+      b.setAttribute('aria-pressed', String(on));
       b.classList.remove('pop-in');
       void b.offsetWidth;
       if (on) b.classList.add('pop-in');
@@ -3574,74 +3645,89 @@ ${ink}${clear}`;
       placeMenus();
       if (ph) tastePop.querySelector(`input[placeholder="${ph}"]`)?.focus({ preventScroll: true });
     }
+    // The Taste console: what steers Tailored, all editable in place.
+    //   More of: tag field; each tag's strength 1-10 (scroll it, or arrow keys)
+    //   Less of: tag field; Hidden creators; From this video: add as tag / search once
+    //   Searching: what Tailored is looking for on X now
     function renderTaste(live) {
       if (!tastePop) return;
       tailored.init();
       const redraw = () => { renderTaste(); placeMenus(); };
-      const chip = (text, kind, strength, onRemove, label) => {
-        const x = el('button', { type: 'button', class: 'x', 'aria-label': `Remove ${label ?? text}` }, '×');
-        x.onclick = (e) => { e.stopPropagation(); onRemove(); redraw(); };
-        const c = el('span', { class: `chip ${kind}` }, el('span', { class: 'ct' }, text), x);
-        if (strength !== undefined) c.style.setProperty('--s', String(Math.min(1, strength)));
-        return c;
-      };
-      const adder = (placeholder, onAdd) => {
-        const input = el('input', { type: 'text', class: 'tadd', placeholder, maxlength: '40', spellcheck: 'false', 'aria-label': placeholder });
-        input.addEventListener('keydown', (e) => {
-          e.stopPropagation();
-          if (e.key === 'Enter' && input.value.trim()) { onAdd(input.value); redraw(); tastePop.querySelector(`input[placeholder="${placeholder}"]`)?.focus(); }
-          if (e.key === 'Escape') closeAll(true);
-        });
-        return input;
-      };
-      const top = tailored.topTags(32);
-      const iconX = (icon, label, onClick, disabled) => {
-        const b = el('button', { type: 'button', class: 'x', 'aria-label': label }, svg(icon));
-        b.disabled = !!disabled;
-        b.onclick = (e) => { e.stopPropagation(); onClick(); };
+      const refocus = (sel) => tastePop.querySelector(sel)?.focus({ preventScroll: true });
+      const xBtn = (label, onClick) => {
+        const b = el('button', { type: 'button', class: 'x', 'aria-label': label, tabindex: '-1' }, svg(P.close));
+        b.onclick = (e) => { e.stopPropagation(); onClick(); redraw(); };
         return b;
       };
-      // − and + keep focus on the same control after the box redraws
-      const refocus = (label) => [...tastePop.querySelectorAll('button')].find((b) => !b.disabled && b.getAttribute('aria-label') === label)?.focus({ preventScroll: true });
-      const more = el('div', { class: 'chips' }, ...top.map(([w, v]) => {
+      const chip = (text, kind, onRemove, label) => el('span', { class: `chip ${kind}` }, el('span', { class: 'ct' }, text), xBtn(`Remove ${label ?? text}`, onRemove));
+      // a tag field: chips, then the input; Backspace in an empty input removes the last chip
+      const field = (chips, placeholder, onAdd, onPop) => {
+        const input = el('input', { type: 'text', class: 'tin', placeholder, maxlength: '40', spellcheck: 'false', 'aria-label': placeholder });
+        input.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter' && input.value.trim()) { onAdd(input.value); redraw(); refocus(`input[placeholder="${placeholder}"]`); }
+          if (e.key === 'Backspace' && !input.value && onPop) { onPop(); redraw(); refocus(`input[placeholder="${placeholder}"]`); }
+          if (e.key === 'Escape') closeAll(true);
+        });
+        const box = el('div', { class: 'tfield' }, ...chips, input);
+        box.onclick = (e) => { if (e.target === box) input.focus(); };
+        return box;
+      };
+      const top = tailored.topTags(32);
+      const moreChips = top.map(([w, v]) => {
         const level = tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
-        const c = chip(w, 'more', level / 10, () => tailored.removeMore(w));
+        const c = chip(w, 'more', () => tailored.removeMore(w));
+        c.style.setProperty('--s', String(level / 10));
         if (level >= 6) c.classList.add('hot'); // bright enough for dark text
         if (level === 10) c.classList.add('max');
-        const step = (d) => {
-          const label = `${d < 0 ? 'Less' : 'More'} ${w}`;
-          return iconX(d < 0 ? P.minus : P.plus, label, () => { tailored.adjustTag(w, level + d); redraw(); refocus(label); }, level + d < 1 || level + d > 10);
+        c.insertBefore(el('b', { class: 'lv', 'aria-hidden': 'true' }, String(level)), c.lastChild);
+        Object.assign(c.dataset, { tag: w });
+        for (const [k, v2] of Object.entries({ tabindex: '0', role: 'spinbutton', 'aria-label': `${w}, strength`, 'aria-valuemin': '1', 'aria-valuemax': '10', 'aria-valuenow': String(level) })) c.setAttribute(k, v2);
+        const set = (d) => {
+          const next = clamp(level + d, 1, 10);
+          if (next === level) return;
+          tailored.adjustTag(w, next);
+          redraw();
+          refocus(`.chip[data-tag="${w.replace(/["\\]/g, '\\$&')}"]`);
         };
-        c.insertBefore(el('span', { class: 'lv', role: 'group', 'aria-label': `${w} strength ${level} of 10` }, step(-1), el('b', {}, String(level)), step(1)), c.lastChild);
+        wheelSteps(c, (dir) => set(-dir)); // up = stronger
+        c.addEventListener('keydown', (e) => {
+          const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+          if (d) { e.preventDefault(); set(d); }
+          if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); tailored.removeMore(w); redraw(); }
+        });
         if (live && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
         return c;
-      }));
+      });
       tasteSeen = new Set(top.map(([w]) => w));
-      const less = el('div', { class: 'chips' }, ...tailored.lessWords.map((w) => chip(w, 'less', undefined, () => tailored.removeLess(w))));
+      const lessChips = tailored.lessWords.map((w) => chip(w, 'less', () => tailored.removeLess(w)));
       const hidden = [...tailored.profile.hidden];
-      const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', undefined, () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
+      const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
       const queries = xSearch.queries();
       const words = (q) => q.replace(/\s*filter:videos$/, '').replace(/\s+-\S+/g, '').trim(); // exclusions stay out of sight
-      const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(words(q).split(' OR ').join(' · '), 'q', undefined, () => xSearch.removeQuery(q), `search ${words(q)}`)));
+      const searches = el('div', { class: 'chips' }, ...queries.map((q) => chip(words(q).split(' OR ').join(' · '), 'q', () => xSearch.removeQuery(q), `search ${words(q)}`)));
       const current = tailored.pool.get(currentTweetId());
       const suggestions = [...new Set(tailored.tagWords(current?.src).map((w) => w.replace(/^#/, '')))]
-        .filter((w) => !top.some(([tag]) => tag === w) && !tailored.lessWords.includes(w) && !queries.includes(`${w} filter:videos`)).slice(0, 5);
-      const suggestionTiles = el('div', { class: 'chips' }, ...suggestions.map((w) => el('span', { class: 'chip q' }, el('span', { class: 'ct' }, w),
-        iconX(P.plus, `Add tag ${w}`, () => { tailored.addMore(w); redraw(); }),
-        iconX(P.search, `Search ${w}`, () => { xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true); redraw(); }))));
+        .filter((w) => !top.some(([tag]) => tag === w) && !tailored.lessWords.includes(w) && !queries.includes(`${w} filter:videos`)).slice(0, 4);
+      const tbtn = (icon, text, label, onClick) => {
+        const b = el('button', { type: 'button', class: 'tbtn', 'aria-label': label }, svg(icon), text);
+        b.onclick = () => { onClick(); redraw(); };
+        return b;
+      };
+      const suggestionRows = suggestions.map((w) => el('div', { class: 'trow' }, el('span', { class: 'tw' }, w),
+        tbtn(P.plus, 'Tag', `Add ${w} to More of`, () => tailored.addMore(w)),
+        tbtn(P.search, 'Search', `Search ${w} once`, () => xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true))));
       const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
       go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
       tastePop.replaceChildren(
-        el('div', { class: 'grp' }, 'More of'),
-        top.length ? more : el('div', { class: 'tnone' }, 'Nothing yet. Super Like a few clips, or add a tag.'),
-        adder('Add a tag…', (v) => tailored.addMore(v)),
+        el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, 'scroll a tag: 1–10')] : [])),
+        field(moreChips, top.length ? 'Add a tag…' : 'Add a tag, or Super Like clips…', (v) => tailored.addMore(v), top.length ? () => tailored.removeMore(top[top.length - 1][0]) : null),
         el('div', { class: 'grp' }, 'Less of'),
-        tailored.lessWords.length ? less : el('div', { class: 'tnone' }, 'Nothing'),
-        adder('Add a word to avoid…', (v) => tailored.addLess(v)),
+        field(lessChips, 'Add a word to avoid…', (v) => tailored.addLess(v), tailored.lessWords.length ? () => tailored.removeLess(tailored.lessWords[tailored.lessWords.length - 1]) : null),
         ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
-        ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video'), suggestionTiles] : []),
-        el('div', { class: 'grp' }, 'Searches'),
-        queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing yet'),
+        ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once')), ...suggestionRows] : []),
+        el('div', { class: 'grp' }, 'Searching on X'),
+        queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing right now'),
         go,
       );
     }
@@ -3946,9 +4032,9 @@ ${ink}${clear}`;
 
       likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'Like +: a little more like this', 'data-tip': 'Like +' }, svg(P.plus));
+      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'Show me a bit more like this', 'data-tip': 'A bit more like this' }, svg(P.plus));
       boostLikeBtn.onclick = () => {
-        if (feedNow() === 'tailored' && actionState().liked) tailored.acted('like-plus');
+        if (feedNow() === 'tailored' && actionState().liked) { tailored.acted('like-plus'); toast('Noted: a bit more like this', '', 'tailored'); }
         syncActions();
       };
       markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });

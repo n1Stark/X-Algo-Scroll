@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.43 (2026-12-02, test build)
+
+- Like / Bookmark / Repost: the button shows the new state the moment you press, and holds it until X's own record catches up (up to 4 s). In 1.0.41/1.0.42 the heart stayed off after a like until X updated, and a quick second wheel on Next could unlike.
+- Like + is now worded as what it does: "A bit more like this" (tip and a short confirmation), still a small badge on the heart in Tailored.
+- Skip repeats, Algorithmic and Creator feeds: posts and media already served in this feed are left out of X's next pages before they play, so they are not flashed and skipped on screen. A page of only repeats is kept as is so X keeps loading more; the on-screen skip stays as the fallback and shows the repeat when nothing new is left.
+- Taste console (tag button in Tailored): More of and Less of are tag fields like a form's tag input (small rounded-rectangle chips with the input inside the same box; Backspace in the empty input removes the last tag). A More tag's strength 1–10 is set by scrolling over it or with the arrow keys (Delete removes); its tint follows the strength. Suggestions read "From this video" with two worded buttons: Tag (keeps it in More of) and Search (searches X once). "Searching on X" lists the live searches, each removable.
+- New `eval/repeats.test.js` for the page filter.
+
 ## 1.0.42 (2026-12-02, test build)
 
 Design system and stability pass over 1.0.39–1.0.41. No ranking-weight changes.

@@ -9,7 +9,7 @@ Read this before changing anything. It applies to every agent and contributor.
 - **Versions:** bump on every build; `// @version` and `const VERSION` must match.
 - **Checks before handing over:**
   - `node --check x-vibe-scroll.user.js`
-  - `node --test eval/test.js eval/design.test.js`
+  - `node --test eval/test.js eval/design.test.js eval/repeats.test.js`
   - `node eval/adapter.js`
   - UI change: screenshots in dark Glass, light Glass and Minimal.
 - **Edits:** surgical. Touch only what the task needs; keep the userscript lightweight (no heavy models, no new services).

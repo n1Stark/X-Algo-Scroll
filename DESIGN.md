@@ -19,8 +19,9 @@ Rules for every change to the UI, by any person or agent. Check a change against
 6. **Calm motion.** Short transitions with `var(--out)` / `var(--spring)`. No looping or infinite animations (browser slowdown). Finite attention cues only (the power standby blink runs 4 times). `prefers-reduced-motion` turns all motion off.
 7. **Our tooltips only.** Never native `title` attributes. Tips use `data-tip` (+ `data-key` for a key cap): glass bubble, 0.45 s delay. The Tooltips setting must hide every one of them.
 8. **Scales with Size.** Every length in controls and popups is `calc(Npx * var(--cs, 1))`; every font size is `calc(Npx * var(--ts, 1))`. `--cs` / `--ts` come from the Size setting (60–130 %).
-9. **X stays X.** X's own overlay controls are untouched. Like, bookmark, repost and comments press X's own buttons. Links in the caption (#tags, @users, URLs) stay real, clickable links; test with a real click.
-10. **Readable in every combination.** Check dark Glass, light Glass and Minimal, on a bright and a dark frame, at 60 % and 130 % size.
+9. **Say what it does.** Labels and tips name the effect on the feed in plain words ("A bit more like this"), never a score or a gamified "+N".
+10. **X stays X.** X's own overlay controls are untouched. Like, bookmark, repost and comments press X's own buttons. Links in the caption (#tags, @users, URLs) stay real, clickable links; test with a real click.
+11. **Readable in every combination.** Check dark Glass, light Glass and Minimal, on a bright and a dark frame, at 60 % and 130 % size.
 
 ## Theme tokens
 
@@ -56,7 +57,7 @@ Spacing: 4 px steps × `--cs` (2, 4, 6, 9, 12). Popup padding 4, row padding 9, 
 | --- | --- |
 | Rail / folded bar | Glass pill, `.ib` 20 px buttons, 12 px icons, separators `.sep`. Idle: transparent, only the time (35 %). |
 | Popups (`.pop`) | `--menu`/`--card` fill, 16 px radius × size, rows 30 px × size, uppercase `.grp` labels. |
-| Chips (Taste box) | Pills (`999px` radius). More = acid gradient by strength `--s` 0..1 (dark text from strength 6/10); Less = heart ring; searches/suggestions = `--line` ring. Controls inside a chip are 13–16 px round `.x` buttons with SVG icons. |
+| Taste console | Tag fields (`.tfield`): small `--r-tag` chips and the input in one `--soft` box. More chips tinted by strength `--s` (dark text from 6/10, lime-cyan gradient at 10), strength set by wheel or arrow keys, shown as a small number. Less = heart ring; searches = `--line` ring. Choices are worded (`.tbtn` "Tag", "Search"), not bare symbols. Chip controls are 16 px round `.x` buttons with SVG icons. |
 | Badges | Absolute on a button's corner, 11 px × size, never in the layout flow. |
 | Toasts | Glass pill near the rail, short text, one icon. |
 | Help / wheel guide | Guide is one high-contrast style on every look (`--guide-*`). |
