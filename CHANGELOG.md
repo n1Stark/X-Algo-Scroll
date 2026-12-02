@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.85
+
+- Folded rail also hides Bookmark and Repost; everything else and its state stays.
+- Like, Bookmark and Repost by key while the controls sleep flash as a bare icon (no key face).
+- When your clip lengths run out: "Reassessing" with a shuffle icon instead of the long notice.
+
 ## 1.0.84
 
 - Drop the 1.0.83 Downloader companion script. The userscript keeps its 128 MiB download; the README points to the extension for larger downloads.

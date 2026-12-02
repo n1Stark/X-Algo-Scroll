@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.84
+// @version      1.0.85
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.84'; // keep in step with @version
+  const VERSION = '1.0.85'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1848,7 +1848,7 @@
         // Clip length: only the lengths you chose; when none is left, only the
         // nearest length that has clips (never any length), and you are told once.
         const { recs: candidates, nearest } = XVSRank.byLength(servable, effectiveBands(this.prefs.bands));
-        if (nearest && !this.lenOut) toast('No more clips of your lengths for now · closest lengths next', '', 'tailored');
+        if (nearest && !this.lenOut) toast('Reassessing', '', 'shuffle');
         this.lenOut = nearest;
         if (nearest || candidates.filter((r) => r.dur >= 6e5).length < 3) this.huntLong();
         if (!candidates.length) continue; // nothing new to serve: X's page stays as it is (an empty page would stop X paging)
@@ -3981,6 +3981,7 @@ ${ink}${clear}`;
     speed: '<circle cx="12" cy="12" r="8.5"/><path d="M10.2 9v6l4.8-3z" fill="currentColor" stroke="none"/>',
     line: '<path d="M4 12h8"/><path d="M12 12h8" opacity=".35"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>',
     bars: '<path d="M6 19v-4M10 19V9M14 19v-7M18 19V5"/>',
+    shuffle: '<path d="M16 4h4v4"/><path d="M20 4l-6.5 6.5"/><path d="M4 20l6.5-6.5"/><path d="M16 20h4v-4"/><path d="M20 20L4 4"/>',
     repeat: '<path d="M4 11V9.5A3.5 3.5 0 017.5 6H19"/><path d="M16 3l3 3-3 3"/><path d="M20 13v1.5a3.5 3.5 0 01-3.5 3.5H5"/><path d="M8 21l-3-3 3-3"/>',
     tip: '<path d="M5 6.5h14a1.5 1.5 0 011.5 1.5v7a1.5 1.5 0 01-1.5 1.5h-7l-4 3v-3H5A1.5 1.5 0 013.5 15V8A1.5 1.5 0 015 6.5z"/>',
     size: '<path d="M3.5 18l4.5-12 4.5 12M5.2 13.5h5.6"/><path d="M14.5 18l3-8 3 8M15.6 15.3h3.8"/>',
@@ -4091,7 +4092,7 @@ ${ink}${clear}`;
   }
   .rail, .pill { min-width: calc(30px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(3px * var(--cs, 1)); } /* wide enough for the time */
   .rail { gap: calc(1px * var(--cs, 1)); }
-  .rail.folded :is(.seg, .taste[hidden] + .sep, #cog, #fold), .rail:not(.folded) #unfold { display: none; }
+  .rail.folded :is(.seg, .taste[hidden] + .sep, #cog, #fold, #mark, #repost), .rail:not(.folded) #unfold { display: none; }
   .rail > .taste { margin-top: calc(2px * var(--cs, 1)); } /* with the feed switch: a control for the whole Tailored feed */
   .rail.tucked { visibility: hidden; }
   @keyframes rise { from { opacity: 0; transform: scale(.96); } }
@@ -4116,6 +4117,8 @@ ${ink}${clear}`;
   .rail.near:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: 1; transition-delay: 0s; }
   /* a like or bookmark by key flashes just its icon, the controls stay asleep */
   .rail.idle:not(:hover) > .act.flash { opacity: 1 !important; transition: none; }
+  /* ...as a bare icon: no key face around it */
+  .root .rail.idle:not(:hover) > .act.flash.flash { background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; filter: var(--halo); }
   /* hidden controls: the time stays out of sight until the mouse comes near */
   .root:not(.off) .pill.tucked:not(.near):not(:hover):not(:focus-within):not(.dragging) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .root:not(.off) .pill.tucked:not(.near):not(:hover):not(:focus-within):not(.dragging) > #pilltime { opacity: 0 !important; }
@@ -6418,7 +6421,7 @@ ${ink}${clear}`;
     }
 
     const TOAST_ICON = {
-      repeat: P.repeat, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
+      repeat: P.repeat, shuffle: P.shuffle, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
       related: P.related, creator: P.creator, line: P.line, tailored: P.tailored, more: P.more, less: P.less, download: P.download,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
