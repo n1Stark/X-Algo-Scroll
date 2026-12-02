@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.99
+// @version      1.0.100
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.99'; // keep in step with @version
+  const VERSION = '1.0.100'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -160,6 +160,12 @@
   const feedNow = () => (inViewer() ? (urlMode() === 'creator' ? 'creator' : settings.feed === 'tailored' ? 'tailored' : 'related') : settings.feed);
   // Where C and the end of a creator feed go back to.
   let mainFeed = settings.feed === 'tailored' ? 'tailored' : 'related';
+  // While the onboarding chooser or tour is open it owns every input: registered
+  // first, so nothing behind it (X, the rail, swipes, shortcuts) sees an event.
+  for (const type of ['keydown', 'keyup', 'keypress', 'wheel', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchmove', 'focusin']) {
+    addEventListener(type, (e) => onboardView.guard(e), { capture: true, passive: false });
+  }
+  addEventListener('play', (e) => onboardView.holdPlay(e), true); // media events don't bubble: capture
   // The download link box goes away on a click or tap outside it, a wheel swipe or any key
   // (Escape, next clip). Registered first, so no other handler can swallow the event.
   for (const type of ['pointerdown', 'wheel', 'keydown']) addEventListener(type, (e) => ui.dismissHandoff?.(e), { capture: true, passive: true });
@@ -1953,8 +1959,7 @@
         });
         this.recent = this.recent.slice(-20);
       }
-      this.autoSearch();
-      xSearch.refill();
+      if (!onboard.blocking()) { this.autoSearch(); xSearch.refill(); } // no discovery behind the onboarding chooser or tour
       if (this.dirty) { this.dirty = false; this.save(); }
       return json;
     },
@@ -2827,19 +2832,20 @@
   }
 
   // Switch between related and creator feeds, starting from the current video.
+  // Returns false when the feed could not be switched.
   function switchFeed(mode) {
-    if (!FEEDS.includes(mode)) return;
+    if (!FEEDS.includes(mode)) return false;
     const from = feedNow();
     settings.feed = mode;
     if (from === 'tailored' && mode !== from) tailored.finish('exit');
     if (mode !== 'creator') mainFeed = mode;
     saveSettings();
     ui.syncFeed();
-    if (!inViewer() || from === mode) return;
+    if (!inViewer() || from === mode) return true;
     const post = currentPost();
-    if (!post) return toast('Couldn’t tell which video is on screen', 'no currentTweet / author');
+    if (!post) { toast('Couldn’t tell which video is on screen', 'no currentTweet / author'); return false; }
     const state = prepare(mode);
-    if (!state) return;
+    if (!state) return false;
     hopUntil = Date.now() + 1500;
     // X builds the feed once per visit: go to the post and back.
     navigate(`/${post.user}/status/${post.id}`, true);
@@ -2851,6 +2857,7 @@
       toast(mode === 'creator' ? `@${post.user}’s videos` : mode === 'tailored' ? 'Tailored · ranked on this device' : 'Algorithmic · X’s order', '', mode);
       verify(post);
     }, 80);
+    return true;
   }
 
   // Started late inside the feed: X built the page without our switches (it
@@ -2991,6 +2998,7 @@
   let lastStep = { at: 0, top: 0 };
   let scrollBroken = false; // stop handling the wheel if scrolling had no effect
   function step(dir) {
+    if (onboard.blocking()) return; // the viewer never moves under the onboarding chooser or tour
     const feed = feedEl();
     if (!feed) return toast('The video feed wasn’t found', `no ${X.feed}`);
     // end of creator feed: continue with related
@@ -3392,6 +3400,7 @@
       'start-shadow': '0 2px 10px rgba(0, 0, 0, .25), 0 0 0 1px rgba(255, 255, 255, .1)',
       'start-glass': 'blur(12px)', 'start-key': 'rgba(255, 255, 255, .12)', 'start-key-line': 'rgba(255, 255, 255, .18)',
       'power-ring': 'rgba(255, 255, 255, .35)',
+      scrim: 'rgba(0, 0, 0, .45)', // onboarding chooser only: dims the paused video behind it
       'toast-glass': 'blur(16px) saturate(1.4)',
       'seek-track': 'rgba(255, 255, 255, .16)', 'seek-buffer': 'rgba(255, 255, 255, .22)',
       'seek-knob': '#ffffff', 'seek-knob-shadow': '0 1px 4px rgba(0, 0, 0, .4)',
@@ -3952,6 +3961,7 @@ ${ink}${clear}`;
     settings.off = !on;
     saveSettings();
     if (!on) {
+      onboard.cancel('power');
       tailored.finish('exit');
       ui.closeAll(false);
       xUiGuard(false);
@@ -4074,6 +4084,7 @@ ${ink}${clear}`;
     chili: '<g transform="translate(4.6 4.6) scale(.8)"><path d="M16 7c0-2 1.4-3.6 3.5-4M17 7c2.4 0 3.7 1.9 3.2 4.2-.9 4.2-4.6 7.6-9.5 8.8-2.9.7-5.5.4-7.4-.2 4.7-1.2 7.4-4.3 8.7-8.8.7-2.5 2.1-4 5-4Z" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M6 1.8l1.05 3.15L10.2 6 7.05 7.05 6 10.2 4.95 7.05 1.8 6l3.15-1.05z" fill="currentColor" stroke="none"/>',
     less: '<g transform="rotate(180 12 12)"><path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/></g>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    stars: '<path d="M9 3l1.4 4.1 4.1 1.4-4.1 1.4L9 14l-1.4-4.1L3.5 8.5l4.1-1.4z" fill="currentColor" stroke="none"/><path d="M17.5 12.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" stroke="none"/>',
     chev: '<path d="M9.5 6l6 6-6 6"/>',
     back: '<path d="M14.5 6l-6 6 6 6"/>',
     speed: '<circle cx="12" cy="12" r="8.5"/><path d="M10.2 9v6l4.8-3z" fill="currentColor" stroke="none"/>',
@@ -4147,7 +4158,7 @@ ${ink}${clear}`;
     ${tokenCss(TOKENS.minimalBar)}
   }
   /* tokens:end */
-  .root[data-look="minimal"] :is(.pop, .help, .capbox, .toast) svg { filter: var(--halo-soft); }
+  .root[data-look="minimal"] :is(.pop, .help, .capbox, .toast, .ob-card) svg { filter: var(--halo-soft); }
   .root[data-look="minimal"] .ib.hero { text-shadow: none; }
   .root[data-look="minimal"] :is(.rail, .pill) { color: var(--fg); background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .root[data-look="minimal"] :is(.rail, .pill) > * { filter: var(--halo); }
@@ -4771,9 +4782,9 @@ ${ink}${clear}`;
       inset 0 calc(-1px * var(--cs, 1)) 0 var(--key-lip);
   }
   .root[data-theme="light"] { --glass-ink-shadow: var(--halo-ink-shadow); }
-  .root[data-look="glass"] :is(.rail, .pill, .panel, .vol, .help, .toast, .start, .tpop) { text-shadow: var(--glass-ink-shadow); }
-  .root[data-look="glass"] :is(.panel, .help, .tpop) :is(button, input, label, output) { text-shadow: var(--glass-ink-shadow); }
-  .root:not([data-look="minimal"]) :is(.panel, .vol, .help, .toast, .start, .tpop) {
+  .root[data-look="glass"] :is(.rail, .pill, .panel, .vol, .help, .toast, .start, .tpop, .ob-card) { text-shadow: var(--glass-ink-shadow); }
+  .root[data-look="glass"] :is(.panel, .help, .tpop, .ob-card) :is(button, input, label, output) { text-shadow: var(--glass-ink-shadow); }
+  .root:not([data-look="minimal"]) :is(.panel, .vol, .help, .toast, .start, .tpop, .ob-card) {
     background-color: transparent;
     background-image: var(--glass-face);
     box-shadow: var(--glass-raised);
@@ -4785,7 +4796,7 @@ ${ink}${clear}`;
   }
   .root[data-theme="light"] .start { color: var(--fg); }
   .root[data-look="glass"] :is(.rail, .pill) .ib:not(.hero):not(.boost),
-  .root :is(.taste-cog, .ttabs button, .tbtn, .tgo, .tpop .pm, .taste-settings .menurow),
+  .root :is(.taste-cog, .ttabs button, .tbtn, .tgo, .tpop .pm, .taste-settings .menurow, .ob-choice),
   .root .taste-settings .choice:hover {
     background-image: var(--key-face);
     box-shadow: var(--key-raised);
@@ -4883,6 +4894,73 @@ ${ink}${clear}`;
   }
   .taste-settings .choice > span:first-child { flex: 1; min-width: 0; white-space: normal; }
 
+  /* onboarding: one centred chooser before viewing, then a small tour callout
+     beside the real control (the one exception to "no panel over the video", DESIGN.md) */
+  .ob { position: fixed; inset: 0; z-index: 2147483647; }
+  .ob-scrim { position: absolute; inset: 0; background: transparent; }
+  .ob.choosing .ob-scrim { background: var(--scrim); }
+  .ob-card, .ob-call {
+    position: absolute; display: flex; flex-direction: column; color: var(--fg);
+    max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    border-radius: var(--r-pop); background: var(--menu, var(--card)); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
+  }
+  /* the tour is a guide: the wheel guide's one high-contrast style on every look and frame */
+  .root .ob-call { --muted: var(--guide-muted); background: var(--guide-bg); color: var(--guide-fg); box-shadow: var(--guide-shadow); text-shadow: none; }
+  .ob-card:focus, .ob-call:focus { outline: none; }
+  .ob-card {
+    left: 50%; top: 50%; transform: translate(-50%, -50%); animation: fade .2s var(--out);
+    width: min(calc(236px * var(--cs, 1)), calc(100vw - 32px)); gap: calc(6px * var(--cs, 1)); padding: calc(12px * var(--cs, 1));
+  }
+  .ob-card h2 { margin: 0; font-size: calc(14px * var(--ts, 1)); font-weight: 700; }
+  .ob-card > p, .ob-call p { margin: 0; color: var(--muted); font-size: calc(11px * var(--ts, 1)); line-height: 1.35; }
+  .ob-card > p#ob-intro { margin-bottom: calc(4px * var(--cs, 1)); }
+  .ob-choice {
+    display: flex; align-items: flex-start; gap: calc(9px * var(--cs, 1)); width: 100%; min-height: calc(40px * var(--cs, 1));
+    padding: calc(7px * var(--cs, 1)) calc(9px * var(--cs, 1)); border: 0; border-radius: var(--r-row);
+    background-color: var(--soft); color: var(--fg); text-align: left; cursor: pointer; font-size: calc(12.5px * var(--ts, 1)); transition: background-color .12s;
+  }
+  .ob-choice:hover { background-color: var(--hover); }
+  .ob-choice:disabled { opacity: .55; cursor: default; }
+  .ob.busy .ob-choice { cursor: progress; }
+  .ob-choice > svg { width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); flex: none; margin-top: calc(1px * var(--cs, 1)); }
+  .ob-txt { display: flex; flex-direction: column; gap: calc(2px * var(--cs, 1)); min-width: 0; }
+  .ob-name { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); font-weight: 700; }
+  .ob-desc { color: var(--muted); font-size: calc(11px * var(--ts, 1)); font-weight: 500; line-height: 1.3; }
+  .ob-note { color: var(--muted); font-size: calc(10px * var(--ts, 1)); font-weight: 500; line-height: 1.3; opacity: .9; }
+  .ob-beta {
+    display: inline-flex; align-items: center; gap: calc(3px * var(--cs, 1)); padding: 0 calc(6px * var(--cs, 1)) 0 calc(4px * var(--cs, 1));
+    border-radius: var(--r-pill); background: var(--soft); box-shadow: inset 0 0 0 1px var(--line);
+    font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .04em; line-height: 1.6;
+  }
+  .ob-beta svg { width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: var(--warn); }
+  .ob-err { color: var(--fg) !important; font-weight: 600; }
+  .ob-exit {
+    align-self: center; margin-top: calc(2px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1));
+    border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer;
+    font-size: calc(11.5px * var(--ts, 1)); font-weight: 600;
+  }
+  .ob-exit:hover { background: var(--hover); color: var(--fg); }
+  .ob-call {
+    width: max-content; max-width: min(calc(170px * var(--cs, 1)), calc(100vw - 16px)); gap: calc(4px * var(--cs, 1));
+    padding: calc(9px * var(--cs, 1)) calc(10px * var(--cs, 1)) calc(8px * var(--cs, 1)); animation: pop .22s var(--spring);
+  }
+  .ob-call.center { left: 50%; top: 50%; translate: -50% -50%; }
+  .ob-call h3 { margin: 0; font-size: calc(12.5px * var(--ts, 1)); font-weight: 700; }
+  .ob-count { color: var(--muted); font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .ob-call .ob-foot { font-size: calc(10px * var(--ts, 1)); }
+  .ob-actions { display: flex; justify-content: flex-end; gap: calc(4px * var(--cs, 1)); margin-top: calc(4px * var(--cs, 1)); }
+  .ob-act {
+    min-height: calc(24px * var(--cs, 1)); padding: 0 calc(10px * var(--cs, 1)); border: 0; border-radius: var(--r-pill);
+    background: transparent; box-shadow: inset 0 0 0 1px var(--guide-muted); color: var(--guide-fg); cursor: pointer; font-size: calc(11.5px * var(--ts, 1)); font-weight: 600;
+  }
+  .ob-act:hover { background: var(--soft); }
+  .ob-act.primary { background: var(--guide-fg); box-shadow: none; color: var(--ink); }
+  .ob-ring {
+    position: absolute; border-radius: var(--r-pop); border: calc(1.5px * var(--cs, 1)) solid var(--guide-ring);
+    box-shadow: var(--guide-ring-shadow); pointer-events: none; animation: gring .35s var(--spring) both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::after, svg * { transition: none !important; animation: none !important; }
   }`;
@@ -4931,7 +5009,7 @@ ${ink}${clear}`;
       const h = rail.offsetHeight;
       const below = PILL_GAP + pill.offsetHeight;
       const hi = Math.max(8, innerHeight - h - below - 8);
-      return settings.tucked ? [8 - h - PILL_GAP, hi] : [8, hi];
+      return settings.tucked && !revealed ? [8 - h - PILL_GAP, hi] : [8, hi];
     }
     function place() {
       if (!rail || rail.hidden) return;
@@ -5647,19 +5725,22 @@ ${ink}${clear}`;
       b.dotTimer = setTimeout(() => b.classList.remove('noted', 'flash'), 1400);
     }
     let lastBox = null;
+    let revealed = false; // the onboarding tour shows folded or hidden controls for a while; saved layout is untouched
     function syncCollapsed() {
       if (!rail) return;
       const viewer = inViewer();
+      const collapsed = settings.collapsed && !revealed;
+      const tucked = settings.tucked && !revealed;
       rail.hidden = !viewer;
-      rail.classList.toggle('folded', settings.collapsed);
-      rail.classList.toggle('tucked', settings.tucked);
+      rail.classList.toggle('folded', collapsed);
+      rail.classList.toggle('tucked', tucked);
       pill.hidden = !viewer;
-      pill.classList.toggle('tucked', settings.tucked);
+      pill.classList.toggle('tucked', tucked);
       // hidden controls leave only the time (click: the folded strip) and power
-      tuckBtn.hidden = settings.tucked;
-      pillTime.hidden = !settings.tucked;
+      tuckBtn.hidden = tucked;
+      pillTime.hidden = !tucked;
       seekBar.hidden = !viewer || !settings.seekbar;
-      const box = settings.tucked ? 'pill' : settings.collapsed ? 'folded' : 'rail';
+      const box = tucked ? 'pill' : collapsed ? 'folded' : 'rail';
       if (box !== lastBox) { lastBox = box; closeAll(false); }
       place();
       requestAnimationFrame(syncFeed);
@@ -5869,8 +5950,8 @@ ${ink}${clear}`;
     let introUntil = 0;
     let introTimer;
     const touring = () => performance.now() < introUntil;
-    function introGuide() {
-      if (!settings.guide || !live()) return;
+    function introGuide(force) {
+      if (!(settings.guide || force) || !live()) return; // force: Help's "Show wheel guide", even with the automatic one off
       const n = settings.tucked ? 1 : 4;
       introUntil = performance.now() + n * STEP;
       guideKey = '';
@@ -5881,7 +5962,7 @@ ${ink}${clear}`;
       if (!guide) return;
       const now = performance.now();
       const tour = help.hidden && now < introUntil + 350;
-      const on = (!help.hidden || tour) && live();
+      const on = (!help.hidden || tour) && live() && !onboard.blocking();
       if (!on) { if (!guide.hidden) { guide.hidden = true; guideKey = ''; } return; }
       guide.classList.toggle('tour', tour);
       guide.classList.toggle('ending', tour && now >= introUntil);
@@ -5984,7 +6065,7 @@ ${ink}${clear}`;
       seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Feed' });
       segThumb = el('span', { class: 'thumb', 'aria-hidden': 'true' });
       seg.append(segThumb);
-      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic · X’s order', P.related], ['tailored', 'Tailored', 'Tailored · ranked on this device', P.chili], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
+      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic · X’s order', P.related], ['tailored', 'Tailored (Beta)', 'Tailored (Beta) · ranked on this device', P.chili], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
         const b = el('button', { type: 'button', role: 'radio', 'data-mode': mode, 'data-tip': tip, 'aria-label': label, 'aria-checked': 'false' }, svg(icon));
         b.onclick = () => switchFeed(mode);
         seg.append(b);
@@ -6279,10 +6360,20 @@ ${ink}${clear}`;
       };
       shortcuts.onclick = () => { settings.shortcuts = !settings.shortcuts; saveSettings(); syncShortcuts(); };
       syncShortcuts();
+      // Getting started: replay the one-time guides on demand
+      const startRow = (id, icon, label, fn) => {
+        const b = el('button', { type: 'button', class: 'menurow', id }, svg(icon), el('span', { class: 'mt' }, label));
+        b.onclick = fn;
+        return b;
+      };
+      const gettingStarted = el('section', {}, el('div', { class: 'grp' }, 'Getting started'),
+        startRow('ob-choose', P.tailored, 'Choose a feed again', () => { closeAll(false); onboard.open('choose'); }),
+        startRow('ob-replay', P.reel, 'Replay introduction', () => { closeAll(false); onboard.open('replay'); }),
+        startRow('ob-wheel', P.wheel, 'Show wheel guide', () => { closeAll(false); introGuide(true); }));
       help.append(
         el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'cols' },
-          el('div', {}, shortcuts, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
+          el('div', {}, shortcuts, gettingStarted, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
           el('div', {},
             part('Scroll wheel', [
               [P.down, 'On the video', 'One video per flick'],
@@ -6293,7 +6384,7 @@ ${ink}${clear}`;
             ]),
             part('Feeds', [
               [P.related, 'Algorithmic', 'X picks videos like this'],
-              [P.chili, 'Tailored', 'X’s videos re-ranked here by your Super Likes (+) and Less (−)'],
+              [P.chili, 'Tailored (Beta)', 'Ranked on this device; searches go to X'],
               [P.creator, 'Creator', 'This account’s feed, then back'],
               [P.repeat, 'More discovery', 'On: moves back or skips recognized repeats. Off: filters known queue duplicates.'],
             ]),
@@ -6791,6 +6882,27 @@ ${ink}${clear}`;
       pulse,
       toggle,
       closeAll,
+      // onboarding: our shadow layer, the real controls its tour points at, and help to return to
+      layer: () => wrap,
+      anchor(name) {
+        if (!rail || rail.hidden) return null;
+        if (name === 'feed') return seg;
+        if (name === 'taste') return tasteBtn.hidden ? null : tasteBtn;
+        if (name === 'settings') return cogBtn;
+        if (name === 'feedButton') return seg.querySelector('[aria-checked="true"]') ?? seg.querySelector('button');
+        return null;
+      },
+      reveal(on) {
+        if (revealed === on || !rail) return;
+        revealed = on;
+        syncCollapsed();
+        if (on) { rail.classList.remove('idle'); pill.classList.remove('idle'); }
+      },
+      endIntro() { introUntil = 0; clearTimeout(introTimer); },
+      openHelp(focusId) {
+        if (help.hidden) openMenu(help, null);
+        help.querySelector(`#${focusId}`)?.focus({ preventScroll: true });
+      },
       nearControls: (x, y) => (settings.tucked ? nearBox(pill, x, y) : nearBox(rail, x, y) || nearBox(pill, x, y)),
       anyOpen: () => !!panel && menus().some(([pop]) => !pop.hidden),
       owns: (n) => !!root && n instanceof Node && root.contains(n), // events on window have no node
@@ -6812,7 +6924,7 @@ ${ink}${clear}`;
       },
       // fade when idle, unless paused or a menu is open
       setIdle(idle) {
-        const on = idle && !settings.off && !ui.anyOpen() && !wrap?.classList.contains('paused') && !touring();
+        const on = idle && !settings.off && !ui.anyOpen() && !wrap?.classList.contains('paused') && !touring() && !onboard.blocking();
         rail?.classList.toggle('idle', on);
         pill?.classList.toggle('idle', on);
       },
@@ -6824,6 +6936,354 @@ ${ink}${clear}`;
     if (detail) warn(text, '-', detail);
     ui.showToast(text, icon ?? (detail ? 'warn' : ''));
   }
+
+  // Onboarding (docs/ONBOARDING.md): on the first active viewer entry, choose a
+  // feed, then an optional three-step tour of the controls. Help replays both.
+  // Completion lives in its own x.com localStorage key, per browser profile:
+  // { version: 1, feedChosen: true, tour: 'completed' | 'skipped' | 'pending' }.
+  // Anything else (missing, corrupt, unreadable) means not done yet.
+  // <onboarding>
+  const ONBOARD_KEY = 'x-vibe-scroll:onboarding';
+  const ONBOARD_TOURS = ['completed', 'skipped', 'pending'];
+  function onboardParse(raw) {
+    try {
+      const r = JSON.parse(raw);
+      if (r?.version === 1 && r.feedChosen === true) return { feedChosen: true, tour: ONBOARD_TOURS.includes(r.tour) ? r.tour : 'pending' };
+    } catch { /* corrupt: not done */ }
+    return { feedChosen: false, tour: 'pending' };
+  }
+  // The lifecycle, free of the DOM: idle → choosing → selecting → touring(step) → idle.
+  // A run is 'auto' (first entry), 'choose' (Help: chooser only) or 'replay'
+  // (Help: chooser and tour). Every run has a token; a callback from an older
+  // run (closed, powered off, left the viewer, replaced) is ignored.
+  function createOnboarding(env) {
+    let state = 'idle';
+    let run = null;
+    let token = 0;
+    let rec = env.load();
+    let shownThisVisit = false; // the automatic chooser comes at most once per viewer visit
+    const save = (patch) => { rec = { ...rec, ...patch }; env.save(rec); }; // the memory copy holds if storage fails
+    function begin(kind) {
+      run = { kind, token: ++token, step: -1 };
+      state = 'choosing';
+      env.show(run);
+      return true;
+    }
+    function end(why) {
+      const r = run;
+      state = 'idle';
+      run = null;
+      token++;
+      env.hide(r, why);
+    }
+    const ob = {
+      get state() { return state; },
+      get run() { return run; },
+      record: () => ({ ...rec }),
+      blocking: () => state !== 'idle',
+      // Each tick while the viewer is on: open the chooser if no feed was ever chosen here.
+      auto() {
+        if (state !== 'idle' || shownThisVisit || rec.feedChosen) return false;
+        const now = env.load(); // another tab may have finished it
+        if (now.feedChosen) { rec = now; return false; }
+        shownThisVisit = true;
+        return begin('auto');
+      },
+      leftViewer() {
+        shownThisVisit = false;
+        if (state !== 'idle') end('exit');
+      },
+      open(kind) {
+        if (state !== 'idle') end('replaced');
+        return begin(kind);
+      },
+      async choose(mode) {
+        if (state !== 'choosing' || !env.canChoose(mode)) return false; // one transition per choice
+        state = 'selecting';
+        const t = run.token;
+        env.busy(true);
+        let ok = false;
+        try { ok = await env.switchFeed(mode); } catch { ok = false; }
+        if (t !== token) return false;
+        env.busy(false);
+        if (!ok) { state = 'choosing'; env.failed(); return false; }
+        save({ feedChosen: true, ...(run.kind === 'auto' && { tour: 'pending' }) });
+        if (run.kind === 'choose') { end('chosen'); return true; }
+        state = 'touring';
+        run.step = 0;
+        env.step(run);
+        return true;
+      },
+      next() {
+        if (state !== 'touring') return;
+        if (run.step >= 2) return ob.done();
+        run.step++;
+        env.step(run);
+      },
+      done() { if (state === 'touring') { save({ tour: 'completed' }); end('toured'); } },
+      skip() { if (state === 'touring') { save({ tour: 'skipped' }); end('skipped'); } },
+      // Escape or Close: the chooser leaves without a choice; the tour is skipped.
+      dismiss() {
+        if (state === 'choosing') end('dismissed');
+        else ob.skip();
+      },
+      cancel(why) { if (state !== 'idle') end(why); },
+      // Another tab wrote the key: a finished record suppresses a pending automatic opening.
+      storage() {
+        const now = env.load();
+        if (now.feedChosen) rec = { ...rec, ...now };
+      },
+    };
+    return ob;
+  }
+  // </onboarding>
+
+  // The chooser and tour on screen: a layer in our shadow root that owns
+  // input, focus and playback while it is open.
+  const onboardView = (() => {
+    let layer, card, call, ring, err, exitBtn, creatorNa, callCount, callTitle, callBody, callWhere, callFoot, skipBtn, nextBtn;
+    const choices = {};
+    let held = null; // { clip, playing } while onboarding holds playback
+    let inertWas = null; // #react-root's inert before we set it
+    let backTo = ''; // the Help row that started a replay
+    let placeKey = '';
+    const el = (tag, attrs = {}, ...children) => {
+      const n = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      n.append(...children);
+      return n;
+    };
+    const STEPS = [
+      () => ({ anchor: 'feed', title: 'Change your feed', body: 'Switch feeds anytime here.', where: 'The feed switch is at the top of the controls.' }),
+      () => (feedNow() === 'tailored'
+        ? { anchor: 'taste', title: 'Algorithm manager', body: 'Steer your taste, discovery and filters here.', where: 'Algorithm manager sits under the feed switch.' }
+        : { anchor: 'feed', title: 'Algorithm manager', body: 'Choose Tailored to open Algorithm manager and adjust your taste and filters.', where: 'Controls → feed switch → Tailored (Beta).' }),
+      () => ({
+        anchor: 'settings', title: 'Settings and help',
+        body: `Change appearance and controls here. Open Help & shortcuts here anytime.${settings.shortcuts ? ' Press H for Help.' : ''}`,
+        where: 'Controls → Settings (cog) → Help & shortcuts.',
+        foot: 'Replay this introduction from Help & shortcuts.',
+      }),
+    ];
+    const reactRoot = () => document.getElementById('react-root');
+    const shadow = () => layer?.getRootNode();
+    const box = () => (onboard.state === 'touring' ? call : card);
+    const focusables = () => [...box().querySelectorAll('button:not([disabled])')];
+    const isInside = (e) => !!layer && e.composedPath().includes(layer);
+
+    function build() {
+      const choice = (mode, icon, name, desc, ...extra) => {
+        const nameId = `ob-n-${mode}`;
+        const ids = [`ob-d-${mode}`, ...extra.map((x) => x.id)].join(' ');
+        const b = el('button', { type: 'button', class: 'ob-choice', 'data-mode': mode, 'aria-labelledby': nameId, 'aria-describedby': ids },
+          svg(icon),
+          el('span', { class: 'ob-txt' }, el('span', { class: 'ob-name', id: nameId }, ...name), el('span', { class: 'ob-desc', id: `ob-d-${mode}` }, desc), ...extra));
+        b.onclick = () => onboard.choose(mode);
+        choices[mode] = b;
+        return b;
+      };
+      creatorNa = el('span', { class: 'ob-note', id: 'ob-na', hidden: '' }, 'Not available: this video’s creator wasn’t found.');
+      err = el('p', { class: 'ob-err', role: 'alert', hidden: '' });
+      exitBtn = el('button', { type: 'button', class: 'ob-exit' });
+      exitBtn.onclick = () => onboard.dismiss();
+      card = el('div', { class: 'ob-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ob-title', 'aria-describedby': 'ob-intro', tabindex: '-1' },
+        el('h2', { id: 'ob-title' }, 'Choose your feed'),
+        el('p', { id: 'ob-intro' }, 'Start with a feed. You can change it anytime using the feed switch.'),
+        choice('related', P.related, ['Algorithmic'], 'X’s own recommendations for the video you opened.'),
+        choice('creator', P.creator, ['Creator'], 'More videos from this creator, then back to Algorithmic.', creatorNa),
+        choice('tailored', P.chili, ['Tailored', el('span', { class: 'ob-beta' }, svg(P.stars), 'Beta')], 'Ranked on your device using your taste. Still being refined.',
+          el('span', { class: 'ob-note', id: 'ob-search' }, 'To discover more videos, Tailored sends topic searches to X using your signed-in session.')),
+        err, exitBtn);
+      callCount = el('div', { class: 'ob-count' });
+      callTitle = el('h3', { id: 'ob-ct' });
+      callBody = el('p', { id: 'ob-cb' });
+      callWhere = el('p', { class: 'ob-where', hidden: '' });
+      callFoot = el('p', { class: 'ob-foot', hidden: '' });
+      skipBtn = el('button', { type: 'button', class: 'ob-act' }, 'Skip tour');
+      skipBtn.onclick = () => onboard.skip();
+      nextBtn = el('button', { type: 'button', class: 'ob-act primary' }, 'Next');
+      nextBtn.onclick = () => onboard.next();
+      call = el('div', { class: 'ob-call', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ob-ct', 'aria-describedby': 'ob-cb', tabindex: '-1', hidden: '' },
+        callCount, callTitle, callBody, callWhere, callFoot, el('div', { class: 'ob-actions' }, skipBtn, nextBtn));
+      ring = el('div', { class: 'ob-ring', 'aria-hidden': 'true', hidden: '' });
+      layer = el('div', { class: 'ob', hidden: '' }, el('div', { class: 'ob-scrim' }), ring, card, call);
+      addEventListener('resize', () => { placeKey = ''; sync(); });
+    }
+    function syncCreator() {
+      const ok = !!currentPost();
+      choices.creator.disabled = !ok;
+      creatorNa.hidden = ok;
+    }
+    // Hold playback: pause now, and every feed video X tries to start meanwhile.
+    function pauseFeed() { for (const v of feedVideos()) if (!v.paused) v.pause(); }
+    function holdPlay(e) {
+      if (onboard.blocking() && e.target instanceof HTMLVideoElement && feedEl()?.contains(e.target)) e.target.pause();
+    }
+    function show(run) {
+      if (!layer) build();
+      const wrapEl = ui.layer();
+      if (!wrapEl) return;
+      if (layer.parentNode !== wrapEl) wrapEl.append(layer);
+      const v = currentVideo();
+      held = { clip: currentTweetId(), playing: run.kind === 'auto' || !!(v && !v.paused) }; // on entry X autoplays: that is the intent
+      pauseFeed();
+      backTo = run.kind === 'auto' ? '' : `ob-${run.kind}`;
+      ui.endIntro();
+      ui.closeAll(false);
+      const rr = reactRoot();
+      if (rr && inertWas === null) { inertWas = rr.hasAttribute('inert'); rr.inert = true; }
+      layer.classList.add('choosing');
+      ring.hidden = call.hidden = true;
+      card.hidden = false;
+      err.hidden = true;
+      busy(false);
+      exitBtn.textContent = run.kind === 'auto' ? 'Close Scroll mode' : 'Back to Help';
+      syncCreator();
+      layer.hidden = false;
+      card.scrollTop = 0;
+      card.focus({ preventScroll: true });
+    }
+    function busy(on) {
+      for (const b of Object.values(choices)) b.toggleAttribute('aria-busy', on);
+      layer?.classList.toggle('busy', on);
+    }
+    function failed() {
+      err.textContent = 'Couldn’t switch to that feed. Try again.';
+      err.hidden = false;
+      syncCreator();
+    }
+    function step(run) {
+      const s = STEPS[run.step]();
+      layer.classList.remove('choosing');
+      card.hidden = true;
+      call.hidden = false;
+      ui.reveal(true);
+      callCount.textContent = `${run.step + 1} of ${STEPS.length}`;
+      callTitle.textContent = s.title;
+      callBody.textContent = s.body;
+      callWhere.textContent = s.where;
+      callFoot.textContent = s.foot ?? '';
+      callFoot.hidden = !s.foot;
+      nextBtn.textContent = run.step === STEPS.length - 1 ? 'Done' : 'Next';
+      call.dataset.anchor = s.anchor;
+      placeKey = '';
+      place();
+      nextBtn.focus({ preventScroll: true });
+    }
+    // The callout sits beside its control, on the open side; with no control to
+    // point at, it goes to the middle and names where the control is.
+    function place() {
+      if (call.hidden) return;
+      const target = ui.anchor(call.dataset.anchor);
+      const r = target?.offsetWidth ? target.getBoundingClientRect() : null;
+      const key = r ? `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${innerWidth},${innerHeight}` : `c${innerWidth},${innerHeight}`;
+      if (key === placeKey) return;
+      placeKey = key;
+      const w = call.offsetWidth;
+      const h = call.offsetHeight;
+      const right = r && r.left + r.width / 2 < innerWidth / 2;
+      const x = r && (right ? r.right + 14 : r.left - 14 - w);
+      const fits = r && x >= 8 && x + w <= innerWidth - 8;
+      call.classList.toggle('center', !fits);
+      callWhere.hidden = !!fits;
+      ring.hidden = !fits;
+      if (!fits) { call.style.left = call.style.top = ''; return; }
+      call.style.left = `${x}px`;
+      call.style.top = `${clamp(r.top + r.height / 2 - h / 2, 8, Math.max(8, innerHeight - h - 8))}px`;
+      const pad = 4;
+      Object.assign(ring.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
+    }
+    function hide(run, why) {
+      if (!layer) return;
+      layer.hidden = true;
+      layer.classList.remove('choosing', 'busy');
+      ui.reveal(false);
+      const rr = reactRoot();
+      if (rr && inertWas !== null) { rr.inert = inertWas; inertWas = null; }
+      const h = held;
+      held = null;
+      if (why === 'replaced' || why === 'exit' || why === 'power') return;
+      if (why === 'dismissed') {
+        if (run?.kind === 'auto') return close(); // leave the viewer; the chooser comes back next time
+        return ui.openHelp(backTo);
+      }
+      // chosen, toured or skipped: carry on watching, focus on the feed switch
+      if (h?.playing && live() && currentTweetId() === h.clip) {
+        const v = currentVideo();
+        const vids = slideOf(v)?.querySelectorAll('video');
+        for (const x of vids?.length ? vids : [v]) x?.play().catch(() => {});
+      }
+      ui.anchor('feedButton')?.focus({ preventScroll: true });
+    }
+    // Called each tick: keep the video held, the creator choice current and the callout placed.
+    function sync() {
+      if (!onboard.blocking()) return;
+      pauseFeed();
+      if (onboard.state === 'choosing') syncCreator();
+      if (onboard.state === 'touring') place();
+    }
+    function moveFocus(d) {
+      const list = focusables();
+      if (!list.length) return box().focus({ preventScroll: true });
+      const i = list.indexOf(shadow()?.activeElement);
+      list[i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length].focus({ preventScroll: true });
+    }
+    // Registered before every other listener (see the top of the script).
+    function guard(e) {
+      if (!onboard.blocking()) return;
+      const inside = isInside(e);
+      if (e.type === 'focusin') {
+        if (!inside) box().focus({ preventScroll: true });
+        return;
+      }
+      if (e.type === 'keyup' || e.type === 'keypress') return e.stopImmediatePropagation(); // Space still clicks the focused button
+      if (e.type === 'keydown') {
+        e.stopImmediatePropagation();
+        const t = e.composedPath()[0];
+        if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) onboard.dismiss(); return; }
+        if (e.key === 'Tab') { e.preventDefault(); return moveFocus(e.shiftKey ? -1 : 1); }
+        if (inside && (e.key === 'Enter' || e.key === ' ') && t instanceof Element && t.closest('button')) return; // activates it
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) { e.preventDefault(); return moveFocus(e.key === 'ArrowDown' ? 1 : -1); }
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && typeof e.key === 'string' && (e.key.length === 1 || /^(Arrow|Page|Home|End|Enter)/.test(e.key))) e.preventDefault();
+        return;
+      }
+      if (e.type === 'wheel') {
+        e.stopImmediatePropagation();
+        const t = e.composedPath()[0];
+        if (!(inside && t instanceof Element && t.closest('.ob-card, .ob-call'))) e.preventDefault(); // only our own box scrolls
+        return;
+      }
+      if (inside) {
+        // pointer and clicks reach our buttons; a press on the empty backdrop never takes focus away
+        if ((e.type === 'pointerdown' || e.type === 'mousedown') && !e.composedPath().some((n) => n === card || n === call)) e.preventDefault();
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    return { show, hide, step, busy, failed, sync, guard, holdPlay };
+  })();
+
+  const onboard = createOnboarding({
+    load() {
+      try { return onboardParse(localStorage.getItem(ONBOARD_KEY)); } catch { return onboardParse(null); }
+    },
+    save(r) {
+      try { localStorage.setItem(ONBOARD_KEY, JSON.stringify({ version: 1, feedChosen: r.feedChosen, tour: r.tour })); } catch { /* storage unavailable: kept for this page */ }
+    },
+    canChoose: (mode) => FEEDS.includes(mode) && (mode !== 'creator' || !!currentPost()),
+    // The feed switch's own path; a feed change hops through the post, so wait for it to land.
+    switchFeed: (mode) => new Promise((resolve) => {
+      if (!switchFeed(mode)) return resolve(false);
+      setTimeout(() => resolve(true), hopping() ? 200 : 0);
+    }),
+    show: (run) => onboardView.show(run),
+    hide: (run, why) => onboardView.hide(run, why),
+    step: (run) => onboardView.step(run),
+    busy: (on) => onboardView.busy(on),
+    failed: () => onboardView.failed(),
+  });
+  addEventListener('storage', (e) => { if (e.key === ONBOARD_KEY || e.key === null) onboard.storage(); });
 
   // Controls fade after 2.2 s without input.
   let idleTimer;
@@ -6869,7 +7329,10 @@ ${ink}${clear}`;
     ui.syncClipSource();
     ui.syncResolution();
     if (now) syncComments();
-    if (now && !wasInViewer) { if (!settings.off) keepXUiHidden(); wake(); ui.introGuide(); toggleComments(false); }
+    if (now && !settings.off) onboard.auto(); // first active entry: choose a feed (the wheel guide waits)
+    else if (!now && wasInViewer) onboard.leftViewer();
+    if (now && !wasInViewer) { if (!settings.off) keepXUiHidden(); wake(); if (!onboard.blocking()) ui.introGuide(); toggleComments(false); }
+    onboardView.sync();
     if (wasInViewer && !now) {
       xUiGuard(false);
       // Left the feed: refresh the width now and while X re-lays out the page.
