@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.52
+// @version      1.0.53
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.52'; // keep in step with @version
+  const VERSION = '1.0.53'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -116,14 +116,14 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true };
+  const settings = { quality: 'best', speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
@@ -1829,6 +1829,7 @@
         XVSProfile.remove(this.profile, `tag:${w}`);
         xSearch.drop(`tag:${w}`);
       } else XVSProfile.mute(this.profile, this.tagRec(w).slots); // a learned word: off for this session
+      xSearch.dropWord(w);
       this.save();
     },
     addLess(raw) {
@@ -1840,6 +1841,7 @@
       if (!this.lessWords.includes(w)) this.lessWords = [...this.lessWords, w].slice(-20);
       XVSProfile.remove(this.profile, `tag:${w}`);
       XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true });
+      xSearch.dropWord(w);
       this.save();
     },
     removeLess(w, quiet) {
@@ -2117,6 +2119,13 @@
     refill() { this.gateIn(); this.run(XVSDiscover.next(this.d, Date.now())); },
     // Support taken back (Super Like undone, tag removed).
     drop(owner) { if (XVSDiscover.remove(this.d, owner)) this.ctl?.abort(); },
+    // A word you removed or moved to Less of: every queued search that looks
+    // for it stops (its own tag search, "my top tags", a suggestion search,
+    // a Community search), not only the one it started.
+    dropWord(w) {
+      const uses = (q) => q.replace(/\s*filter:\w+/g, '').replace(/\s+-\S+/g, '').split(' OR ').some((x) => x.trim().replace(/^"|"$/g, '').toLowerCase() === w);
+      for (const q of this.queries()) if (uses(q)) this.removeQuery(q);
+    },
     reset() { this.ctl?.abort(); this.d = XVSDiscover.create(); },
     // What is sent: the query, limited to recent posts (Age preference: 7 days
     // when fresh .. 90 days when any time) and without creators you hid.
@@ -3657,6 +3666,13 @@ ${ink}${clear}`;
   .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1)); }
   .panel.tastebox { max-width: calc(236px * var(--cs, 1)); }
   .tastebox .grp { display: flex; align-items: baseline; justify-content: space-between; gap: calc(6px * var(--cs, 1)); }
+  .tastebox .grp .x { flex: none; align-self: center; display: grid; place-items: center; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); margin: calc(-3px * var(--cs, 1)) calc(-4px * var(--cs, 1)) calc(-3px * var(--cs, 1)) 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+  .tastebox .grp .x svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); }
+  .tastebox .grp .x:hover, .tastebox .grp .x:focus-visible { background: var(--press); color: var(--fg); outline: none; }
+  .tastebox .grp i:has(+ .x) { margin-left: auto; }
+  .tastebox .gopen { width: 100%; justify-content: flex-start; align-items: center; border: 0; background: transparent; font-family: inherit; cursor: pointer; text-align: left; }
+  .tastebox .gopen svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
+  .tastebox .gopen:hover, .tastebox .gopen:focus-visible { color: var(--fg); outline: none; }
   .tastebox .grp i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: calc(10px * var(--ts, 1)); }
   /* a tag field: small chips and the input in one box, like a form's tag input */
   .tfield {
@@ -3690,14 +3706,15 @@ ${ink}${clear}`;
   /* strength of the picked tag: a small glass pop under it, − / + or 10 steps (click or drag) */
   .tfield { position: relative; }
   .tpop {
-    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(190px * var(--cs, 1)); padding: calc(4px * var(--cs, 1));
+    position: absolute; z-index: 3; display: flex; align-items: center; gap: calc(4px * var(--cs, 1)); width: calc(212px * var(--cs, 1)); padding: calc(4px * var(--cs, 1));
     border-radius: var(--r-pill); background: var(--menu, var(--card)); box-shadow: var(--shadow), inset 0 0 0 calc(1px * var(--cs, 1)) var(--line);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); font-size: calc(11px * var(--ts, 1)); animation: pop .2s var(--out);
   }
   .tpop .pm { flex: none; display: grid; place-items: center; width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%; background: var(--hover); color: var(--fg); cursor: pointer; }
   .tpop .pm svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
   .tpop .pm:hover, .tpop .pm:focus-visible { background: var(--press); outline: none; }
-  .tpop .meter { height: calc(12px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
+  .tpop .meter { min-width: 0; height: calc(12px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
+  .tpop .move { margin-left: calc(-1px * var(--cs, 1)); }
   .tpop b { flex: none; min-width: calc(14px * var(--cs, 1)); text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
   /* Familiar / New, Clip length, Age: a glass track with a few stops */
   .trange { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: calc(6px * var(--cs, 1)) calc(9px * var(--cs, 1)) 0; font-size: calc(10.5px * var(--ts, 1)); color: var(--muted); }
@@ -4393,8 +4410,11 @@ ${ink}${clear}`;
           const isLocked = locked.includes(w);
           const lock = el('button', { type: 'button', class: `pm lock${isLocked ? ' on' : ''}`, 'aria-pressed': String(isLocked), 'aria-label': isLocked ? `Unlock ${w}: sort by strength` : `Lock ${w} in place` }, svg(isLocked ? P.lock : P.unlock));
           lock.onclick = (e) => { e.stopPropagation(); tailored.toggleLock(w, kind); tasteOrder[kind] = null; redraw(); refocus('.tpop .lock'); };
+          // send the tag to the other list: More of -> Less of, Less of -> More of
+          const move = el('button', { type: 'button', class: 'pm move', 'aria-label': kind === 'more' ? `Move ${w} to Less of` : `Move ${w} to More of` }, svg(kind === 'more' ? P.less : P.more));
+          move.onclick = (e) => { e.stopPropagation(); tasteTune = null; tasteOrder.more = tasteOrder.less = null; if (kind === 'more') tailored.addLess(w); else tailored.addMore(w); redraw(); };
           paint(level);
-          pop = el('div', { class: `tpop ${kind}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock);
+          pop = el('div', { class: `tpop ${kind}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock, move);
           pop.addEventListener('click', (e) => e.stopPropagation());
         }
         const box = field(chips, placeholder, onAdd, onPop);
@@ -4479,6 +4499,9 @@ ${ink}${clear}`;
         tbtn(P.search, 'Search', `Search ${w} once`, () => xSearch.forTopic(`${w} filter:videos`, `suggestion:${w}`, true))));
       const disc = el('button', { type: 'button', class: 'chip tog', role: 'switch', 'aria-checked': String(!!settings.skipRepeats) }, svg(P.check), el('span', { class: 'ct' }, 'More discovery'));
       disc.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); redraw(); refocus('.chip.tog'); };
+      // From this video: × closes it (remembered); the bare header opens it again
+      const reopen = el('button', { type: 'button', class: 'grp gopen', 'aria-expanded': 'false' }, 'From this video', svg(P.chev));
+      reopen.onclick = () => { settings.suggest = true; saveSettings(); redraw(); refocus('.grp .x'); };
       tastePop.replaceChildren(
         tab,
         ...(reason ? [el('div', { class: 'twhy' }, el('b', {}, 'Current clip'), Array.isArray(reason)
@@ -4494,7 +4517,9 @@ ${ink}${clear}`;
         el('div', { class: 'tdisc' }, disc, el('span', { class: 'tnone' }, settings.skipRepeats ? 'No repeats: seen clips move back or are skipped' : 'Fewer repeats: never twice in a feed, no skipping')),
         el('div', { class: 'grp' }, 'More of', ...(top.length ? [el('i', {}, morePop ? '− / + or drag · lock keeps its place' : 'click a tag for strength')] : [])),
         more,
-        ...(suggestions.length ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once')), ...suggestionRows] : []),
+        ...(suggestions.length ? (settings.suggest
+          ? [el('div', { class: 'grp' }, 'From this video', el('i', {}, 'tag = keep · search = once'), xBtn('Close From this video', () => { settings.suggest = false; saveSettings(); })), ...suggestionRows]
+          : [reopen]) : []),
         foot,
       );
       placePop(more, morePop);
@@ -5553,6 +5578,7 @@ ${ink}${clear}`;
         applyQuality(currentVideo());
         keepXUiHidden();
         tailored.skipHidden();
+        ui.refreshTaste(); // an open Taste box follows the clip on screen
       }
       checkCreatorEnd();
       ui.syncQuality();

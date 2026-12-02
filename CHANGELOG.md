@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.53 (2026-12-02, test build)
+
+- A tag's pop has a move button: a More of tag goes to Less of (thumbs down), a Less of word goes to More of (thumbs up).
+- Removing a tag, or moving it to Less of, stops every search that looks for it: its own, "Search my top tags", a suggestion search and a Community search.
+- The open Taste box follows the clip on screen (Current clip and From this video update when the clip changes; before, it only updated on reopen).
+- From this video has a × to close it; the bare header opens it again. Remembered.
+
 ## 1.0.52 (2026-12-02, test build)
 
 - Current clip: when the clip matches your tags, it shows just those tags, as More of chips with their strength (no "Uses tags:" text). Other reasons stay as a line.
