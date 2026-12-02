@@ -371,6 +371,17 @@ test('Like + adds 0.05 once and stays distinct from Super Like', () => {
   assert.strictEqual(entry.explicit, null);
 });
 
+test('Like + without a like on X counts as a private like and a little more', () => {
+  const { c, recs } = world();
+  const liked = P.create();
+  P.feedback(liked, recs.a0, 'like', c);
+  P.feedback(liked, recs.a0, 'like-plus', c);
+  const plain = P.create();
+  P.feedback(plain, recs.a0, 'like-plus', c);
+  assert.deepStrictEqual(P.value(plain.posts.get(recs.a0.id)), P.value(liked.posts.get(recs.a0.id)));
+  assert.ok(P.value(plain.posts.get(recs.a0.id)).topic > 0.35);
+});
+
 test('removing a search invalidates its running result without removing other queries', () => {
   const d = D.create();
   const job = D.add(d, { query: 'remove', owner: 'a' }, 0);

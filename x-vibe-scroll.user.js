@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.54
+// @version      1.0.55
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.54'; // keep in step with @version
+  const VERSION = '1.0.55'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -611,6 +611,8 @@
         const s = e.ev[k];
         if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
       }
+      // Like + counts as a like (also without a like on X: it is private) plus a little more.
+      if (e.ev['like-plus'] && !e.ev.like) cr += EFFECT.like[2] * e.ev['like-plus'];
       const pos = Math.min(PASSIVE_CAP, Math.max(e.ev['like-plus'] ? EFFECT.like[1] : 0, 1 - miss + Math.min(CURIOUS_CAP, curious)))
         + EFFECT['like-plus'][1] * (e.ev['like-plus'] || 0);
       if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
@@ -3663,7 +3665,7 @@ ${ink}${clear}`;
     border-radius: 50%; background: var(--repost); opacity: 0; pointer-events: none;
   }
   .act.less .dot { background: var(--heart); }
-  /* Like + (Tailored, liked post): a small badge on the heart's corner, out of the rail's flow */
+  /* Like + (Tailored, liked or not): a small badge on the heart's corner, out of the rail's flow */
   .rail > .boost {
     position: absolute; width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); padding: 0; border: 0; border-radius: 50%;
     display: grid; place-items: center; background: var(--heart); color: var(--on-video); cursor: pointer; transition: transform .2s var(--spring);
@@ -4214,7 +4216,7 @@ ${ink}${clear}`;
       if (!likeBtn || !inViewer()) return;
       const a = actionState();
       const used = !!tailored.profile?.posts.get(currentTweetId())?.ev['like-plus'];
-      boostLikeBtn.hidden = !(a.liked && feedNow() === 'tailored' && !used);
+      boostLikeBtn.hidden = !(feedNow() === 'tailored' && !used); // liked on X or not: private, Tailored only
       if (!boostLikeBtn.hidden) {
         boostLikeBtn.style.left = `${likeBtn.offsetLeft + likeBtn.offsetWidth - boostLikeBtn.offsetWidth * 0.85}px`;
         boostLikeBtn.style.top = `${likeBtn.offsetTop - boostLikeBtn.offsetHeight * 0.3}px`;
@@ -4846,9 +4848,10 @@ ${ink}${clear}`;
 
       likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'Show me a bit more like this', 'data-tip': 'A bit more like this' }, svg(P.plus));
+      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'More like this in Tailored (private, not a like on X)', 'data-tip': 'More like this · private, not a like on X' }, svg(P.plus));
       boostLikeBtn.onclick = () => {
-        if (feedNow() === 'tailored' && actionState().liked) { tailored.acted('like-plus'); toast('Noted: a bit more like this', '', 'tailored'); }
+        // Only Tailored learns from it; nothing is pressed or sent on X.
+        if (feedNow() === 'tailored') { tailored.acted('like-plus'); toast('Noted: more like this (only here)', '', 'tailored'); }
         syncActions();
       };
       markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });

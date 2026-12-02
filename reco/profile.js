@@ -63,6 +63,8 @@ const XVSProfile = (() => {
       const s = e.ev[k];
       if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
     }
+    // Like + counts as a like (also without a like on X: it is private) plus a little more.
+    if (e.ev['like-plus'] && !e.ev.like) cr += EFFECT.like[2] * e.ev['like-plus'];
     const pos = Math.min(PASSIVE_CAP, Math.max(e.ev['like-plus'] ? EFFECT.like[1] : 0, 1 - miss + Math.min(CURIOUS_CAP, curious)))
       + EFFECT['like-plus'][1] * (e.ev['like-plus'] || 0);
     if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
