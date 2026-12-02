@@ -149,3 +149,12 @@ Optimisation history (profiled with `--cpu-prof`): first version p95 13.9 ms (No
 - Posts without words rely on creator, freshness and X's rank.
 - No lasting interests: a new session starts from X's order plus your saved choices.
 - Synthetic data shows the mechanics work; live quality needs a live test on X.
+
+
+## 1.0.39 lifecycle corrections (2026-12-02)
+
+The main loop processes viewing transitions even outside the active viewer. Leaving Tailored mode or disabling controls also finalizes immediately. Repeated finalization is harmless.
+
+An open tab checks the six-hour activity limit before recording or saving evidence. Expiry removes inferred evidence and pending supported searches, retaining typed choices, hidden creators and existing server wait times. Visible Tailored viewing and deliberate controls renew activity; background saves do not. Session storage can be restored by browser session recovery, so tab closure is not a guaranteed erasure mechanism; the expiry check still applies.
+
+Server-requested waits are not capped at two hours. Both numeric and HTTP-date Retry-After are supported; when both reset headers are supplied, the later instruction wins. The existing 15-minute minimum for HTTP 429 remains.

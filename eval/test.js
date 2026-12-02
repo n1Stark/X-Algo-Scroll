@@ -348,3 +348,34 @@ test('discover: a query whose pages bring nothing new is retired (scarcity, not 
   D.done(d, j, { ok: true, cursor: 'c2', found: 0 }, 61e3);
   assert.strictEqual(D.next(d, 200e3), null);
 });
+
+
+test('discover: server waits longer than two hours are never shortened', () => {
+  const d = D.create();
+  const job = D.add(d, { query: 'wait', owner: 'p' }, 0);
+  D.done(d, job, { ok: false, status: 429, retryAfter: 3 * 36e5 }, 0);
+  assert.strictEqual(d.blockedUntil, 3 * 36e5);
+  assert.strictEqual(D.next(d, 2 * 36e5 + 1), null);
+});
+
+test('Like + adds 0.05 once and stays distinct from Super Like', () => {
+  const p = P.create();
+  const { c, recs } = world();
+  const rec = recs.a0;
+  P.feedback(p, rec, 'like', c);
+  const base = P.value(p.posts.get(rec.id)).topic;
+  P.feedback(p, rec, 'like-plus', c);
+  P.feedback(p, rec, 'like-plus', c);
+  const entry = p.posts.get(rec.id);
+  assert.ok(Math.abs(P.value(entry).topic - base - 0.05) < 1e-8);
+  assert.strictEqual(entry.explicit, null);
+});
+
+test('removing a search invalidates its running result without removing other queries', () => {
+  const d = D.create();
+  const job = D.add(d, { query: 'remove', owner: 'a' }, 0);
+  D.add(d, { query: 'keep', owner: 'a' }, 1);
+  assert.strictEqual(D.removeQuery(d, 'remove'), job);
+  assert.strictEqual(D.current(d, job), false);
+  assert.deepStrictEqual(d.queue.map(entry => entry.query), ['keep']);
+});

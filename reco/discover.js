@@ -72,6 +72,14 @@ const XVSDiscover = (() => {
     return cancel;
   }
 
+  function removeQuery(d, query) {
+    const index = d.queue.findIndex(entry => entry.query === query);
+    if (index < 0) return null;
+    const [entry] = d.queue.splice(index, 1);
+    d.stats.dropped++;
+    return d.busy?.entry === entry ? d.busy : null;
+  }
+
   // A feed page arrived: maybe fetch more for one queued query.
   function next(d, now, o = OPTS) {
     if (!allowed(d, now, o.gap)) return null;
@@ -103,7 +111,7 @@ const XVSDiscover = (() => {
     d.stats.failed++;
     if (res.status === 429) {
       d.stats.limited++;
-      d.blockedUntil = now + Math.max(o.rateLimit, Math.min(res.retryAfter || 0, 2 * 36e5));
+      d.blockedUntil = now + Math.max(o.rateLimit, Number.isFinite(res.retryAfter) ? res.retryAfter : 0);
       return;
     }
     if (!e.runs) e.started = false; // first page failed: try again after the wait
@@ -113,6 +121,6 @@ const XVSDiscover = (() => {
     if (res.status >= 400 && res.status < 500) e.retired = true; // this query is refused: don't repeat it
   }
 
-  return { OPTS, create, add, remove, next, current, done };
+  return { OPTS, create, add, remove, removeQuery, next, current, done };
 })();
 if (typeof module !== 'undefined') module.exports = XVSDiscover;

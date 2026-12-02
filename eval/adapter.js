@@ -8,16 +8,19 @@ const find = (re) => src.findIndex((l) => re.test(l));
 const reco = src.slice(find(/\/\/ <reco> generated/), find(/\/\/ <\/reco>/)).join('\n');
 const adapter = src.slice(find(/^  const SHORT_PAGE/), find(/^  \/\/ Tailored only touches/)).join('\n');
 const search = src.slice(find(/^  \/\/ Candidate discovery for Tailored/), find(/^  const xhrPatch/)).join('\n');
+const tickPrefix = src.slice(find(/^  function tick\(\)/), find(/^    if \(now && !settings.off\)/)).join('\n') + '\n}';
 const store = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
 const env = {
-  localStorage: store(), sessionStorage: store(), toasts: [], steps: 0, cur: '1', video: null, fetches: [], fetchImpl: null,
+  localStorage: store(), sessionStorage: store(), toasts: [], steps: 0, cur: '1', video: null, fetches: [], fetchImpl: null, viewer: true, feed: 'tailored', now: Date.now(),
 };
 const code = `
+const Date = class extends globalThis.Date { static now() { return env.now; } };
 const localStorage = env.localStorage, sessionStorage = env.sessionStorage;
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const settings = { feed: 'tailored', off: false };
 const toast = (...a) => env.toasts.push(a[0]);
-const ui = { refreshTaste() {}, pulseTailored() {}, noteDot() {} };
-const inViewer = () => true, feedNow = () => 'tailored', urlMode = () => '';
+const ui = { refreshTaste() {}, pulseTailored() {}, noteDot() {}, setMode() {}, syncTheme() {} };
+const inViewer = () => env.viewer, feedNow = () => env.feed, urlMode = () => '';
 const currentTweetId = () => env.cur, currentVideo = () => env.video;
 const getState = () => null, postAuthor = () => ({ user: 'maker' });
 const statusPath = /^\\/(\\w+)\\/status\\/(\\d+)/;
@@ -32,8 +35,10 @@ const nativeFetch = (...a) => { env.fetches.push(a[0]); return env.fetchImpl(...
 ${reco}
 ${adapter}
 ${search}
-return { tailored, xSearch, XVSProfile };`;
-const { tailored, xSearch, XVSProfile } = new Function('env', code)(env);
+let ticks = 0; const hopping = () => false;
+${tickPrefix}
+return { tailored, xSearch, XVSProfile, retryMs, settings, tick, documentHidden: (v) => { document.hidden = v; } };`;
+const { tailored, xSearch, XVSProfile, retryMs, settings, tick, documentHidden } = new Function('env', code)(env);
 const tw = (id, creator, text, fav = false) => ({ entryId: `tweet-${id}`, sortIndex: String(9e15 - id), content: { itemContent: { tweet_results: { result: { __typename: 'Tweet', rest_id: String(id),
   core: { user_results: { result: { rest_id: creator, core: { screen_name: `h${creator}` } } } },
   legacy: { full_text: text, lang: 'en', created_at: new Date().toUTCString(), favorited: fav, user_id_str: creator, entities: {}, extended_entities: { media: [{ type: 'video', video_info: { duration_millis: 30000 }, original_info: { width: 720, height: 1280 } }] } } } } } } });
@@ -75,7 +80,9 @@ env.fetchImpl = async (url, init) => {
   // viewer exit finalizes the clip on screen once
   env.cur = '109'; env.video = { currentTime: 0, duration: 10, playbackRate: 1, paused: false, seeking: false, readyState: 4 }; tailored.watch();
   for (let i = 0; i < 42; i++) { env.t += 250; env.video.currentTime = Math.min(10, env.video.currentTime + 0.25); tailored.watch(); }
-  tailored.finish('exit'); tailored.finish('exit');
+  env.viewer = false; tick(); tick();
+  assert.strictEqual(tailored.watching, null);
+  env.viewer = true;
   assert.ok(tailored.profile.posts.get('109')?.ev.watched > 0);
   // Less twice: creator hidden then topic
   env.cur = '104'; tailored.less(); tailored.less();
@@ -98,6 +105,63 @@ env.fetchImpl = async (url, init) => {
   tailored.addMore('guitar');
   await new Promise((r) => setTimeout(r, 20));
   assert.strictEqual(calls, 2, 'nothing sent while limited');
+  // Run the actual tick prefix for power-off and feed transitions too.
+  for (const transition of ['power', 'feed']) {
+    env.cur = transition === 'power' ? '110' : '111'; env.video.currentTime = 0;
+    tailored.watch();
+    for (let i = 0; i < 42; i++) { env.t += 250; env.video.currentTime = Math.min(10, env.video.currentTime + 0.25); tailored.watch(); }
+    if (transition === 'power') settings.off = true; else env.feed = 'related';
+    tick(); tick();
+    assert.ok(tailored.profile.posts.get(env.cur)?.ev.watched > 0, transition + ' finalizes');
+    assert.strictEqual(tailored.watching, null);
+    settings.off = false; env.feed = 'tailored';
+  }
+  // Both header forms are supported; use the later instruction if both exist.
+  const headers = (values) => ({ headers: { get: (k) => values[k] ?? null } });
+  assert.strictEqual(retryMs(headers({ 'retry-after': '10800' })), 10800000);
+  assert.ok(Math.abs(retryMs(headers({ 'retry-after': new Date(env.now + 14400000).toUTCString() })) - 14400000) < 1000);
+  assert.ok(retryMs(headers({ 'retry-after': '10800', 'x-rate-limit-reset': String((env.now + 18000000) / 1000) })) >= 18000000);
+  assert.strictEqual(retryMs(headers({ 'retry-after': 'invalid' })), 0);
+  // An open, hidden tab expires; background saving must not renew it.
+  xSearch.d.blockedUntil = env.now + 12 * 36e5;
+  const oldUntil = xSearch.d.blockedUntil;
+  const beforeExpiry = env.now;
+  tailored.profile.hidden.add('saved-creator');
+  tailored.lessWords.push('saved-exclusion');
+  documentHidden(true);
+  env.now += 5 * 36e5; tailored.save();
+  assert.strictEqual(JSON.parse(env.sessionStorage.getItem('x-vibe-scroll:tailored-session')).at, beforeExpiry);
+  env.now += 2 * 36e5;
+  tick();
+  assert.ok([...tailored.profile.posts.keys()].every((id) => id.startsWith('tag:')), 'inferred posts expired');
+  assert.ok(tailored.profile.posts.has('tag:lava') && tailored.profile.posts.has('tag:guitar'));
+  assert.ok(tailored.profile.hidden.has('saved-creator'));
+  assert.ok(tailored.profile.posts.has('tag:saved-exclusion'));
+  assert.strictEqual(xSearch.d.queue.length, 0);
+  assert.strictEqual(xSearch.d.blockedUntil, oldUntil, 'expiry preserves server wait');
+  documentHidden(false); tick();
+  env.cur = '100'; tailored.more();
+  assert.ok(tailored.isMarked('100'), 'new evidence accepted after expiry');
+  // Direct actions also expire the old session before accepting new evidence.
+  env.now += 7 * 36e5;
+  tailored.addMore('new-interest');
+  assert.ok(!tailored.profile.posts.has('100'));
+  assert.ok(tailored.profile.posts.has('tag:new-interest'));
+  assert.ok(tailored.profile.hidden.has('saved-creator'));
+  assert.strictEqual(xSearch.d.blockedUntil, oldUntil);
+  const strength = [];
+  for (let level = 1; level <= 10; level++) {
+    tailored.adjustTag('guitar', level);
+    const rec = tailored.tagRec('guitar');
+    strength.push(XVSProfile.view(tailored.profile).liked[rec.slots[0]]);
+  }
+  assert.ok(strength.every((n, i) => !i || n > strength[i - 1]));
+  tailored.ready = false; tailored.init();
+  assert.strictEqual(tailored.levels.get('guitar'), 10);
+  tailored.adjustTag('guitar', 1);
+  assert.strictEqual(tailored.topTags(80).find(([w]) => w === 'guitar')[1], 0.2);
+  tailored.removeMore('guitar');
+  assert.ok(!tailored.levels.has('guitar'));
   console.log('taste tags:', tailored.topTags(5).map(([w, v]) => `${w}:${v.toFixed(2)}`).join(' '));
   console.log('queries:', xSearch.queries());
   console.log('ADAPTER OK; search calls', calls, 'blocked until +', Math.round((xSearch.d.blockedUntil - Date.now()) / 1000), 's');

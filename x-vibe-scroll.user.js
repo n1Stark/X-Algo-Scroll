@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.38
+// @version      1.0.41
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.38'; // keep in step with @version
+  const VERSION = '1.0.41'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -524,6 +524,7 @@
       more: ['explicit', 1, 0.3],
       'less-topic': ['explicit', -1, -0.2],
       like: ['passive', 0.35, 0.1],
+      'like-plus': ['passive', 0.05, 0],
       bookmark: ['passive', 0.5, 0.15],
       repost: ['passive', 0.6, 0.2],
       watched: ['passive', 0.1, 0.03], // scaled by clip length (watch.js)
@@ -554,11 +555,13 @@
       let neg = 0;
       let negCr = 0;
       for (const k in e.ev) {
+        if (k === 'like-plus') continue;
         const [cls, t, c] = EFFECT[k];
         const s = e.ev[k];
         if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
       }
-      const pos = Math.min(PASSIVE_CAP, 1 - miss + Math.min(CURIOUS_CAP, curious));
+      const pos = Math.min(PASSIVE_CAP, Math.max(e.ev['like-plus'] ? EFFECT.like[1] : 0, 1 - miss + Math.min(CURIOUS_CAP, curious)))
+        + EFFECT['like-plus'][1] * (e.ev['like-plus'] || 0);
       if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
       return { topic: neg, creator: negCr };
     }
@@ -640,6 +643,11 @@
         }
         if (topic > 0) mass += w;
       });
+      // Manual topic levels set the positive match strength at ranking time.
+      for (const [slot, level] of p.levels || []) {
+        liked[slot] = level / 5;
+        recent[slot] = level / 5;
+      }
       for (const c of p.hidden) creators.set(c, -1);
       p._view = { liked, recent, disliked, creators, mass };
       return p._view;
@@ -995,6 +1003,14 @@
       return cancel;
     }
 
+    function removeQuery(d, query) {
+      const index = d.queue.findIndex(entry => entry.query === query);
+      if (index < 0) return null;
+      const [entry] = d.queue.splice(index, 1);
+      d.stats.dropped++;
+      return d.busy?.entry === entry ? d.busy : null;
+    }
+
     // A feed page arrived: maybe fetch more for one queued query.
     function next(d, now, o = OPTS) {
       if (!allowed(d, now, o.gap)) return null;
@@ -1026,7 +1042,7 @@
       d.stats.failed++;
       if (res.status === 429) {
         d.stats.limited++;
-        d.blockedUntil = now + Math.max(o.rateLimit, Math.min(res.retryAfter || 0, 2 * 36e5));
+        d.blockedUntil = now + Math.max(o.rateLimit, Number.isFinite(res.retryAfter) ? res.retryAfter : 0);
         return;
       }
       if (!e.runs) e.started = false; // first page failed: try again after the wait
@@ -1036,7 +1052,7 @@
       if (res.status >= 400 && res.status < 500) e.retired = true; // this query is refused: don't repeat it
     }
 
-    return { OPTS, create, add, remove, next, current, done };
+    return { OPTS, create, add, remove, removeQuery, next, current, done };
   })();
   // </reco>
 
@@ -1081,22 +1097,25 @@
     ready: false,
     on: () => settings.feed === 'tailored',
     init() {
-      if (this.ready) return;
+      if (this.ready) return this.ensureSession();
       this.ready = true;
       const saved = readJSON(localStorage, TAILORED_KEY);
       const sess = readJSON(sessionStorage, SESSION_KEY);
       const live = sess?.v === 2 && Date.now() - (+sess.at || 0) < SESSION_IDLE;
+      this.lastActivity = live ? +sess.at : Date.now();
       this.profile = XVSProfile.fromJSON(live ? sess.profile : null);
       this.seeded = new Set(live && Array.isArray(sess.seeded) ? sess.seeded.map(String).slice(-3000) : []); // signals counted this session
       // 1.0.37 kept a lasting profile; only its explicit choices carry over
       const old = saved && saved.v !== 2;
       this.typed = cleanList(old ? (saved.tags ?? []).filter((t) => Array.isArray(t) && t[3] === 99).map((t) => t[0]) : saved?.typed, 40);
+      this.levels = new Map(this.typed.filter(w => Number.isInteger(saved?.levels?.[w]) && saved.levels[w] >= 1 && saved.levels[w] <= 10).map(w => [w, saved.levels[w]]));
       this.lessWords = cleanList(saved?.lessWords, 20); // kept out of searches
       for (const c of (old ? saved.profile?.hidden : saved?.hidden) ?? []) this.profile.hidden.add(String(c));
       const names = saved?.hiddenNames && typeof saved.hiddenNames === 'object' ? saved.hiddenNames : {};
       this.hiddenNames = Object.fromEntries(Object.entries(names).filter(([id, h]) => this.profile.hidden.has(id) && /^\w{1,15}$/.test(h))); // creator id -> @handle
       this.corpus = XVSFeatures.corpus();
       for (const w of this.typed) XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, seed: true, words: [w] });
+      this.applyLevels();
       for (const w of this.lessWords) XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true, seed: true });
       this.pool = new Map(); // post id -> { rec, result, entry, handle, src }
       this.shown = new Set(); // ids already put into X's feed
@@ -1108,12 +1127,31 @@
       this.stats = { pages: 0, relevantInPool: 0, relevantServed: 0 };
       if (old) this.save();
     },
+    // Expire an open tab too, preserving saved choices and server wait times.
+    ensureSession() {
+      if (!this.ready || Date.now() - this.lastActivity < SESSION_IDLE) return;
+      const hidden = this.profile.hidden;
+      this.profile = XVSProfile.create();
+      this.profile.hidden = hidden;
+      for (const w of this.typed) XVSProfile.feedback(this.profile, this.tagRec(w), 'more', this.corpus, { saved: true, seed: true, words: [w] });
+      this.applyLevels();
+      for (const w of this.lessWords) XVSProfile.feedback(this.profile, this.tagRec(w), 'less-topic', this.corpus, { saved: true, seed: true });
+      this.seeded.clear();
+      this.watching = null;
+      this.lastLess = null;
+      this.skipped.clear();
+      this.recent = [];
+      for (const e of [...xSearch.d.queue]) for (const owner of [...e.owners]) xSearch.drop(owner);
+      this.lastActivity = Date.now();
+      this.save();
+    },
     save() {
+      this.ensureSession();
       try {
-        localStorage.setItem(TAILORED_KEY, JSON.stringify({ v: 2, typed: this.typed, lessWords: this.lessWords, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames }));
+        localStorage.setItem(TAILORED_KEY, JSON.stringify({ v: 2, typed: this.typed, levels: Object.fromEntries(this.levels), lessWords: this.lessWords, hidden: [...this.profile.hidden], hiddenNames: this.hiddenNames }));
       } catch { /* storage unavailable */ }
       try {
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ v: 2, at: Date.now(), profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000) }));
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ v: 2, at: this.lastActivity, profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000) }));
       } catch { /* storage unavailable */ }
       try { ui.refreshTaste(); } catch { /* the UI isn't built yet (posts seeded at start) */ }
     },
@@ -1253,6 +1291,7 @@
     // The post on screen, from the pool or X's state.
     current() {
       this.init();
+      this.lastActivity = Date.now();
       const id = currentTweetId();
       return id ? this.item(id) : null;
     },
@@ -1281,7 +1320,9 @@
     // How you watch, as weak evidence (reco/watch.js): qualified playback only,
     // judged once when you move to another clip or leave the viewer.
     watch() {
+      this.ensureSession();
       if (!this.ready || feedNow() !== 'tailored' || !inViewer() || settings.off) return this.finish('exit');
+      if (!document.hidden) this.lastActivity = Date.now();
       const id = currentTweetId();
       if (this.watching && this.watching.id !== id) this.finish('swipe');
       if (!id) return;
@@ -1295,6 +1336,7 @@
     // A seek made with our controls (wheel, arrows, progress bar).
     userSeek(from, to) { if (this.watching) XVSWatch.userSeek(this.watching, from, to); },
     finish(how) {
+      this.ensureSession();
       const w = this.watching;
       this.watching = null;
       if (!w || !this.ready) return;
@@ -1313,6 +1355,25 @@
       const tags = (src.hashtags ?? []).slice(0, 2).map((h) => `#${String(h).toLowerCase()}`);
       return [...new Set([...tags, ...this.topicWords(src, 3)])];
     },
+    applyLevels() {
+      this.profile.levels = new Map();
+      for (const [word, level] of this.levels) {
+        for (const slot of this.tagRec(word).slots) this.profile.levels.set(slot, level);
+      }
+      this.profile._view = null;
+    },
+    adjustTag(word, level) {
+      this.init();
+      this.lastActivity = Date.now();
+      if (!this.typed.includes(word)) this.typed = [...this.typed, word].slice(-40);
+      this.levels.set(word, clamp(level, 1, 10));
+      for (const key of this.levels.keys()) if (!this.typed.includes(key)) this.levels.delete(key);
+      const rec = this.tagRec(word);
+      XVSProfile.unmute(this.profile, rec.slots);
+      XVSProfile.feedback(this.profile, rec, 'more', this.corpus, { saved: true, words: [word] });
+      this.applyLevels();
+      this.save();
+    },
     topTags(n) {
       const slot = (w) => XVSFeatures.hash(w) & (XVSFeatures.DIM - 1);
       const out = new Map();
@@ -1322,6 +1383,7 @@
         if ((posts < 2 && !raw.startsWith('#')) || SEARCH_STOP.has(w) || this.lessWords.includes(w) || this.profile.muted.has(slot(w))) continue;
         out.set(w, (out.get(w) || 0) + v);
       }
+      for (const [w, level] of this.levels) out.set(w, level / 5);
       return [...out].filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
     },
     // A typed tag as an engine record: the word as text and as a hashtag.
@@ -1331,6 +1393,7 @@
       const w = this.cleanTag(raw);
       if (!w) return;
       this.init();
+      this.lastActivity = Date.now();
       this.removeLess(w, true);
       XVSProfile.unmute(this.profile, this.tagRec(w).slots);
       if (!this.typed.includes(w)) this.typed = [...this.typed, w].slice(-40);
@@ -1339,8 +1402,12 @@
       xSearch.forTopic(`${w} filter:videos`, `tag:${w}`, true);
     },
     removeMore(w) {
+      this.init();
+      this.lastActivity = Date.now();
       if (this.typed.includes(w)) {
         this.typed = this.typed.filter((x) => x !== w);
+        this.levels.delete(w);
+        this.applyLevels();
         XVSProfile.remove(this.profile, `tag:${w}`);
         xSearch.drop(`tag:${w}`);
       } else XVSProfile.mute(this.profile, this.tagRec(w).slots); // a learned word: off for this session
@@ -1350,6 +1417,7 @@
       const w = this.cleanTag(raw);
       if (!w) return;
       this.init();
+      this.lastActivity = Date.now();
       if (this.typed.includes(w)) this.removeMore(w);
       if (!this.lessWords.includes(w)) this.lessWords = [...this.lessWords, w].slice(-20);
       XVSProfile.remove(this.profile, `tag:${w}`);
@@ -1357,17 +1425,23 @@
       this.save();
     },
     removeLess(w, quiet) {
+      this.init();
+      this.lastActivity = Date.now();
       if (!this.lessWords.includes(w)) return;
       this.lessWords = this.lessWords.filter((x) => x !== w);
       XVSProfile.remove(this.profile, `tag:${w}`);
       if (!quiet) this.save();
     },
     unhideCreator(id) {
+      this.init();
+      this.lastActivity = Date.now();
       XVSProfile.unhide(this.profile, id);
       delete this.hiddenNames[id];
       this.save();
     },
     searchTop() {
+      this.init();
+      this.lastActivity = Date.now();
       const top = this.topTags(3).map(([w]) => (w.includes(' ') ? `"${w}"` : w));
       if (top.length) xSearch.forTopic(`${top.join(' OR ')} filter:videos`, 'top', true);
       return top.length;
@@ -1522,10 +1596,15 @@
   };
   // How long the server asks us to wait, in ms (0 when it doesn't say).
   const retryMs = (res) => {
-    const reset = +res.headers.get('x-rate-limit-reset');
-    if (reset > 0) return Math.max(0, reset * 1000 - Date.now());
-    const after = +res.headers.get('retry-after');
-    return after > 0 ? after * 1000 : 0;
+    const now = Date.now();
+    const reset = Number(res.headers.get('x-rate-limit-reset'));
+    const raw = res.headers.get('retry-after');
+    const seconds = raw == null || !raw.trim() ? NaN : Number(raw);
+    const date = raw && !Number.isFinite(seconds) ? Date.parse(raw) : NaN;
+    return Math.max(0,
+      Number.isFinite(reset) && reset > 0 ? reset * 1000 - now : 0,
+      Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : 0,
+      Number.isFinite(date) ? date - now : 0);
   };
   const xSearch = {
     d: XVSDiscover.create(),
@@ -1534,6 +1613,9 @@
     warned: false,
     // The queued searches, newest first (shown in the Taste box).
     queries() { return this.d.queue.filter((e) => !e.retired).map((e) => e.query); },
+    removeQuery(query) {
+      if (XVSDiscover.removeQuery(this.d, query)) this.ctl?.abort();
+    },
     async getMeta() {
       if (this.meta) return this.meta;
       const src = [...document.scripts].map((el) => el.src).find((u) => /^https:\/\/abs\.twimg\.com\/responsive-web\/client-web[^/]*\/main\.[^/]+\.js$/.test(u));
@@ -1882,6 +1964,7 @@
     if (!FEEDS.includes(mode)) return;
     const from = feedNow();
     settings.feed = mode;
+    if (from === 'tailored' && mode !== from) tailored.finish('exit');
     if (mode !== 'creator') mainFeed = mode;
     saveSettings();
     ui.syncFeed();
@@ -2462,8 +2545,9 @@ ${ink}${clear}`;
   // Press X's button. Returns the prior state (true = active), or null if not found.
   const menuEl = document.createElement('style');
   // confirm: the menu item to pick after the press (repost), clicked before X's UI hides again.
-  async function pressX(sel, onSel, confirm) {
+  async function pressX(sel, onSel, confirm, id) {
     const press = async (b) => {
+      if (currentTweetId() !== id) return null;
       const was = b.dataset.testid === onSel;
       if (!confirm) { b.click(); return was; }
       // X's menu stays invisible while we pick from it
@@ -2472,6 +2556,7 @@ ${ink}${clear}`;
       b.click();
       let c = document.querySelector(confirm);
       for (let i = 0; !c && i < 15; i++) { await later(40); c = document.querySelector(confirm); }
+      if (currentTweetId() !== id) c = null;
       c?.click();
       setTimeout(() => menuEl.remove(), 300);
       return c ? was : null;
@@ -2492,17 +2577,20 @@ ${ink}${clear}`;
     return b ? press(b) : null;
   }
   function actionState() {
-    const like = xButton(X.like);
-    const mark = xButton(X.bookmark);
-    const rt = xButton(X.repost);
-    const t = getState()?.entities?.tweets?.entities?.[currentTweetId()];
+    const id = currentTweetId();
+    const t = id && getState()?.entities?.tweets?.entities?.[id];
+    // The viewer can still show the previous slide while its URL updates.
+    // Account flags on the current post take priority over visible controls.
+    const like = id && xButton(X.like);
+    const mark = id && xButton(X.bookmark);
+    const rt = id && xButton(X.repost);
     return {
       canLike: !!like || !!t,
-      liked: like ? like.dataset.testid === X.liked : !!(t?.favorited ?? t?.legacy?.favorited),
+      liked: t?.favorited ?? t?.legacy?.favorited ?? false,
       canMark: !!mark || !!t,
-      marked: mark ? mark.dataset.testid === X.bookmarked : !!(t?.bookmarked ?? t?.legacy?.bookmarked),
+      marked: t?.bookmarked ?? t?.legacy?.bookmarked ?? false,
       canRepost: !!rt || !!t,
-      reposted: rt ? rt.dataset.testid === X.reposted : !!(t?.retweeted ?? t?.legacy?.retweeted),
+      reposted: t?.retweeted ?? t?.legacy?.retweeted ?? false,
     };
   }
   let pressing = false;
@@ -2511,8 +2599,11 @@ ${ink}${clear}`;
     pressing = true;
     const [sel, onSel, confirm] = { like: [X.like, X.liked], bookmark: [X.bookmark, X.bookmarked], repost: [X.repost, X.reposted, X.repostConfirm] }[kind];
     try {
-      const was = await pressX(sel, onSel, confirm);
+      const id = currentTweetId();
+      if (!id) return;
+      const was = await pressX(sel, onSel, confirm, id);
       if (was === null) return toast(`Couldn’t reach X’s ${kind} button`, 'no X action button for the video on screen', 'warn');
+      if (currentTweetId() !== id) return;
       ui.pulse(kind, !was);
       if (!was && tailored.on()) tailored.acted(kind); // like, bookmark, repost
       setTimeout(ui.syncActions, 350);
@@ -2585,6 +2676,7 @@ ${ink}${clear}`;
     settings.off = !on;
     saveSettings();
     if (!on) {
+      tailored.finish('exit');
       ui.closeAll(false);
       xUiGuard(false);
       if (inViewer() && urlMode() === 'creator') switchFeed(mainFeed);
@@ -2925,7 +3017,7 @@ ${ink}${clear}`;
     border-radius: 50%; background: var(--repost); opacity: 0; pointer-events: none;
   }
   .act.less .dot { background: var(--heart); }
-  .tastebox { width: calc(236px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)); }
+  .tastebox { width: min(calc(306px * var(--cs, 1)), 92vw); max-height: 75vh; overflow-y: auto; padding: calc(4px * var(--cs, 1)) calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1)); }
   .chips { display: flex; flex-wrap: wrap; gap: calc(4px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(9px * var(--cs, 1)); }
   .chip {
     display: inline-flex; align-items: center; gap: calc(2px * var(--cs, 1)); max-width: 100%; padding: calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(2px * var(--cs, 1)) calc(8px * var(--cs, 1));
@@ -2948,6 +3040,13 @@ ${ink}${clear}`;
   .chip.more.hot { color: #071208; font-weight: 650; }
   .chip.more.hot .x { color: rgba(7, 18, 8, .6); }
   .chip.more.max { font-weight: 750; box-shadow: inset 0 0 0 calc(1px * var(--cs, 1)) hsl(300 100% 70%), 0 0 calc(14px * var(--cs, 1)) hsl(300 100% 62% / .55), 0 0 calc(6px * var(--cs, 1)) hsl(95 100% 55% / .5); }
+  .tastebox .morelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 5px; }
+  .morelist .chip { display: grid; grid-template-columns: 1fr auto 1fr; border-radius: 6px; opacity: 1; padding: 4px; }
+  .morelist .ct { grid-column: 1 / 3; padding-left: 3px; }
+  .morelist .x { justify-self: end; }
+  .morelist button { color: inherit; background: transparent; border: 0; cursor: pointer; min-width: 22px; }
+  .morelist button:disabled { opacity: .4; }
+  .tastebox .tastehead { padding: 8px 9px; font-weight: 700; color: var(--fg); }
   .chip.fresh { animation: pop .35s var(--spring); }
   .chip.less { --c: var(--heart); }
   .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3221,7 +3320,7 @@ ${ink}${clear}`;
   const ui = (() => {
     let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let tasteBtn, tastePop;
-    let playBtn, likeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
+    let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, knobEl, hoverTime, curEl, durEl;
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, themeRow, sizeMinus, sizePlus, sizeLabel;
     const menus = () => [[panel, cogBtn], [volPop, volBtn], [help, null], [tastePop, tasteBtn]];
@@ -3380,6 +3479,9 @@ ${ink}${clear}`;
     function syncActions() {
       if (!likeBtn || !inViewer()) return;
       const a = actionState();
+      const boostVisible = a.liked && feedNow() === 'tailored';
+      boostLikeBtn.hidden = !boostVisible;
+      boostLikeBtn.disabled = !!tailored.profile?.posts.get(currentTweetId())?.ev['like-plus'];
       const key = JSON.stringify(a);
       if (key === lastActions) return;
       lastActions = key;
@@ -3396,7 +3498,6 @@ ${ink}${clear}`;
     function pulse(kind, on) {
       lastActions = '';
       const b = { like: likeBtn, bookmark: markBtn, repost: rtBtn }[kind];
-      b.setAttribute('aria-pressed', String(on));
       b.classList.remove('pop-in');
       void b.offsetWidth;
       if (on) b.classList.add('pop-in');
@@ -3445,12 +3546,23 @@ ${ink}${clear}`;
         });
         return input;
       };
-      const top = tailored.topTags(14);
-      const max = top[0]?.[1] || 1;
-      const more = el('div', { class: 'chips' }, ...top.map(([w, v]) => {
-        const c = chip(w, 'more', v / max, () => tailored.removeMore(w));
-        if (v / max >= 0.6) c.classList.add('hot'); // bright enough for dark text
-        if (v === max && top.length > 1) c.classList.add('max');
+      const top = tailored.topTags(32);
+      
+      const more = el('div', { class: 'chips morelist' }, ...top.map(([w, v]) => {
+        const level = tailored.levels.get(w) ?? clamp(Math.round(v * 5), 1, 10);
+        const c = chip(w, 'more', level / 10, () => tailored.removeMore(w));
+        if (level >= 6) c.classList.add('hot');
+        for (const delta of [-1, 1]) {
+          const btn = el('button', { type: 'button', 'aria-label': (delta < 0 ? 'Decrease ' : 'Increase ') + w }, delta < 0 ? '−' : '+');
+          btn.disabled = level + delta < 1 || level + delta > 10;
+          btn.onclick = () => {
+            tailored.adjustTag(w, level + delta);
+            redraw();
+            Array.from(tastePop.querySelectorAll('button')).find(b => !b.disabled && b.getAttribute('aria-label') === btn.getAttribute('aria-label'))?.focus();
+          };
+          if (delta > 0) c.append(el('span', {}, level + '/10'));
+          c.append(btn);
+        }
         if (live && !tasteSeen.has(w)) c.classList.add('fresh'); // just learned
         return c;
       }));
@@ -3458,10 +3570,27 @@ ${ink}${clear}`;
       const less = el('div', { class: 'chips' }, ...tailored.lessWords.map((w) => chip(w, 'less', undefined, () => tailored.removeLess(w))));
       const hidden = [...tailored.profile.hidden];
       const people = el('div', { class: 'chips' }, ...hidden.map((id) => { const h = tailored.hiddenNames[id]; return chip(h ? `@${h}` : 'creator', 'who', undefined, () => tailored.unhideCreator(id), h ? `@${h}, show again` : 'creator, show again'); }));
-      const q = [...new Set(xSearch.queries().flatMap((x) => x.replace(/\s*filter:videos$/, '').replace(/\s+-\S+/g, '').split(' OR ')))].slice(0, 12).join(' OR ');
+      const queries = xSearch.queries();
+      const searches = el('div', { class: 'chips' }, ...queries.map(query => {
+        const label = query.replace(/\s*filter:videos$/, '');
+        const minus = el('button', { type: 'button', class: 'x', 'aria-label': 'Remove search ' + label }, '−');
+        minus.onclick = () => { xSearch.removeQuery(query); redraw(); };
+        return el('span', { class: 'chip' }, el('span', { class: 'ct' }, label), minus);
+      }));
+      const current = tailored.pool.get(currentTweetId());
+      const suggestions = [...new Set(tailored.tagWords(current?.src).map(w => w.replace(/^#/, '')))]
+        .filter(w => !top.some(([tag]) => tag === w) && !tailored.lessWords.includes(w) && !queries.includes(w + ' filter:videos')).slice(0, 5);
+      const suggestionTiles = el('div', { class: 'chips' }, ...suggestions.map(word => {
+        const add = el('button', { type: 'button', class: 'x', 'aria-label': 'Add tag ' + word }, '+');
+        const search = el('button', { type: 'button', class: 'x', 'aria-label': 'Search ' + word }, '↗');
+        add.onclick = () => { tailored.addMore(word); redraw(); };
+        search.onclick = () => { xSearch.forTopic(word + ' filter:videos', 'suggestion:' + word, true); redraw(); };
+        return el('span', { class: 'chip' }, el('span', { class: 'ct' }, word), add, search);
+      }));
       const go = el('button', { type: 'button', class: 'tgo' }, 'Search my top tags');
       go.onclick = () => { go.textContent = tailored.searchTop() ? 'Searching…' : 'No tags yet'; go.disabled = true; setTimeout(redraw, 1500); };
       tastePop.replaceChildren(
+        el('div', { class: 'tastehead' }, 'Your taste'),
         el('div', { class: 'grp' }, 'More of'),
         top.length ? more : el('div', { class: 'tnone' }, 'Nothing yet. Super Like a few clips, or add a tag.'),
         adder('Add a tag…', (v) => tailored.addMore(v)),
@@ -3469,8 +3598,9 @@ ${ink}${clear}`;
         tailored.lessWords.length ? less : el('div', { class: 'tnone' }, 'Nothing'),
         adder('Add a word to avoid…', (v) => tailored.addLess(v)),
         ...(hidden.length ? [el('div', { class: 'grp' }, 'Hidden creators'), people] : []),
-        el('div', { class: 'grp' }, 'Searching'),
-        el('div', { class: 'tnone tq' }, q ? q.split(' OR ').join(' · ') : 'Nothing yet'),
+        ...(suggestions.length ? [el('div', { class: 'grp' }, 'Suggested from this video'), suggestionTiles] : []),
+        el('div', { class: 'grp' }, 'Searches'),
+        queries.length ? searches : el('div', { class: 'tnone' }, 'Nothing yet'),
         go,
       );
     }
@@ -3775,6 +3905,11 @@ ${ink}${clear}`;
 
       likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
+      boostLikeBtn = el('button', { type: 'button', class: 'ib', hidden: '', 'aria-label': 'Add 0.05 to Like weight', 'data-tip': 'Add 0.05 to Like weight' }, '+');
+      boostLikeBtn.onclick = () => {
+        if (feedNow() === 'tailored' && actionState().liked ) tailored.acted('like-plus');
+        syncActions();
+      };
       markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
       markBtn.onclick = () => toggleAction('bookmark');
       rtBtn = iconButton('repost', 'Repost', 'Repost   R', P.repost, { class: 'ib act rt', 'aria-pressed': 'false' });
@@ -3817,7 +3952,7 @@ ${ink}${clear}`;
       unfold.onclick = () => toggleCollapsed(false);
 
       const sep = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
-      rail.append(grip, seg, sep(), likeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, tasteBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
+      rail.append(grip, seg, sep(), likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, tasteBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
 
       // hide button (E), just below the rail; the controls hide into it
@@ -4515,6 +4650,7 @@ ${ink}${clear}`;
     if (hopping()) return;
     const now = inViewer();
     ui.setMode(now);
+    tailored.watch(); // finalize after SPA exit and power-off too
     if (ticks++ % 8 === 0) ui.syncTheme();
     if (now && !settings.off) {
       if (repeats.check()) {
@@ -4522,7 +4658,6 @@ ${ink}${clear}`;
         keepXUiHidden();
         tailored.skipHidden();
       }
-      tailored.watch();
       checkCreatorEnd();
       ui.syncQuality();
       ui.syncPlay();

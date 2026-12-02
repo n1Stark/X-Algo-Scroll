@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.41 (local userscript test build)
+
+- Restore normal rail idle behavior and read each post’s own X action flags.
+- Like + adds 0.05 once per liked post in Tailored.
+- Restore compact Taste tiles with ten editable levels. Suggest tags from the current video and allow individual queued searches to be removed.
+
+## 1.0.40 (local userscript test build)
+
+- Selected Like and Repost controls stay visible on the idle rail. Unknown X action state retains the last reading for the current post.
+- Your taste shows ten strength levels with editable More of rows. Manual levels are saved as explicit choices and affect local matching.
+- In Tailored, a + beside an already liked post applies one session Super Like.
+
+## 1.0.39 (2026-12-02, local test build)
+
+- Finalize Tailored viewing observations through the main loop on SPA viewer exit, and immediately when disabling controls or leaving Tailored mode.
+- Honor full server-requested rate-limit waits, including numeric and HTTP-date Retry-After; use the later wait when both headers exist.
+- Expire inferred evidence in already-open tabs after six hours of inactivity. Preserve saved tags/exclusions/hidden creators, deduplication of already served videos and server wait times; discard expired observations and supported searches. Hidden-tab/background saves do not renew activity.
+- Regression checks cover the actual main-loop entry path, inactivity before new feedback, and waits exceeding two hours. Ranking weights unchanged.
+
 ## 1.0.38 (2026-12-01, test build)
 
 Tailored stabilization: reliable evidence, session timescales, steadier discovery. No new features.

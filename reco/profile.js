@@ -25,6 +25,7 @@ const XVSProfile = (() => {
     more: ['explicit', 1, 0.3],
     'less-topic': ['explicit', -1, -0.2],
     like: ['passive', 0.35, 0.1],
+    'like-plus': ['passive', 0.05, 0],
     bookmark: ['passive', 0.5, 0.15],
     repost: ['passive', 0.6, 0.2],
     watched: ['passive', 0.1, 0.03], // scaled by clip length (watch.js)
@@ -55,11 +56,13 @@ const XVSProfile = (() => {
     let neg = 0;
     let negCr = 0;
     for (const k in e.ev) {
+      if (k === 'like-plus') continue;
       const [cls, t, c] = EFFECT[k];
       const s = e.ev[k];
       if (cls === 'curious') { curious += t * s; cr += c * s; } else if (t > 0) { miss *= 1 - t * s; cr += c * s; } else { neg += t * s; negCr += c * s; }
     }
-    const pos = Math.min(PASSIVE_CAP, 1 - miss + Math.min(CURIOUS_CAP, curious));
+    const pos = Math.min(PASSIVE_CAP, Math.max(e.ev['like-plus'] ? EFFECT.like[1] : 0, 1 - miss + Math.min(CURIOUS_CAP, curious)))
+      + EFFECT['like-plus'][1] * (e.ev['like-plus'] || 0);
     if (pos > 0) return { topic: pos, creator: Math.min(CREATOR_PASSIVE_CAP, cr) };
     return { topic: neg, creator: negCr };
   }
@@ -141,6 +144,11 @@ const XVSProfile = (() => {
       }
       if (topic > 0) mass += w;
     });
+    // Manual topic levels set the positive match strength at ranking time.
+    for (const [slot, level] of p.levels || []) {
+      liked[slot] = level / 5;
+      recent[slot] = level / 5;
+    }
     for (const c of p.hidden) creators.set(c, -1);
     p._view = { liked, recent, disliked, creators, mass };
     return p._view;
