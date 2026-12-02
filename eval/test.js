@@ -545,7 +545,7 @@ test('Clip length bands: chosen lengths only, unknown kept, nearest band first w
   const mid = 0b001100; // 1-3 min and 3-10 min
   assert.deepStrictEqual([10e3, 45e3, 120e3, 300e3, 900e3, 3600e3, 0].map((d) => fitsLength(d, mid)), [false, false, true, true, false, false, true]);
   assert.ok([10e3, 3600e3].every((d) => fitsLength(d, 0))); // any
-  assert.deepStrictEqual([10e3, 45e3, 120e3, 900e3, 3600e3, 0].map((d) => lengthFit(d, mid)), [-2, -1, -0, -1, -2, 0]);
+  assert.deepStrictEqual([10e3, 45e3, 120e3, 900e3, 3600e3, 0].map((d) => lengthFit(d, mid)), [-2, -1, 0, -1, -2, 0]);
   const c = E.features.corpus();
   const p = E.profile.create();
   const rec = (id, dur) => E.features.extract({ id, creator: id, text: 'restoring an old motorcycle engine', form: { dur } }, c);
@@ -580,4 +580,18 @@ test('Learn from comments: your reply always counts; others only for weak captio
   E.profile.refresh(p, rec, c);
   assert.ok(E.profile.view(p).liked[slot('carburetor')] > 0);
   assert.deepStrictEqual(E.profile.value(p.posts.get('1')), before);
+});
+
+test('Clip length runs out: the nearest length that has clips, never any length', () => {
+  const { byLength } = E.rank;
+  const r = (id, dur) => ({ id, dur });
+  const pool = [r('a', 10e3), r('b', 45e3), r('c', 400e3), r('d', 1200e3), r('e', 0)];
+  assert.deepStrictEqual(byLength(pool, 0).recs, pool); // any
+  const long = byLength(pool, 0b100000); // 30+ min: none left -> 10-30 min only
+  assert.deepStrictEqual([long.recs.map((x) => x.id), long.nearest], [['d'], true]);
+  const after = byLength(pool.filter((x) => x.id !== 'd'), 0b100000); // then 3-10 min only
+  assert.deepStrictEqual(after.recs.map((x) => x.id), ['c']);
+  const ok = byLength([...pool, r('f', 4000e3)], 0b100000);
+  assert.deepStrictEqual([ok.recs.map((x) => x.id), ok.nearest], [['f'], false]);
+  assert.deepStrictEqual(byLength([r('e', 0)], 0b1).recs.map((x) => x.id), ['e']); // no lengths known at all: kept
 });

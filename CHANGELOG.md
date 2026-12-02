@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.57 (2026-12-02, test build)
+
+- Clip length, when your lengths run out (often with 30+ min: X sends few long videos): Tailored used to fall back to every length, so after one long clip the feed played like Any. Now it serves only the nearest length that still has clips (30+ min → 10–30 min → 3–10 min …), goes back to your lengths as soon as more arrive, and says so once: "No more clips of your lengths for now · closest lengths next". Clips with no known length are no longer mixed in while lengths are known.
+
 ## 1.0.56 (2026-12-02, test build)
 
 - Filter → **Learn from comments** (off by default): your own reply's words, and words several already-loaded comments share on a clip whose caption says little, count as weak topic clues for that clip. Nothing extra is fetched; comment text is not stored. Measured: no gain in the synthetic worlds (docs/TAILORED.md), so it stays an option.

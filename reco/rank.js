@@ -48,14 +48,27 @@ const XVSRank = (() => {
   const bandOf = (dur) => BANDS.findIndex((b) => dur < b);
   // In a chosen band, or of unknown length (kept: X didn't say).
   const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(bands & (1 << bandOf(dur)));
-  // 0 in a chosen band; -1 per band away, at most -2.
-  const lengthFit = (dur, bands) => {
+  // Bands between a clip and the nearest chosen band (0 inside; 0 unknown).
+  const bandDistance = (dur, bands) => {
     if (!bands || !(dur > 0)) return 0;
     const b = bandOf(dur);
     let d = Infinity;
     for (let i = 0; i < BANDS.length; i++) if (bands & (1 << i)) d = Math.min(d, Math.abs(i - b));
-    return -Math.min(2, d);
+    return d;
   };
+  // 0 in a chosen band; -1 per band away, at most -2.
+  const lengthFit = (dur, bands) => -Math.min(2, bandDistance(dur, bands)) || 0;
+  // The clips to serve for a length choice: the chosen lengths; when none is
+  // left, only the nearest length that has clips (never "any length").
+  // Returns { recs, nearest } (nearest: true when it fell back).
+  function byLength(recs, bands) {
+    if (!bands) return { recs, nearest: false };
+    const known = recs.filter((r) => r.dur > 0);
+    const fit = known.filter((r) => fitsLength(r.dur, bands));
+    if (fit.length || !known.length) return { recs: fit.length ? fit : recs, nearest: !fit.length && recs.length > 0 };
+    const d = Math.min(...known.map((r) => bandDistance(r.dur, bands)));
+    return { recs: known.filter((r) => bandDistance(r.dur, bands) === d), nearest: true };
+  }
   // 1 for X's first pick of a page, falling to 0 at the end; 0 for cached posts.
   const prior = (xRank, pageSize) => (Number.isFinite(xRank) && pageSize > 1 ? 1 - Math.min(xRank, pageSize - 1) / (pageSize - 1) : 0);
 
@@ -138,6 +151,6 @@ const XVSRank = (() => {
     };
   }
 
-  return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, lengthFit, prior, context, groupMatch, score };
+  return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
 })();
 if (typeof module !== 'undefined') module.exports = XVSRank;

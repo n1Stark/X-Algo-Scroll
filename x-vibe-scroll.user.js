@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.56
+// @version      1.0.57
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -88,7 +88,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.56'; // keep in step with @version
+  const VERSION = '1.0.57'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -938,14 +938,27 @@
     const bandOf = (dur) => BANDS.findIndex((b) => dur < b);
     // In a chosen band, or of unknown length (kept: X didn't say).
     const fitsLength = (dur, bands) => !bands || !(dur > 0) || !!(bands & (1 << bandOf(dur)));
-    // 0 in a chosen band; -1 per band away, at most -2.
-    const lengthFit = (dur, bands) => {
+    // Bands between a clip and the nearest chosen band (0 inside; 0 unknown).
+    const bandDistance = (dur, bands) => {
       if (!bands || !(dur > 0)) return 0;
       const b = bandOf(dur);
       let d = Infinity;
       for (let i = 0; i < BANDS.length; i++) if (bands & (1 << i)) d = Math.min(d, Math.abs(i - b));
-      return -Math.min(2, d);
+      return d;
     };
+    // 0 in a chosen band; -1 per band away, at most -2.
+    const lengthFit = (dur, bands) => -Math.min(2, bandDistance(dur, bands)) || 0;
+    // The clips to serve for a length choice: the chosen lengths; when none is
+    // left, only the nearest length that has clips (never "any length").
+    // Returns { recs, nearest } (nearest: true when it fell back).
+    function byLength(recs, bands) {
+      if (!bands) return { recs, nearest: false };
+      const known = recs.filter((r) => r.dur > 0);
+      const fit = known.filter((r) => fitsLength(r.dur, bands));
+      if (fit.length || !known.length) return { recs: fit.length ? fit : recs, nearest: !fit.length && recs.length > 0 };
+      const d = Math.min(...known.map((r) => bandDistance(r.dur, bands)));
+      return { recs: known.filter((r) => bandDistance(r.dur, bands) === d), nearest: true };
+    }
     // 1 for X's first pick of a page, falling to 0 at the end; 0 for cached posts.
     const prior = (xRank, pageSize) => (Number.isFinite(xRank) && pageSize > 1 ? 1 - Math.min(xRank, pageSize - 1) / (pageSize - 1) : 0);
 
@@ -1028,7 +1041,7 @@
       };
     }
 
-    return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, lengthFit, prior, context, groupMatch, score };
+    return { WEIGHTS, PREFS, BANDS, bandOf, freshness, fitsLength, bandDistance, lengthFit, byLength, prior, context, groupMatch, score };
   })();
 
   // Tailored feed: choose the next slots from scored candidates. Pure.
@@ -1680,10 +1693,11 @@
         for (const item of this.pool.values()) item.rec.xRank = Infinity;
         page.forEach((e, i) => { this.pool.get(e.entryId.slice(6)).rec.xRank = i; });
         const servable = [...this.pool.values()].filter((it) => this.servable(it)).map((it) => it.rec);
-        // Clip length: clips outside the lengths you chose are left out; if
-        // none of those lengths is left, the nearest lengths come first instead.
-        const fit = servable.filter((r) => XVSRank.fitsLength(r.dur, this.prefs.bands));
-        const candidates = fit.length ? fit : servable;
+        // Clip length: only the lengths you chose; when none is left, only the
+        // nearest length that has clips (never any length), and you are told once.
+        const { recs: candidates, nearest } = XVSRank.byLength(servable, this.prefs.bands);
+        if (nearest && !this.lenOut) toast('No more clips of your lengths for now · closest lengths next', '', 'tailored');
+        this.lenOut = nearest;
         if (!candidates.length) continue; // nothing new to serve: X's page stays as it is (an empty page would stop X paging)
         // what creators and Communities usually post, from their clips in the pool (reco/infer.js)
         const groups = (this.groups = XVSInfer.build([...this.pool.values()].map((it) => it.rec), this.corpus, this.profile.hidden));
