@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.106
+// @version      1.0.107
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.106'; // keep in step with @version
+  const VERSION = '1.0.107'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -126,7 +126,9 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: true, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 0.75, tips: true, look: 'glass', guide: false, suggest: true, learnReplies: false, tastePalette: 'ghost', shortcuts: true, glassOpacity: 40, download: false };
+  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: true, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 0.75, tips: true, look: 'glass', guide: false, suggest: true, learnReplies: false, tastePalette: 'ghost', shortcuts: true, glassOpacity: 40, download: false, seekStep: 2 };
+  const SEEK_STEPS = [2, 5, 15, 60, 600]; // wheel skip on the time and the progress bar; a click on the rail time cycles it
+  const stepLabel = (s) => (s >= 60 ? `${s / 60} min` : `${s} s`);
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (Number.isFinite(saved.glassOpacity)) settings.glassOpacity = Math.min(100, Math.max(25, Math.round(saved.glassOpacity)));
@@ -135,6 +137,7 @@
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
+    if (SEEK_STEPS.includes(saved.seekStep)) settings.seekStep = saved.seekStep;
     for (const k of ['resolutionNotice', 'xOverlay', 'skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest', 'learnReplies', 'shortcuts', 'download']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
@@ -4527,6 +4530,7 @@ ${ink}${clear}`;
   .time.hrs { font-size: calc(8.4px * var(--ts, 1)); letter-spacing: -.07em; }
   .time { position: relative; display: grid; justify-items: center; gap: 0; padding: calc(1px * var(--cs, 1)) 0; font-size: calc(11px * var(--ts, 1)); font-weight: 700; letter-spacing: -.05em; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: inherit; }
   .time span:last-child { color: var(--muted); font-weight: 500; }
+  .rail > .time { cursor: pointer; } /* click: change the wheel skip */
 
   /* progress bar: a short centred line, low-key until you use it; then its ends and times show */
   .seek {
@@ -4690,8 +4694,13 @@ ${ink}${clear}`;
   .help header { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(30px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); }
   .help h2 { margin: 0; font-size: calc(14px * var(--ts, 1)); font-weight: 700; }
   .help .ver { font-size: calc(11px * var(--ts, 1)); color: var(--muted); }
-  .help .hbar { display: grid; grid-template-columns: repeat(2, 1fr); gap: calc(2px * var(--cs, 1)) calc(6px * var(--cs, 1)); padding: 0 calc(2px * var(--cs, 1)) calc(4px * var(--cs, 1)); }
-  .help .hbar .menurow { min-height: calc(28px * var(--cs, 1)); }
+  /* one line of small chips: the start button, then three switches (wraps on a narrow window) */
+  .help .hbar { display: flex; flex-wrap: wrap; gap: calc(4px * var(--cs, 1)); padding: 0 calc(2px * var(--cs, 1)) calc(5px * var(--cs, 1)); }
+  .help .hbar .menurow { flex: 1 1 auto; width: auto; min-height: calc(26px * var(--cs, 1)); gap: calc(6px * var(--cs, 1)); padding: 0 calc(8px * var(--cs, 1)); border-radius: var(--r-pill); background-color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); font-size: calc(11.5px * var(--ts, 1)); }
+  .help .hbar .menurow:hover, .help .hbar .menurow:focus-visible { background-color: var(--hover); }
+  .help .hbar .menurow svg { width: calc(13px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); }
+  .help .hbar .menurow .mt { flex: 1; }
+  .help .hbar .switch { transform: scale(.8); transform-origin: right center; }
   .help #ob-start { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .35), hsl(var(--taste-end) / .3)); }
   .help .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(205px * var(--cs, 1)), 1fr)); gap: calc(6px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
   .help .hcard {
@@ -4713,7 +4722,7 @@ ${ink}${clear}`;
   .help .row > span:last-child { flex: 0 1 auto; min-width: 0; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: right; white-space: nowrap; }
   .help .row kbd { margin-left: calc(3px * var(--cs, 1)); }
   .help .row .plus { margin: 0 calc(1px * var(--cs, 1)) 0 calc(4px * var(--cs, 1)); font-weight: 600; }
-  .help .foot { margin: calc(4px * var(--cs, 1)) 0 calc(2px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: center; }
+  .help .foot { flex: 1; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: right; }
 
   /* caption group: time pill over the caption box, lower centre; drag from anywhere */
   .capgroup {
@@ -5012,7 +5021,7 @@ ${ink}${clear}`;
   }`;
 
   const ui = (() => {
-    let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
+    let helpStep, host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let tasteBtn, tastePop, tasteSettings, obAgain;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl, seekA, seekB;
@@ -5967,23 +5976,35 @@ ${ink}${clear}`;
         if (!pop || pop.hidden) continue;
         const rr = shown().getBoundingClientRect();
         const half = pop === tastePop && paired;
-        const room = half ? (bd.bottom - bd.top - 8) / 2 : bd.bottom - bd.top;
-        pop.style.maxHeight = `${room}px`;
+        let room = half ? (bd.bottom - bd.top - 8) / 2 : bd.bottom - bd.top;
         if (pop === help) {
           const right = rr.left + rr.width / 2 > innerWidth / 2;
           const free = right ? rr.left - 18 : innerWidth - rr.right - 18;
           pop.style.width = '';
           pop.style.width = `${Math.min(pop.offsetWidth, Math.max(260, free))}px`; // its own width, or the room beside the controls
         }
+        // A menu only a little taller than the band grows past it (up to the window)
+        // rather than scrolling a few pixels; a much taller one scrolls inside the band.
+        let lo = bd.top;
+        let hi = half ? bd.top + room : bd.bottom;
+        if (!half) {
+          pop.style.maxHeight = '';
+          const need = pop.offsetHeight;
+          if (need > room && need <= room + 56) {
+            room = Math.min(need, innerHeight - 16);
+            const mid = (bd.top + bd.bottom) / 2;
+            lo = clamp(mid - room / 2, 8, innerHeight - 8 - room);
+            hi = lo + room;
+          }
+        }
+        pop.style.maxHeight = `${room}px`;
         const right = rr.left + rr.width / 2 > innerWidth / 2;
         const left = right ? rr.left - pop.offsetWidth - 10 : rr.right + 10;
         const width = pop === tastePop ? viewportWidth : innerWidth;
         pop.style.left = `${clamp(left, 8, Math.max(8, width - pop.offsetWidth - 8))}px`;
         const b = (button ?? shown()).getBoundingClientRect();
         const h = Math.min(pop.offsetHeight, room);
-        const lo = bd.top;
-        const hi = (half ? bd.top + room : bd.bottom) - h;
-        pop.style.top = `${clamp(pop === help ? lo : b.top + b.height / 2 - h / 2, lo, Math.max(lo, hi))}px`;
+        pop.style.top = `${clamp(pop === help ? lo : b.top + b.height / 2 - h / 2, lo, Math.max(lo, hi - h))}px`;
       }
       if (settingsOpen) {
         const left = tastePop.offsetLeft;
@@ -6047,8 +6068,8 @@ ${ink}${clear}`;
       guide.classList.toggle('tour', tour);
       guide.classList.toggle('ending', tour && now >= introUntil);
       const targets = settings.tucked
-        ? [[pillTime, 'Seek', '↑ +1 s', '↓ −1 s']]
-        : [[playBtn, 'Speed', '↑ faster', '↓ slower'], [rail.querySelector('#next'), 'Like', '↑ like + previous', '↓ like + next'], [rail.querySelector('.time'), 'Seek', '↑ +1 s', '↓ −1 s'], [volBtn, 'Volume', '↑ louder', '↓ quieter']];
+        ? [[pillTime, 'Seek', `↑ +${stepLabel(settings.seekStep)}`, `↓ −${stepLabel(settings.seekStep)}`]]
+        : [[playBtn, 'Speed', '↑ faster', '↓ slower'], [rail.querySelector('#next'), 'Like', '↑ like + previous', '↓ like + next'], [rail.querySelector('.time'), 'Seek', `↑ +${stepLabel(settings.seekStep)}`, `↓ −${stepLabel(settings.seekStep)}`], [volBtn, 'Volume', '↑ louder', '↓ quieter']];
       const shown = targets.filter(([t]) => t && t.offsetWidth);
       const rects = shown.map(([t]) => t.getBoundingClientRect());
       const key = tour + rects.map((b) => `${Math.round(b.left)},${Math.round(b.top)}`).join('|');
@@ -6179,11 +6200,19 @@ ${ink}${clear}`;
 
       curEl = el('span', {}, '0:00');
       durEl = el('span', {}, '0:00');
-      const time = el('div', { class: 'time wtip', 'aria-hidden': 'true', 'data-tip': '±2 s' }, curEl, durEl);
+      const time = el('div', { class: 'time wtip', 'aria-hidden': 'true' }, curEl, durEl);
+      const syncStep = () => { if (helpStep) helpStep.textContent = `Skip ${stepLabel(settings.seekStep)} per notch`; const tip = `Wheel ±${stepLabel(settings.seekStep)} · click to change`; time.dataset.tip = tip; if (pillTime) pillTime.dataset.tip = `Wheel ±${stepLabel(settings.seekStep)}`; };
+      time.onclick = (e) => { // cycle the wheel skip: 2 s → 5 s → 15 s → 1 min → 10 min
+        e.stopPropagation();
+        settings.seekStep = SEEK_STEPS[(SEEK_STEPS.indexOf(settings.seekStep) + 1) % SEEK_STEPS.length];
+        saveSettings();
+        syncStep();
+        toast(`Wheel skip ±${stepLabel(settings.seekStep)}`, '', 'wheel');
+      };
       time.addEventListener('wheel', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 2 : -2);
+        seekBy(e.deltaY < 0 ? settings.seekStep : -settings.seekStep);
       }, { passive: false });
 
       volBtn = iconButton('vol', 'Volume', 'Volume', P.speaker, { 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'volpop' });
@@ -6226,12 +6255,13 @@ ${ink}${clear}`;
       powerBtn.onclick = () => setPower(settings.off);
       pillCur = el('span', {}, '0:00');
       pillDur = el('span', {}, '0:00');
-      pillTime = el('button', { type: 'button', class: 'time wtip', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': '±2 s' }, pillCur, pillDur);
+      pillTime = el('button', { type: 'button', class: 'time wtip', id: 'pilltime', 'aria-label': 'Show the controls' }, pillCur, pillDur);
+      syncStep();
       pillTime.onclick = () => toggleCollapsed(true);
       pillTime.addEventListener('wheel', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 2 : -2);
+        seekBy(e.deltaY < 0 ? settings.seekStep : -settings.seekStep);
       }, { passive: false });
       pill.append(tuckBtn, pillTime, powerBtn);
       makeDraggable(pill);
@@ -6417,10 +6447,10 @@ ${ink}${clear}`;
         ghostEl.style.width = `${ratioAt(e.clientX) * 100}%`;
         if (seeking && d) seekTo(ratioAt(e.clientX) * d);
       });
-      seekBar.addEventListener('wheel', (e) => { // like the time readout: ±2 s
+      seekBar.addEventListener('wheel', (e) => { // like the time readout: ± the wheel skip
         e.preventDefault();
         e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 2 : -2);
+        seekBy(e.deltaY < 0 ? settings.seekStep : -settings.seekStep);
       }, { passive: false });
       const endSeek = () => { seeking = false; seekBar.classList.remove('dragging'); };
       seekBar.addEventListener('pointerup', endSeek);
@@ -6429,12 +6459,12 @@ ${ink}${clear}`;
       // help
       help = el('div', { class: 'help', role: 'dialog', 'aria-label': 'Scroll mode help', hidden: '', tabindex: '-1' });
       const shortcuts = el('button', { class: 'menurow', type: 'button', role: 'switch', 'aria-checked': String(settings.shortcuts) },
-        svg(P.keys), el('span', { class: 'mt' }, 'Enable keyboard shortcuts'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
-      const helpFoot = el('p', { class: 'foot' });
+        svg(P.keys), el('span', { class: 'mt' }, 'Keyboard shortcuts'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      const helpFoot = el('span', { class: 'foot' });
       const syncShortcuts = () => {
         shortcuts.setAttribute('aria-checked', String(settings.shortcuts));
         help.classList.toggle('nokeys', !settings.shortcuts); // keys shown faded while shortcuts are off
-        helpFoot.textContent = settings.shortcuts ? 'H, Esc or a click outside closes this' : 'Esc or a click outside closes this';
+        helpFoot.textContent = settings.shortcuts ? 'H or Esc closes' : 'Esc closes';
       };
       shortcuts.onclick = () => { settings.shortcuts = !settings.shortcuts; saveSettings(); syncShortcuts(); };
       syncShortcuts();
@@ -6450,13 +6480,15 @@ ${ink}${clear}`;
       // Help: a strip of actions and switches, then six cards. Each row is how (keys, wheel
       // spot or gesture) → what happens, so nothing needs a second line to make sense.
       const K = (...ks) => ks.map((k) => el('kbd', {}, k));
+      helpStep = el('span', {}, '');
+      syncStep();
       const W = (where) => [el('span', { class: 'how wheel' }, svg(P.wheel), `scroll ${where}`)];
       const T = (what, icon) => [el('span', { class: 'how' }, ...(icon ? [svg(icon)] : []), what)];
       const card = (icon, title, rows) => el('section', { class: 'hcard' },
         el('h3', {}, svg(icon), title),
         ...rows.flatMap(([how, what]) => [el('span', { class: 'hk' }, ...how), el('span', { class: 'hw' }, what)]));
       help.append(
-        el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
+        el('header', {}, el('h2', {}, 'Scroll mode'), helpFoot, el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
         el('div', { class: 'hbar' }, obStart, obAgain, shortcuts, dlRow),
         el('div', { class: 'hgrid' },
           card(P.down, 'Browse', [
@@ -6468,24 +6500,24 @@ ${ink}${clear}`;
           card(P.play, 'Playback', [
             [K('Space'), 'Play / Pause'],
             [K('←', '→'), 'Back / Forward 5 s'],
-            [W('time'), 'Seek 1 s per notch'],
-            [W('bar'), 'Seek 2 s per notch'],
-            [W('play'), 'Speed: Up faster, Down slower'],
+            [W('time / bar'), helpStep],
+            [T('Click time'), 'Change the skip: 2 s up to 10 min'],
+            [W('play'), 'Faster / Slower'],
             [W('speaker'), 'Volume, 1% per notch'],
           ]),
           card(P.heart, 'React', [
-            [K('L'), 'Like'],
-            [K('B'), 'Bookmark'],
-            [K('R'), 'Repost'],
-            [K('T'), 'Comments'],
+            [[...T('', P.heart), ...K('L')], 'Like'],
+            [[...T('', P.mark), ...K('B')], 'Bookmark'],
+            [[...T('', P.repost), ...K('R')], 'Repost'],
+            [[...T('', P.talk), ...K('T')], 'Comments'],
             [W('next'), 'Like, then Next ↓ / Previous ↑'],
           ]),
           card(P.related, 'Feeds', [
             [[...T('Algorithmic', P.related), ...K('C')], 'X’s picks for this video'],
             [[...T('Tailored', P.chili), ...K('A')], 'Your own algo feed, in your browser (Beta)'],
             [[...T('', P.more), ...K('+', '−')], 'Super Like / Less like this'],
-            [[...T('Creator', P.creator), ...K('C')], 'This creator’s videos, then back'],
-            [T('Repeats', P.repeat), 'Already-seen videos are skipped'],
+            [[...T('Creator', P.creator), ...K('C')], 'Their videos, then back'],
+            [T('Repeats', P.repeat), 'Seen videos are skipped'],
           ]),
           card(P.text, 'Caption box', [
             [K('D'), 'Show / Hide'],
@@ -6497,13 +6529,12 @@ ${ink}${clear}`;
           ]),
           card(P.cog, 'Controls', [
             [K('E'), 'Hide all but time and power'],
-            [T('Time'), 'Click to bring hidden controls back'],
+            [T('Hidden time'), 'Click to show the controls'],
             [T('Fold'), 'Main buttons only'],
             [K('P'), 'Progress bar On / Off'],
-            [K('⇧ X'), 'Controls off (or ⏻); you stay in the feed'],
+            [K('⇧ X'), 'Controls off (or ⏻), feed stays'],
             [K('H'), 'This help'],
-          ])),
-        helpFoot);
+          ])));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
       clipSource = el('div', { class: 'toast clip-source', role: 'status', hidden: '' },
@@ -6736,7 +6767,7 @@ ${ink}${clear}`;
 
     const TOAST_ICON = {
       repeat: P.repeat, brain: P.brain, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
-      related: P.related, creator: P.creator, line: P.line, tailored: P.tailored, more: P.more, less: P.less, download: P.download, search: P.search,
+      related: P.related, creator: P.creator, line: P.line, tailored: P.tailored, more: P.more, less: P.less, download: P.download, search: P.search, wheel: P.wheel,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
     // Start button placement.
