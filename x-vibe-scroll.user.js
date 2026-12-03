@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.111
+// @version      1.0.112
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -11,6 +11,9 @@
 // @match        https://x.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_listValues
+// @grant        GM_addValueChangeListener
 // @grant        GM_addElement
 // @grant        unsafeWindow
 // @run-at       document-start
@@ -25,15 +28,92 @@
 
   managedDownload = managedDownload === true;
 
-  // The manager clears script-owned storage on uninstall; X retains site storage.
-  if (typeof GM_getValue === 'function' && typeof GM_setValue === 'function') {
-    try {
-      if (!GM_getValue('onboardingInitialized', false)) {
-        localStorage.removeItem('x-vibe-scroll:onboarding');
-        GM_setValue('onboardingInitialized', true);
+  // <taste-storage> Shared with the isolated extension content script.
+  const tasteKeys = ['x-vibe-scroll:tailored', 'x-vibe-scroll:tailored-profiles', 'x-vibe-scroll:tailored-session', 'x-vibe-scroll:onboarding', 'x-scroll-mode:settings'];
+  const sessionKey = tasteKeys[2];
+  const managed = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+  const ext = globalThis.browser?.runtime?.id ? globalThis.browser : globalThis.chrome?.runtime?.id ? globalThis.chrome : null;
+  const isolatedExtension = !managed && ext?.storage?.local && !window.__xvsNativeDownloads;
+
+  const storageChannel = managed ? 'xvs:script:' : 'xvs:extension:';
+
+  // Only the isolated script can reach installation storage. Publish only the
+  // viewer records, never a general-purpose interface to the manager or browser.
+  async function serveTasteStorage() {
+    const area = ext?.storage?.local;
+    const read = async k => managed ? GM_getValue(k, null) : (await area.get(k))[k] ?? null;
+    const put = async (k, v) => managed ? GM_setValue(k, v) : area.set({ [k]: v });
+    const del = async k => managed ? GM_deleteValue(k) : area.remove(k);
+    let tab = sessionStorage.getItem('xvs:taste-tab');
+    if (!tab || !/^[a-f0-9-]{36}$/.test(tab)) {
+      tab = crypto.randomUUID();
+      sessionStorage.setItem('xvs:taste-tab', tab);
+    }
+    const physical = k => k === sessionKey ? sessionKey + '/' + tab : k;
+    await navigator.locks.request('xvs:migrate-install-taste', async () => {
+      let migration = await read('tasteMigration');
+      if (!migration) {
+        migration = await read('onboardingInitialized') ? 'upgrade' : 'fresh';
+        // Record the decision before copying anything, so retries are idempotent.
+        await put('tasteMigration', migration);
       }
-    } catch { /* site storage or manager storage unavailable */ }
+      for (const k of tasteKeys) {
+        const legacy = k === sessionKey ? sessionStorage : localStorage;
+        const old = legacy.getItem(k);
+        if (old === null) continue;
+        if (migration === 'upgrade' && (await read(physical(k))) === null) await put(physical(k), old);
+        legacy.removeItem(k);
+      }
+      const keys = managed ? GM_listValues() : Object.keys(await area.get(null));
+      for (const k of keys.filter(k => k.startsWith(sessionKey + '/') && k !== physical(sessionKey))) {
+        let at = 0;
+        try { at = JSON.parse(await read(k))?.at || 0; } catch { /* obsolete session */ }
+        if (Date.now() - at >= 6 * 36e5) await del(k);
+      }
+    });
+    const cache = Object.create(null);
+    const emit = (event, data) => window.dispatchEvent(new CustomEvent(event, { detail: JSON.stringify(data) }));
+    const changed = (key, value) => {
+      if (cache[key] === value) return;
+      cache[key] = value;
+      emit(storageChannel + 'change', [key, value]);
+    };
+    for (const key of tasteKeys) {
+      cache[key] = await read(physical(key));
+      if (managed) GM_addValueChangeListener(physical(key), (_k, _old, v, remote) => {
+        if (remote) changed(key, v ?? null);
+      });
+    }
+    if (!managed) ext.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      for (const key of tasteKeys) if (Object.hasOwn(changes, physical(key))) changed(key, changes[physical(key)].newValue ?? null);
+    });
+    let writes = Promise.resolve();
+    window.addEventListener(storageChannel + 'write', event => {
+      let pair;
+      try { pair = JSON.parse(event.detail); } catch { return; }
+      if (!Array.isArray(pair) || !tasteKeys.includes(pair[0])) return;
+      const [key, value] = pair;
+      if (value !== null && (typeof value !== 'string' || value.length > 5 * 1024 * 1024)) return;
+      cache[key] = value;
+      writes = writes.then(() => value === null ? del(physical(key)) : put(physical(key), value))
+        .catch(() => console.warn('[X Vibe Scroll] Could not save Taste data.'));
+    });
+    const ready = () => emit(storageChannel + 'ready', cache);
+    window.addEventListener(storageChannel + 'read', ready);
+    ready();
   }
+  if (managed || isolatedExtension) {
+    serveTasteStorage().catch(() => {
+      console.warn('[X Vibe Scroll] Installation storage unavailable; using this page only.');
+      const ready = () => window.dispatchEvent(new CustomEvent(storageChannel + 'ready', { detail: '{}' }));
+      window.addEventListener(storageChannel + 'read', ready);
+      ready();
+    });
+    if (isolatedExtension) return;
+  }
+
+  // </taste-storage>
 
   // In a script-manager sandbox (Firefox), re-run this function in the page.
   // x.com's CSP runs inline scripts only with its nonce. On a hard refresh the
@@ -73,6 +153,31 @@
   window.__xvsRan = true;
   const nativeDownloads = window.__xvsNativeDownloads === true;
   if (nativeDownloads) delete window.__xvsNativeDownloads;
+  const viewerChannel = nativeDownloads ? 'xvs:extension:' : 'xvs:script:';
+  let installReady = false;
+  const tasteCache = new Map();
+  const tasteStore = {
+    getItem: key => tasteCache.get(key) ?? null,
+    setItem(key, value) {
+      if (!installReady) throw new Error('Installation storage is starting');
+      tasteCache.set(key, value);
+      window.dispatchEvent(new CustomEvent(viewerChannel + 'write', { detail: JSON.stringify([key, value]) }));
+    },
+    removeItem(key) { this.setItem(key, null); },
+  };
+  window.addEventListener(viewerChannel + 'ready', event => {
+    if (installReady) return;
+    const initial = JSON.parse(event.detail);
+    for (const key of tasteKeys) tasteCache.set(key, initial[key] ?? null);
+    installReady = true;
+  });
+  window.addEventListener(viewerChannel + 'change', event => {
+    const [key, value] = JSON.parse(event.detail);
+    if (!tasteKeys.includes(key) || tasteStore.getItem(key) === value) return;
+    tasteCache.set(key, value);
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }));
+  });
+  window.dispatchEvent(new Event(viewerChannel + 'read'));
   // Diagnostics, off by default: localStorage['x-vibe-scroll:debug'] = '1' (counts only).
   const debugOn = (() => { try { return localStorage.getItem('x-vibe-scroll:debug') === '1'; } catch { return false; } })();
   const debugLog = (...a) => { if (debugOn) console.info('[X Scroll Mode]', ...a); };
@@ -111,7 +216,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.111'; // keep in step with @version
+  const VERSION = '1.0.112'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -142,30 +247,34 @@
   const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: true, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnReplies: false, tastePalette: 'ghost', shortcuts: true, glassOpacity: 40, download: false, seekStep: 2 };
   const SEEK_STEPS = [2, 5, 15, 60, 600]; // wheel skip on the time and the progress bar; a click on the rail time cycles it
   const stepLabel = (s) => (s >= 60 ? `${s / 60} min` : `${s} s`);
-  try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-    if (Number.isFinite(saved.glassOpacity)) settings.glassOpacity = Math.min(100, Math.max(25, Math.round(saved.glassOpacity)));
-    if (typeof saved.tastePalette === 'string') settings.tastePalette = saved.tastePalette;
-    if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
-    if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
-    if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
-    if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
-    if (SEEK_STEPS.includes(saved.seekStep)) settings.seekStep = saved.seekStep;
-    for (const k of ['resolutionNotice', 'xOverlay', 'skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest', 'learnReplies', 'shortcuts', 'download']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
-    const p = saved.pos;
-    if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
-      settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
-    }
-    if (saved.theme === 'light' || saved.theme === 'dark') settings.theme = saved.theme;
-    if (LOOKS.some(([k]) => k === saved.look)) settings.look = saved.look;
-    if (typeof saved.size === 'number') settings.size = TEXT_SCALES.find((v) => v >= saved.size) ?? 1.3; // the old textScale is dropped: its 100% was smaller
-    const cp = saved.capSpot;
-    if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capSpot = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
-    if (Number.isFinite(saved.capW) && saved.capW >= 180) settings.capW = saved.capW;
-    if (Number.isFinite(saved.capH) && saved.capH >= 40) settings.capH = saved.capH;
-  } catch { /* storage unavailable */ }
+  function restoreSettings() {
+    try {
+      const saved = JSON.parse(tasteStore.getItem(SETTINGS_KEY) || '{}');
+      if (Number.isFinite(saved.glassOpacity)) settings.glassOpacity = Math.min(100, Math.max(25, Math.round(saved.glassOpacity)));
+      if (typeof saved.tastePalette === 'string') settings.tastePalette = saved.tastePalette;
+      if (saved.quality === 'auto' || saved.quality === 'best' || /^\d{3,4}$/.test(saved.quality)) settings.quality = saved.quality;
+      if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
+      if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
+      if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
+      if (SEEK_STEPS.includes(saved.seekStep)) settings.seekStep = saved.seekStep;
+      for (const k of ['resolutionNotice', 'xOverlay', 'skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest', 'learnReplies', 'shortcuts', 'download']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+      const p = saved.pos;
+      if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+        settings.pos = { h: p.h, x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
+      }
+      if (saved.theme === 'light' || saved.theme === 'dark') settings.theme = saved.theme;
+      if (LOOKS.some(([k]) => k === saved.look)) settings.look = saved.look;
+      if (typeof saved.size === 'number') settings.size = TEXT_SCALES.find((v) => v >= saved.size) ?? 1.3; // the old textScale is dropped: its 100% was smaller
+      const cp = saved.capSpot;
+      if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y)) settings.capSpot = { x: clamp(cp.x, 0, 1), y: clamp(cp.y, 0, 1) };
+      if (Number.isFinite(saved.capW) && saved.capW >= 180) settings.capW = saved.capW;
+      if (Number.isFinite(saved.capH) && saved.capH >= 40) settings.capH = saved.capH;
+    } catch { /* storage unavailable */ }
+  }
+  if (installReady) restoreSettings();
+  else window.addEventListener(viewerChannel + 'ready', restoreSettings, { once: true });
   function saveSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
+    try { tasteStore.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
   }
 
   // Power off (Shift+X or the power button under the hide button) keeps the
@@ -1548,7 +1657,7 @@
   const cleanList = (a, n) => (Array.isArray(a) ? a.filter((w) => typeof w === 'string' && w && w.length <= 40).slice(-n) : []);
   const profileName = (value) => typeof value === 'string' ? value.trim().slice(0, 32) : '';
   const savedProfiles = () => {
-    const data = readJSON(localStorage, TASTE_PROFILES_KEY);
+    const data = readJSON(tasteStore, TASTE_PROFILES_KEY);
     if (!Array.isArray(data)) return [];
     return data.slice(0, TASTE_PROFILE_LIMIT)
       .filter((item) => profileName(item?.name) && item.choices && typeof item.choices === 'object')
@@ -1562,14 +1671,14 @@
   //    in localStorage until you remove them or clear Tailored data.
   const tailored = {
     ready: false,
-    on: () => settings.feed === 'tailored',
+    on: () => installReady && settings.feed === 'tailored',
     init() {
       if (this.ready) return this.ensureSession();
       this.ready = true;
-      const saved = readJSON(localStorage, TAILORED_KEY);
+      const saved = readJSON(tasteStore, TAILORED_KEY);
       this.activeProfile = profileName(saved?.profileName);
       this.profileSwitch = saved?.profileSwitch ?? null;
-      const sess = readJSON(sessionStorage, SESSION_KEY);
+      const sess = readJSON(tasteStore, SESSION_KEY);
       const live = sess?.v === 2 && (sess.profileSwitch ?? null) === this.profileSwitch &&
         Date.now() - (+sess.at || 0) < SESSION_IDLE;
       this.lastActivity = live ? +sess.at : Date.now();
@@ -1625,7 +1734,7 @@
       const index = list.findIndex((item) => item.name.toLowerCase() === name.toLowerCase());
       if (index === -1 && list.length >= TASTE_PROFILE_LIMIT) return 'Profile limit reached';
       list[index === -1 ? list.length : index] = { name: list[index]?.name ?? name, choices: this.choicesNow() };
-      try { localStorage.setItem(TASTE_PROFILES_KEY, JSON.stringify(list)); }
+      try { tasteStore.setItem(TASTE_PROFILES_KEY, JSON.stringify(list)); }
       catch { return 'Couldn’t save profile'; }
       return '';
     },
@@ -1637,12 +1746,12 @@
       const previous = JSON.stringify(list);
       if (to) list[index].name = to;
       else list.splice(index, 1);
-      const stored = readJSON(localStorage, TAILORED_KEY);
+      const stored = readJSON(tasteStore, TAILORED_KEY);
       try {
-        localStorage.setItem(TASTE_PROFILES_KEY, JSON.stringify(list));
+        tasteStore.setItem(TASTE_PROFILES_KEY, JSON.stringify(list));
         if (stored?.profileName === from) {
-          try { localStorage.setItem(TAILORED_KEY, JSON.stringify({ ...stored, profileName: to })); }
-          catch (error) { localStorage.setItem(TASTE_PROFILES_KEY, previous); throw error; }
+          try { tasteStore.setItem(TAILORED_KEY, JSON.stringify({ ...stored, profileName: to })); }
+          catch (error) { tasteStore.setItem(TASTE_PROFILES_KEY, previous); throw error; }
         }
       } catch { return 'Couldn’t change profile'; }
       this.syncSaved();
@@ -1652,7 +1761,7 @@
       const entry = savedProfiles().find((item) => item.name === name);
       if (!entry || !this.on()) return false;
       try {
-        localStorage.setItem(TAILORED_KEY, JSON.stringify({
+        tasteStore.setItem(TAILORED_KEY, JSON.stringify({
           v: 2, ...entry.choices, profileName: entry.name, profileSwitch: crypto.randomUUID(),
         }));
       } catch { return false; }
@@ -1662,14 +1771,14 @@
     // Merge this tab's changes into storage, then take on the other tabs' changes.
     syncSaved() {
       if (!this.ready) return;
-      const stored = readJSON(localStorage, TAILORED_KEY);
+      const stored = readJSON(tasteStore, TAILORED_KEY);
       if ((stored?.profileSwitch ?? null) !== this.profileSwitch) { this.forget(true); return; }
       this.activeProfile = profileName(stored?.profileName);
       const theirs = savedShape(stored);
       const merged = mergeSaved(this.base, this.choicesNow(), theirs);
       if (JSON.stringify(merged) !== JSON.stringify(theirs)) {
         try {
-          localStorage.setItem(TAILORED_KEY, JSON.stringify({
+          tasteStore.setItem(TAILORED_KEY, JSON.stringify({
             v: 2, ...merged, profileName: this.activeProfile, profileSwitch: this.profileSwitch,
           }));
         } catch { /* storage unavailable */ }
@@ -1761,7 +1870,7 @@
       this.ensureSession();
       this.syncSaved();
       try {
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ v: 2, profileSwitch: this.profileSwitch, at: this.lastActivity, profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000) }));
+        tasteStore.setItem(SESSION_KEY, JSON.stringify({ v: 2, profileSwitch: this.profileSwitch, at: this.lastActivity, profile: XVSProfile.toJSON(this.profile), seeded: [...this.seeded].slice(-3000) }));
       } catch { /* storage unavailable */ }
       try { ui.refreshTaste(); } catch { /* the UI isn't built yet (posts seeded at start) */ }
     },
@@ -1772,14 +1881,14 @@
     clear() {
       this.init();
       this.syncSaved();
-      try { localStorage.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
+      try { tasteStore.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
       try { localStorage.removeItem(GATE_KEY); } catch { /* storage unavailable */ }
       this.forget();
       return true;
     },
     forget(keepQueue = false) {
       const { shown, shownMedia, why } = this;
-      try { sessionStorage.removeItem(SESSION_KEY); } catch { /* storage unavailable */ }
+      try { tasteStore.removeItem(SESSION_KEY); } catch { /* storage unavailable */ }
       const { last, blockedUntil } = xSearch.d;
       xSearch.reset();
       xSearch.gateIn();
@@ -2580,7 +2689,7 @@
   addEventListener('storage', (e) => {
     if (!tailored.ready || (e.key !== null && e.key !== TAILORED_KEY && e.key !== TASTE_PROFILES_KEY)) return;
     if (e.key !== TASTE_PROFILES_KEY) {
-      if (e.newValue === null && !readJSON(localStorage, TAILORED_KEY)) { tailored.forget(); return; }
+      if (e.newValue === null && !readJSON(tasteStore, TAILORED_KEY)) { tailored.forget(); return; }
       tailored.syncSaved();
     }
     try { ui.refreshTaste(); } catch { /* the UI isn't built yet */ }
@@ -7461,17 +7570,16 @@ ${ink}${clear}`;
     return { show, hide, step, busy, failed, sync, guard, holdPlay };
   })();
 
-  let installReady = !nativeDownloads;
   const onboard = createOnboarding({
     load() {
       if (!installReady) return onboardParse(null);
-      try { return onboardParse(localStorage.getItem(ONBOARD_KEY)); } catch { return onboardParse(null); }
+      try { return onboardParse(tasteStore.getItem(ONBOARD_KEY)); } catch { return onboardParse(null); }
     },
     clear() {
-      try { localStorage.removeItem(ONBOARD_KEY); } catch { /* storage unavailable */ }
+      try { tasteStore.removeItem(ONBOARD_KEY); } catch { /* storage unavailable */ }
     },
     save(r) {
-      try { localStorage.setItem(ONBOARD_KEY, JSON.stringify({ version: 1, feedChosen: r.feedChosen, tour: r.tour })); } catch { /* storage unavailable: kept for this page */ }
+      try { tasteStore.setItem(ONBOARD_KEY, JSON.stringify({ version: 1, feedChosen: r.feedChosen, tour: r.tour })); } catch { /* storage unavailable: kept for this page */ }
     },
     canChoose: (mode) => FEEDS.includes(mode) && (mode !== 'creator' || !!currentPost()),
     // The feed switch's own path; a feed change hops through the post, so wait for it to land.
@@ -7489,13 +7597,6 @@ ${ink}${clear}`;
       setPower(false);
     },
   });
-  if (nativeDownloads) {
-    window.addEventListener('xvs:onboarding-ready', () => {
-      installReady = true;
-      onboard.storage();
-    }, { once: true });
-    window.dispatchEvent(new Event('xvs:onboarding-check'));
-  }
   addEventListener('storage', (e) => { if (e.key === ONBOARD_KEY || e.key === null) onboard.storage(); });
 
   // Controls fade after 2.2 s without input.
@@ -7575,6 +7676,8 @@ ${ink}${clear}`;
     }
   }
   function mount() {
+    if (!installReady) { window.addEventListener(viewerChannel + 'ready', mount, { once: true }); return; }
+    onboard.storage();
     const host = ui.build();
     document.body.append(host);
     safeTick();
