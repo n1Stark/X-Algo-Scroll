@@ -1,6 +1,6 @@
 # Privacy policy
 
-Vibe Scroll for X (browser extension and userscript). Last updated 2026-12-02.
+Vibe Scroll for X (browser extension and userscript). Last updated 2026-12-02 (1.0.100).
 
 **No developer-operated analytics or data collection. Tailored searches send topic words to X as described below.**
 
@@ -10,6 +10,7 @@ Vibe Scroll for X (browser extension and userscript). Last updated 2026-12-02.
 - Reads X's page state in your browser (feed lists, video playlists, post captions) only to show the video feed. Tailored search terms are the exception described above.
 - Stores its settings (UI layout, volume, speed, quality, look, glass opacity) in x.com `localStorage` on your device. Clearing x.com site data removes them.
 - Tailored feed: your saved choices (typed tags and their strengths, words to avoid and their strengths, locked tags, hidden creators, the Your taste ↔ Surprises, Clip length and Post age settings) in x.com `localStorage`, shared by your x.com tabs; the time of the last search and any wait X asked for (two timestamps, no search words) in x.com `localStorage` so tabs share the search limits; what you did this session (post ids, creator ids, topic words, hashed term weights) in x.com `sessionStorage`, normally cleared when the tab closes, but browser session recovery can restore it; inferred evidence expires after six hours without activity. Use your reply text (off by default) can use words in a reply you post as topic evidence. Reply text stays in memory and derived weights are session scoped. Other people’s comment text is ignored for topic inference. “Reset current Taste” in the Taste cog clears working choices and session activity in every open x.com tab. Any wait X asked for remains in effect.
+- Onboarding stores only whether a feed was chosen and whether its short tour was completed, skipped or left open, in its own x.com `localStorage` key (`x-vibe-scroll:onboarding`), shared by your x.com tabs in this browser profile. No feed history, account id, timestamps or usage data. Clearing x.com site data removes it, and the feed chooser then shows once more.
 - Named Taste profiles store copies of your explicit Tailored choices and a name in x.com `localStorage`. They contain no inferred session activity. Switching profiles starts fresh session learning. “Reset current Taste” clears the working choices and session while preserving named profiles. Clearing x.com site data removes the saved profiles.
 - Actions you take with its buttons (like, bookmark, repost, comments) press X's own controls, as if you clicked them on X. In the extension, clicking Download or wheeling down on Super Like sends the selected clip's direct `video.twimg.com` MP4 URL and X post ID to the browser's download manager. Downloads stay on the device and use the browser's download settings.
 - In the userscript, clicking Download or wheeling down on Super Like fetches the selected direct `video.twimg.com` MP4 without credentials or redirects, reading at most 128 MB into memory, and saves it locally. The post ID is used locally in the file name.

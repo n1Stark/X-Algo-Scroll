@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.99
+// @version      1.0.110
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -98,7 +98,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.99'; // keep in step with @version
+  const VERSION = '1.0.110'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -126,7 +126,9 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: false, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnReplies: false, tastePalette: 'neon', shortcuts: true, glassOpacity: 40, download: false };
+  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: true, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnReplies: false, tastePalette: 'ghost', shortcuts: true, glassOpacity: 40, download: false, seekStep: 2 };
+  const SEEK_STEPS = [2, 5, 15, 60, 600]; // wheel skip on the time and the progress bar; a click on the rail time cycles it
+  const stepLabel = (s) => (s >= 60 ? `${s / 60} min` : `${s} s`);
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (Number.isFinite(saved.glassOpacity)) settings.glassOpacity = Math.min(100, Math.max(25, Math.round(saved.glassOpacity)));
@@ -135,6 +137,7 @@
     if (SPEEDS.includes(saved.speed)) settings.speed = saved.speed;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) settings.volume = saved.volume;
     if (FEEDS.includes(saved.feed)) settings.feed = saved.feed;
+    if (SEEK_STEPS.includes(saved.seekStep)) settings.seekStep = saved.seekStep;
     for (const k of ['resolutionNotice', 'xOverlay', 'skipRepeats', 'seekbar', 'collapsed', 'tucked', 'capOn', 'capPinned', 'capBright', 'off', 'tips', 'guide', 'suggest', 'learnReplies', 'shortcuts', 'download']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
     const p = saved.pos;
     if (p && ['left', 'right'].includes(p.h) && Number.isFinite(p.x) && Number.isFinite(p.y)) {
@@ -160,6 +163,12 @@
   const feedNow = () => (inViewer() ? (urlMode() === 'creator' ? 'creator' : settings.feed === 'tailored' ? 'tailored' : 'related') : settings.feed);
   // Where C and the end of a creator feed go back to.
   let mainFeed = settings.feed === 'tailored' ? 'tailored' : 'related';
+  // While the onboarding chooser or tour is open it owns every input: registered
+  // first, so nothing behind it (X, the rail, swipes, shortcuts) sees an event.
+  for (const type of ['keydown', 'keyup', 'keypress', 'wheel', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchmove', 'focusin']) {
+    addEventListener(type, (e) => onboardView.guard(e), { capture: true, passive: false });
+  }
+  addEventListener('play', (e) => onboardView.holdPlay(e), true); // media events don't bubble: capture
   // The download link box goes away on a click or tap outside it, a wheel swipe or any key
   // (Escape, next clip). Registered first, so no other handler can swallow the event.
   for (const type of ['pointerdown', 'wheel', 'keydown']) addEventListener(type, (e) => ui.dismissHandoff?.(e), { capture: true, passive: true });
@@ -1953,8 +1962,7 @@
         });
         this.recent = this.recent.slice(-20);
       }
-      this.autoSearch();
-      xSearch.refill();
+      if (!onboard.blocking()) { this.autoSearch(); xSearch.refill(); } // no discovery behind the onboarding chooser or tour
       if (this.dirty) { this.dirty = false; this.save(); }
       return json;
     },
@@ -2827,19 +2835,20 @@
   }
 
   // Switch between related and creator feeds, starting from the current video.
+  // Returns false when the feed could not be switched.
   function switchFeed(mode) {
-    if (!FEEDS.includes(mode)) return;
+    if (!FEEDS.includes(mode)) return false;
     const from = feedNow();
     settings.feed = mode;
     if (from === 'tailored' && mode !== from) tailored.finish('exit');
     if (mode !== 'creator') mainFeed = mode;
     saveSettings();
     ui.syncFeed();
-    if (!inViewer() || from === mode) return;
+    if (!inViewer() || from === mode) return true;
     const post = currentPost();
-    if (!post) return toast('Couldn’t tell which video is on screen', 'no currentTweet / author');
+    if (!post) { toast('Couldn’t tell which video is on screen', 'no currentTweet / author'); return false; }
     const state = prepare(mode);
-    if (!state) return;
+    if (!state) return false;
     hopUntil = Date.now() + 1500;
     // X builds the feed once per visit: go to the post and back.
     navigate(`/${post.user}/status/${post.id}`, true);
@@ -2851,6 +2860,7 @@
       toast(mode === 'creator' ? `@${post.user}’s videos` : mode === 'tailored' ? 'Tailored · ranked on this device' : 'Algorithmic · X’s order', '', mode);
       verify(post);
     }, 80);
+    return true;
   }
 
   // Started late inside the feed: X built the page without our switches (it
@@ -2991,6 +3001,7 @@
   let lastStep = { at: 0, top: 0 };
   let scrollBroken = false; // stop handling the wheel if scrolling had no effect
   function step(dir) {
+    if (onboard.blocking()) return; // the viewer never moves under the onboarding chooser or tour
     const feed = feedEl();
     if (!feed) return toast('The video feed wasn’t found', `no ${X.feed}`);
     // end of creator feed: continue with related
@@ -3392,6 +3403,7 @@
       'start-shadow': '0 2px 10px rgba(0, 0, 0, .25), 0 0 0 1px rgba(255, 255, 255, .1)',
       'start-glass': 'blur(12px)', 'start-key': 'rgba(255, 255, 255, .12)', 'start-key-line': 'rgba(255, 255, 255, .18)',
       'power-ring': 'rgba(255, 255, 255, .35)',
+      scrim: 'rgba(0, 0, 0, .45)', // onboarding chooser only: dims the paused video behind it
       'toast-glass': 'blur(16px) saturate(1.4)',
       'seek-track': 'rgba(255, 255, 255, .16)', 'seek-buffer': 'rgba(255, 255, 255, .22)',
       'seek-knob': '#ffffff', 'seek-knob-shadow': '0 1px 4px rgba(0, 0, 0, .4)',
@@ -3698,11 +3710,11 @@ ${ink}${clear}`;
   }
 
   // One wheel gesture (ended by 180 ms of quiet) calls fn once with +1 (down) or -1 (up).
-  function wheelSteps(target, fn) {
+  function wheelSteps(target, fn, enabled = () => true) {
     let ready = true;
     let quiet;
     target.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (!enabled() || e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       e.preventDefault();
       e.stopPropagation();
       clearTimeout(quiet);
@@ -3952,13 +3964,14 @@ ${ink}${clear}`;
     settings.off = !on;
     saveSettings();
     if (!on) {
+      onboard.cancel('power');
       tailored.finish('exit');
       ui.closeAll(false);
       xUiGuard(false);
       if (inViewer() && urlMode() === 'creator') switchFeed(mainFeed);
     } else { if (inViewer()) keepXUiHidden(); wake(); }
     ui.syncPower();
-    toast(on ? 'Controls on' : 'Controls off · Shift + X or ⏻ turns them back on', '', 'power');
+    toast(on ? 'Controls on' : 'Power or Shift + X', '', 'power');
   }
   function toggleSeekbar() {
     settings.seekbar = !settings.seekbar;
@@ -3980,6 +3993,7 @@ ${ink}${clear}`;
     ['R', 'Repost'],
     ['T', 'Comments'],
     ['C', 'Switch to Creator and back'],
+    ['A', 'Switch to Tailored and back'],
     ['+  −', 'Tailored: Super Like or less like this'],
     ['P', 'Progress bar on or off'],
     ['D', 'Caption box on or off'],
@@ -4020,6 +4034,7 @@ ${ink}${clear}`;
         r: () => toggleAction('repost'),
         t: () => toggleComments(),
         c: () => switchFeed(urlMode() === 'creator' ? mainFeed : 'creator'),
+        a: () => switchFeed(feedNow() === 'tailored' ? 'related' : 'tailored'),
         p: toggleSeekbar,
         d: () => ui.toggleCaption(),
         e: () => toggleTucked(),
@@ -4028,7 +4043,7 @@ ${ink}${clear}`;
       };
       if (feedNow() === 'tailored' && !e.repeat && ['+', '=', '-', '_'].includes(e.key)) return stop(e, () => (e.key === '-' || e.key === '_' ? tailored.less() : tailored.more()));
       if (e.shiftKey) return;
-      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtcpdehv'.includes(k) ? null : actions[k];
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtcapdehv'.includes(k) ? null : actions[k];
       if (act) stop(e, act);
     },
     true
@@ -4074,6 +4089,7 @@ ${ink}${clear}`;
     chili: '<g transform="translate(4.6 4.6) scale(.8)"><path d="M16 7c0-2 1.4-3.6 3.5-4M17 7c2.4 0 3.7 1.9 3.2 4.2-.9 4.2-4.6 7.6-9.5 8.8-2.9.7-5.5.4-7.4-.2 4.7-1.2 7.4-4.3 8.7-8.8.7-2.5 2.1-4 5-4Z" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M6 1.8l1.05 3.15L10.2 6 7.05 7.05 6 10.2 4.95 7.05 1.8 6l3.15-1.05z" fill="currentColor" stroke="none"/>',
     less: '<g transform="rotate(180 12 12)"><path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/></g>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    stars: '<path d="M9 3l1.4 4.1 4.1 1.4-4.1 1.4L9 14l-1.4-4.1L3.5 8.5l4.1-1.4z" fill="currentColor" stroke="none"/><path d="M17.5 12.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" stroke="none"/>',
     chev: '<path d="M9.5 6l6 6-6 6"/>',
     back: '<path d="M14.5 6l-6 6 6 6"/>',
     speed: '<circle cx="12" cy="12" r="8.5"/><path d="M10.2 9v6l4.8-3z" fill="currentColor" stroke="none"/>',
@@ -4147,7 +4163,7 @@ ${ink}${clear}`;
     ${tokenCss(TOKENS.minimalBar)}
   }
   /* tokens:end */
-  .root[data-look="minimal"] :is(.pop, .help, .capbox, .toast) svg { filter: var(--halo-soft); }
+  .root[data-look="minimal"] :is(.pop, .help, .capbox, .toast, .ob-card) svg { filter: var(--halo-soft); }
   .root[data-look="minimal"] .ib.hero { text-shadow: none; }
   .root[data-look="minimal"] :is(.rail, .pill) { color: var(--fg); background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .root[data-look="minimal"] :is(.rail, .pill) > * { filter: var(--halo); }
@@ -4191,6 +4207,7 @@ ${ink}${clear}`;
   }
   .rail, .pill { min-width: calc(30px * var(--cs, 1)); padding: calc(3px * var(--cs, 1)) calc(3px * var(--cs, 1)); } /* wide enough for the time */
   .rail { gap: calc(1px * var(--cs, 1)); }
+  .pill { gap: calc(3px * var(--cs, 1)); } /* hide and power: their keys must not touch */
   .rail.folded :is(.seg, .taste[hidden] + .sep, #cog, #fold, #mark, #repost), .rail:not(.folded) #unfold { display: none; }
   .rail > .taste { margin-top: calc(2px * var(--cs, 1)); } /* with the feed switch: a control for the whole Tailored feed */
   .rail.tucked { visibility: hidden; }
@@ -4357,7 +4374,7 @@ ${ink}${clear}`;
   }
   /* More tags: tinted by strength (--s 0.1..1); 6+ dark text, 10 the lime-cyan gradient */
   /* More tags are glass: a lime-cyan tint, ring and glow that power up with strength (--s 0.1..1) */
-  .palette-swatch { flex: none; width: calc(34px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); border-radius: var(--r-tag); border: 1px solid var(--line); background: linear-gradient(100deg, hsl(var(--taste-start)), hsl(var(--taste-end))); }
+  .palette-swatch { flex: none; width: calc(17px * var(--cs, 1)); height: calc(6px * var(--cs, 1)); border-radius: var(--r-tag); border: 1px solid var(--line); background: linear-gradient(100deg, hsl(var(--taste-start)), hsl(var(--taste-end))); }
   .chip.more {
     --power: calc(var(--s, 1) * var(--s, 1) * var(--s, 1));
     --a: calc(.055 + .29 * var(--power));
@@ -4407,8 +4424,7 @@ ${ink}${clear}`;
   .taste-nav .taste-cog { flex: none; background: var(--hover); box-shadow: var(--key-raised); }
   .taste-nav .taste-cog:hover, .taste-nav .taste-cog[aria-expanded="true"] { background: var(--press); }
   .taste-settings .choice[aria-pressed="true"], .taste-settings .menurow { box-shadow: var(--key-raised); }
-  .panel.taste-settings { width: calc(184px * var(--cs, 1)); min-width: 0; }
-  .panel:is(.tastebox, .taste-settings)[data-paired] { max-height: calc((100dvh - 24px) / 2); }
+  .panel.taste-settings { width: calc(111px * var(--cs, 1)); min-width: 0; }
   .taste-settings .menurow .mt { flex: 1; white-space: normal; }
   .chip.tog { --c: var(--line); padding-right: calc(7px * var(--cs, 1)); background: transparent; border: 0; font: inherit; font-size: calc(11.5px * var(--ts, 1)); cursor: pointer; }
   .chip.tog svg { display: none; width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: hsl(var(--taste-end, var(--acid-ring))); }
@@ -4489,8 +4505,10 @@ ${ink}${clear}`;
   .act.noted .dot { animation: noted 1.4s ease-out; }
   @keyframes noted { 0% { opacity: 0; transform: scale(.4); } 15% { opacity: 1; transform: scale(1.25); } 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   .act.pop-in svg { animation: beat .45s var(--spring); }
-  .rail #taste:is(:hover, :focus-visible, [aria-expanded="true"]),
-  .seg button[data-mode="tailored"]:is(:hover, :focus-visible) { color: var(--chili); }
+  /* Tailored's controls wear your palette (Algorithm manager → palette); the icon keeps its colour */
+  .root .rail #taste:is(:hover, :focus-visible, [aria-expanded="true"]),
+  .seg button[data-mode="tailored"]:is(:hover, :focus-visible) { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .55), hsl(var(--taste-end) / .5)); }
+  .seg:has(button[data-mode="tailored"][aria-checked="true"]) .thumb { background: linear-gradient(135deg, hsl(var(--taste-start)), hsl(var(--taste-end))); }
   .rail #taste[aria-expanded="true"] svg { animation: beat .45s var(--spring); }
   @keyframes beat { 30% { transform: scale(1.35); } }
 
@@ -4512,14 +4530,24 @@ ${ink}${clear}`;
   .time.hrs { font-size: calc(8.4px * var(--ts, 1)); letter-spacing: -.07em; }
   .time { position: relative; display: grid; justify-items: center; gap: 0; padding: calc(1px * var(--cs, 1)) 0; font-size: calc(11px * var(--ts, 1)); font-weight: 700; letter-spacing: -.05em; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: inherit; }
   .time span:last-child { color: var(--muted); font-weight: 500; }
+  .rail > .time { cursor: pointer; } /* click: change the wheel skip */
 
-  /* progress bar */
+  /* progress bar: a short centred line, low-key until you use it; then its ends and times show */
   .seek {
-    position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; height: 24px;
-    display: flex; align-items: flex-end; cursor: pointer; touch-action: none;
+    position: fixed; z-index: 2147483646; left: 50%; bottom: calc(6px * var(--cs, 1)); transform: translateX(-50%);
+    width: min(calc(300px * var(--cs, 1)), calc(100vw - 120px)); height: 22px;
+    display: flex; align-items: flex-end; padding-bottom: 4px; box-sizing: border-box; cursor: pointer; touch-action: none;
   }
-  .track { position: relative; width: 100%; height: calc(2.5px * var(--cs, 1)); opacity: .55; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out); }
-  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(5px * var(--cs, 1)); opacity: 1; }
+  .track { position: relative; width: 100%; height: calc(2.5px * var(--cs, 1)); border-radius: var(--r-pill); opacity: .5; background: var(--seek-track); transition: height .18s var(--out), opacity .18s var(--out), box-shadow .18s var(--out); }
+  .seek:is(:hover, .dragging, :focus-visible) .track { height: calc(5px * var(--cs, 1)); opacity: 1; box-shadow: 0 0 0 1px var(--line); }
+  .fill, .buffered, .ghost { border-radius: inherit; }
+  .seek .end {
+    position: absolute; bottom: 0; color: var(--on-video); filter: var(--halo-soft);
+    font-size: calc(10px * var(--ts, 1)); font-weight: 600; line-height: 12px; font-variant-numeric: tabular-nums; opacity: 0; pointer-events: none; transition: opacity .15s;
+  }
+  .seek .end.a { right: calc(100% + 8px); }
+  .seek .end.b { left: calc(100% + 8px); }
+  .seek:is(:hover, .dragging, :focus-visible) .end { opacity: .9; }
   .buffered, .ghost, .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
   .buffered { background: var(--seek-buffer); }
   /* where a click would land: a faint fill up to the pointer */
@@ -4535,7 +4563,7 @@ ${ink}${clear}`;
   }
   .seek:hover .knob, .seek.dragging .knob, .seek:focus-visible .knob { transform: scale(1); }
   .hovertime {
-    position: absolute; bottom: 16px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
+    position: absolute; bottom: 18px; left: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 8px;
     background: var(--hero); color: var(--hero-fg); font-size: calc(11px * var(--ts, 1)); font-weight: 600; font-variant-numeric: tabular-nums;
     opacity: 0; pointer-events: none; transition: opacity .12s; white-space: nowrap;
   }
@@ -4627,29 +4655,36 @@ ${ink}${clear}`;
   .tsz button:disabled { opacity: .3; cursor: default; background: transparent; }
   .tsz .aa { min-width: calc(26px * var(--cs, 1)); text-align: center; font-size: calc(12px * var(--ts, 1)); font-weight: 700; color: var(--muted); }
   .grp { padding: calc(7px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(2px * var(--cs, 1)); font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  /* scrollbars: a thin rounded thumb on a clear track, like the glass around it */
+  .root, .root * { scrollbar-width: thin; scrollbar-color: var(--press) transparent; }
+  .root ::-webkit-scrollbar { width: calc(6px * var(--cs, 1)); height: calc(6px * var(--cs, 1)); }
+  .root ::-webkit-scrollbar-track { background: transparent; }
+  .root ::-webkit-scrollbar-thumb { border-radius: var(--r-pill); background: var(--press); border: 1px solid transparent; background-clip: padding-box; }
+  .root ::-webkit-scrollbar-corner { background: transparent; }
   .help:focus { outline: none; }
   .help {
-    position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: calc(680px * var(--cs, 1)); max-width: calc(100vw - calc(32px * var(--cs, 1)));
-    max-height: calc(100vh - calc(32px * var(--cs, 1))); overflow: auto; scrollbar-width: none;
-    transform: translate(-50%, -50%); padding: calc(4px * var(--cs, 1)); border-radius: var(--r-pop);
+    position: fixed; z-index: 2147483647; left: 0; top: 0; width: calc(680px * var(--cs, 1)); max-width: calc(100vw - calc(32px * var(--cs, 1)));
+    max-height: calc(100vh - calc(32px * var(--cs, 1))); overflow: auto; overscroll-behavior: contain;
+    padding: calc(4px * var(--cs, 1)); border-radius: var(--r-pop);
     background: var(--menu, var(--card)); box-shadow: var(--shadow);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
-    animation: fade .2s var(--out);
+    animation: hin .2s var(--out);
   }
-  /* wheel guide over the real controls while help is open */
+  @keyframes hin { from { opacity: 0; transform: scale(.98); } }
+  /* wheel guide: the start tour over the real controls */
   .guide { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
   /* the same on every look and theme: white ring and a dark label, readable on any frame */
   .guide { transition: opacity .35s var(--out); }
   .guide.ending { opacity: 0; }
   .gring { position: fixed; border-radius: 50%; border: calc(1.5px * var(--cs, 1)) solid var(--guide-ring); box-shadow: var(--guide-ring-shadow);
     animation: gring .35s var(--spring) both; animation-delay: var(--d); }
-  @keyframes gring { from { opacity: 0; transform: scale(1.5); } }
+  @keyframes gring { from { opacity: 0; } } /* fades in place: no zoom */
   .gcall { position: fixed; display: flex; align-items: center; gap: calc(7px * var(--cs, 1)); padding: calc(5px * var(--cs, 1)) calc(11px * var(--cs, 1)) calc(5px * var(--cs, 1)) calc(8px * var(--cs, 1)); border-radius: var(--r-pill); white-space: nowrap;
     background: var(--guide-bg); color: var(--guide-fg); box-shadow: var(--guide-shadow); text-shadow: none;
     font-size: calc(12px * var(--ts, 1)); font-weight: 500; animation: gin .3s var(--out) both; animation-delay: calc(var(--d) + .1s); }
   /* tour: one control at a time, its ring and label in and out together */
   .guide.tour :is(.gring, .gcall) { animation: gstep var(--step) var(--out) both; animation-delay: var(--d); }
-  @keyframes gstep { 0% { opacity: 0; transform: scale(.92); } 12% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes gstep { 0% { opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
   .gcall b { font-weight: 700; }
   .gcall svg { width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); flex: none; }
 
@@ -4659,15 +4694,35 @@ ${ink}${clear}`;
   .help header { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(30px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); }
   .help h2 { margin: 0; font-size: calc(14px * var(--ts, 1)); font-weight: 700; }
   .help .ver { font-size: calc(11px * var(--ts, 1)); color: var(--muted); }
-  .help .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 calc(6px * var(--cs, 1)); }
-  @media (max-width: 720px) { .help .cols { grid-template-columns: 1fr; } }
+  /* one line of small chips: the start button, then three switches (wraps on a narrow window) */
+  .help .hbar { display: flex; flex-wrap: wrap; gap: calc(4px * var(--cs, 1)); padding: 0 calc(2px * var(--cs, 1)) calc(5px * var(--cs, 1)); }
+  .help .hbar .menurow { flex: 1 1 auto; width: auto; min-height: calc(26px * var(--cs, 1)); gap: calc(6px * var(--cs, 1)); padding: 0 calc(8px * var(--cs, 1)); border-radius: var(--r-pill); background-color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); font-size: calc(11.5px * var(--ts, 1)); }
+  .help .hbar .menurow:hover, .help .hbar .menurow:focus-visible { background-color: var(--hover); }
+  .help .hbar .menurow svg { width: calc(13px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); }
+  .help .hbar .menurow .mt { flex: 1; }
+  .help .hbar .switch { transform: scale(.8); transform-origin: right center; }
+  .help #ob-start { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .35), hsl(var(--taste-end) / .3)); }
+  .help .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(205px * var(--cs, 1)), 1fr)); gap: calc(6px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
+  .help .hcard {
+    display: grid; grid-template-columns: auto 1fr; align-content: start; align-items: center; gap: calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1));
+    padding: calc(8px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(9px * var(--cs, 1)); border-radius: var(--r-row); background: var(--soft); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .help .hcard h3 { grid-column: 1 / -1; display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); margin: 0 0 calc(2px * var(--cs, 1)); font-size: calc(11px * var(--ts, 1)); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .help .hcard h3 svg { width: calc(13px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); }
+  .help .hk { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: calc(3px * var(--cs, 1)); }
+  .help .hk kbd { min-width: calc(18px * var(--cs, 1)); padding: 0 calc(5px * var(--cs, 1)); background: var(--hover); }
+  .help.nokeys .hk kbd { opacity: .4; }
+  .help .how { display: inline-flex; align-items: center; gap: calc(3px * var(--cs, 1)); padding: 0 calc(6px * var(--cs, 1)); border-radius: var(--r-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: calc(10.5px * var(--ts, 1)); font-weight: 600; line-height: 1.6; white-space: nowrap; }
+  .help .how svg { width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); flex: none; }
+  .help .how:has(> svg:only-child) { padding: 0 calc(4px * var(--cs, 1)); } /* an icon alone, like Super Like */
+  .help .hw { font-size: calc(11.5px * var(--ts, 1)); font-weight: 500; line-height: 1.3; }
   .help .row svg { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); flex: none; color: var(--muted); }
   .help .row > span:first-of-type { flex: 1; }
   .help .row { display: flex; align-items: center; justify-content: space-between; gap: calc(9px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); padding: 0 calc(9px * var(--cs, 1)); border-radius: var(--r-row); font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; }
   .help .row > span:last-child { flex: 0 1 auto; min-width: 0; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: right; white-space: nowrap; }
   .help .row kbd { margin-left: calc(3px * var(--cs, 1)); }
   .help .row .plus { margin: 0 calc(1px * var(--cs, 1)) 0 calc(4px * var(--cs, 1)); font-weight: 600; }
-  .help .foot { margin: calc(4px * var(--cs, 1)) 0 calc(2px * var(--cs, 1)); color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: center; }
+  .help .foot { flex: 1; color: var(--muted); font-size: calc(11px * var(--ts, 1)); text-align: right; }
 
   /* caption group: time pill over the caption box, lower centre; drag from anywhere */
   .capgroup {
@@ -4771,9 +4826,9 @@ ${ink}${clear}`;
       inset 0 calc(-1px * var(--cs, 1)) 0 var(--key-lip);
   }
   .root[data-theme="light"] { --glass-ink-shadow: var(--halo-ink-shadow); }
-  .root[data-look="glass"] :is(.rail, .pill, .panel, .vol, .help, .toast, .start, .tpop) { text-shadow: var(--glass-ink-shadow); }
-  .root[data-look="glass"] :is(.panel, .help, .tpop) :is(button, input, label, output) { text-shadow: var(--glass-ink-shadow); }
-  .root:not([data-look="minimal"]) :is(.panel, .vol, .help, .toast, .start, .tpop) {
+  .root[data-look="glass"] :is(.rail, .pill, .panel, .vol, .help, .toast, .start, .tpop, .ob-card) { text-shadow: var(--glass-ink-shadow); }
+  .root[data-look="glass"] :is(.panel, .help, .tpop, .ob-card) :is(button, input, label, output) { text-shadow: var(--glass-ink-shadow); }
+  .root:not([data-look="minimal"]) :is(.panel, .vol, .help, .toast, .start, .tpop, .ob-card) {
     background-color: transparent;
     background-image: var(--glass-face);
     box-shadow: var(--glass-raised);
@@ -4785,7 +4840,7 @@ ${ink}${clear}`;
   }
   .root[data-theme="light"] .start { color: var(--fg); }
   .root[data-look="glass"] :is(.rail, .pill) .ib:not(.hero):not(.boost),
-  .root :is(.taste-cog, .ttabs button, .tbtn, .tgo, .tpop .pm, .taste-settings .menurow),
+  .root :is(.taste-cog, .ttabs button, .tbtn, .tgo, .tpop .pm, .taste-settings .menurow, .ob-choice),
   .root .taste-settings .choice:hover {
     background-image: var(--key-face);
     box-shadow: var(--key-raised);
@@ -4826,7 +4881,7 @@ ${ink}${clear}`;
   #panel .menurow .switch { margin-inline-start: auto; }
   .tastebox .grp { padding-top: calc(9px * var(--cs, 1)); }
   .tastebox .taste-nav { margin-bottom: calc(5px * var(--cs, 1)); }
-  .taste-settings .choice { min-height: calc(30px * var(--cs, 1)); }
+  .taste-settings :is(.choice, .menurow) { min-height: calc(17px * var(--cs, 1)); font-size: calc(10.5px * var(--ts, 1)); font-weight: 500; }
   .root :where(.menurow, .tdisc .chip) > .switch {
     width: calc(26px * var(--cs, 1)); height: calc(14px * var(--cs, 1));
     background: var(--key-well); box-shadow: var(--key-pressed);
@@ -4881,17 +4936,96 @@ ${ink}${clear}`;
     gap: calc(6px * var(--cs, 1));
     padding-inline: calc(8px * var(--cs, 1));
   }
+  .taste-settings .choice svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
   .taste-settings .choice > span:first-child { flex: 1; min-width: 0; white-space: normal; }
+
+  /* onboarding: one centred chooser before viewing, then a small tour callout
+     beside the real control (the one exception to "no panel over the video", DESIGN.md) */
+  .ob { position: fixed; inset: 0; z-index: 2147483647; }
+  .ob-scrim { position: absolute; inset: 0; background: transparent; }
+  .ob.choosing .ob-scrim { background: var(--scrim); }
+  .ob-card, .ob-call {
+    position: absolute; display: flex; flex-direction: column; color: var(--fg);
+    max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    border-radius: var(--r-pop); background: var(--menu, var(--card)); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
+  }
+  /* the tour is a guide: the wheel guide's one high-contrast style on every look and frame */
+  .root .ob-call { --muted: var(--guide-muted); background: var(--guide-bg); color: var(--guide-fg); box-shadow: var(--guide-shadow); text-shadow: none; }
+  .ob-card:focus, .ob-call:focus { outline: none; }
+  .ob-card {
+    left: 50%; top: 50%; transform: translate(-50%, -50%); animation: fade .2s var(--out);
+    width: min(calc(236px * var(--cs, 1)), calc(100vw - 32px)); gap: calc(6px * var(--cs, 1)); padding: calc(12px * var(--cs, 1));
+  }
+  .ob-card h2 { margin: 0; font-size: calc(14px * var(--ts, 1)); font-weight: 700; }
+  .ob-card > p, .ob-call p { margin: 0; color: var(--muted); font-size: calc(11px * var(--ts, 1)); line-height: 1.35; }
+  .ob-card > p#ob-intro { margin-bottom: calc(4px * var(--cs, 1)); }
+  .ob-choice {
+    display: flex; align-items: flex-start; gap: calc(9px * var(--cs, 1)); width: 100%; min-height: calc(40px * var(--cs, 1));
+    padding: calc(7px * var(--cs, 1)) calc(9px * var(--cs, 1)); border: 0; border-radius: var(--r-row);
+    background-color: var(--soft); color: var(--fg); text-align: left; cursor: pointer; font-size: calc(12.5px * var(--ts, 1)); transition: background-color .12s;
+  }
+  .ob-choice:hover { background-color: var(--hover); }
+  .root .ob-choice[data-mode="tailored"]:hover { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .4), hsl(var(--taste-end) / .35)); }
+  .root .ob-choice.warn { background-color: color-mix(in srgb, var(--warn) 16%, var(--soft)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+  .root .ob-choice.warn:hover { background-color: color-mix(in srgb, var(--warn) 26%, var(--soft)); }
+  .ob-choice.warn > svg { color: var(--warn); }
+  .ob-choice:disabled { opacity: .55; cursor: default; }
+  .ob.busy .ob-choice { cursor: progress; }
+  .ob-choice > svg { width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); flex: none; margin-top: calc(1px * var(--cs, 1)); }
+  .ob-txt { display: flex; flex-direction: column; gap: calc(2px * var(--cs, 1)); min-width: 0; }
+  .ob-name { display: flex; align-items: center; gap: calc(6px * var(--cs, 1)); font-weight: 700; }
+  .ob-desc { color: var(--muted); font-size: calc(11px * var(--ts, 1)); font-weight: 500; line-height: 1.3; }
+  .ob-note { color: var(--muted); font-size: calc(10px * var(--ts, 1)); font-weight: 500; line-height: 1.3; opacity: .9; }
+  .ob-beta {
+    display: inline-flex; align-items: center; gap: calc(3px * var(--cs, 1)); padding: 0 calc(6px * var(--cs, 1)) 0 calc(4px * var(--cs, 1));
+    border-radius: var(--r-pill); background: var(--soft); box-shadow: inset 0 0 0 1px var(--line);
+    font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .04em; line-height: 1.6;
+  }
+  .ob-beta svg { width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: var(--warn); }
+  .ob-err { color: var(--fg) !important; font-weight: 600; }
+  .ob-exit {
+    align-self: center; margin-top: calc(2px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1));
+    border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer;
+    font-size: calc(11.5px * var(--ts, 1)); font-weight: 600;
+  }
+  .ob-exit:hover { background: var(--hover); color: var(--fg); }
+  .ob-call {
+    width: max-content; max-width: min(calc(170px * var(--cs, 1)), calc(100vw - 16px)); gap: calc(4px * var(--cs, 1));
+    padding: calc(9px * var(--cs, 1)) calc(10px * var(--cs, 1)) calc(8px * var(--cs, 1)); animation: pop .22s var(--spring);
+  }
+  .ob-call.center { left: 50%; top: 50%; translate: -50% -50%; }
+  .ob-call h3 { margin: 0; font-size: calc(12.5px * var(--ts, 1)); font-weight: 700; }
+  .ob-count { color: var(--muted); font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .ob-call .ob-foot { font-size: calc(10px * var(--ts, 1)); }
+  .ob-actions { display: flex; justify-content: flex-end; gap: calc(4px * var(--cs, 1)); margin-top: calc(4px * var(--cs, 1)); }
+  .ob-act {
+    min-height: calc(24px * var(--cs, 1)); padding: 0 calc(10px * var(--cs, 1)); border: 0; border-radius: var(--r-pill);
+    background: transparent; box-shadow: inset 0 0 0 1px var(--guide-muted); color: var(--guide-fg); cursor: pointer; font-size: calc(11.5px * var(--ts, 1)); font-weight: 600;
+  }
+  .ob-act:hover { background: var(--soft); }
+  .ob-act.primary { background: var(--guide-fg); box-shadow: none; color: var(--ink); }
+  /* Algorithm manager step: your palette over the guide and on the ring */
+  .root .ob-call.hot {
+    background: linear-gradient(135deg, hsl(var(--taste-start) / .5), hsl(var(--taste-end) / .45)), var(--guide-bg);
+    box-shadow: var(--guide-shadow), inset 0 0 0 1px hsl(var(--taste-start) / .6);
+  }
+  .ob-call.hot h3::before { content: ""; display: inline-block; width: calc(7px * var(--cs, 1)); height: calc(7px * var(--cs, 1)); margin-right: calc(6px * var(--cs, 1)); border-radius: 50%; background: linear-gradient(135deg, hsl(var(--taste-start)), hsl(var(--taste-end))); vertical-align: middle; }
+  .ob-ring.hot { border-color: hsl(var(--taste-start)); box-shadow: var(--guide-ring-shadow), 0 0 calc(10px * var(--cs, 1)) hsl(var(--taste-end) / .6); }
+  .ob-ring {
+    position: absolute; border-radius: var(--r-pop); border: calc(1.5px * var(--cs, 1)) solid var(--guide-ring);
+    box-shadow: var(--guide-ring-shadow); pointer-events: none; animation: gring .35s var(--spring) both;
+  }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::after, svg * { transition: none !important; animation: none !important; }
   }`;
 
   const ui = (() => {
-    let host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
-    let tasteBtn, tastePop, tasteSettings;
+    let helpStep, host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
+    let tasteBtn, tastePop, tasteSettings, obAgain;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
-    let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl;
+    let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl, seekA, seekB;
     let glassOpacityRow, glassOpacityInput, glassOpacityOutput, overlayRow, resolutionRow;
     let syncDownload = () => {};
     let mainView, subView, subTitle, subList, subNote, speedValue, qualityValue, lookValue, skipRow, barRow, capRow, brightRow, tipsRow, guideRow, dlRow, themeRow, sizeMinus, sizePlus, sizeLabel;
@@ -4931,11 +5065,11 @@ ${ink}${clear}`;
       const h = rail.offsetHeight;
       const below = PILL_GAP + pill.offsetHeight;
       const hi = Math.max(8, innerHeight - h - below - 8);
-      return settings.tucked ? [8 - h - PILL_GAP, hi] : [8, hi];
+      return settings.tucked && !revealed ? [8 - h - PILL_GAP, hi] : [8, hi];
     }
     function place() {
       if (!rail || rail.hidden) return;
-      const pos = settings.pos ?? { h: 'left', x: MARGIN / innerWidth, y: 0.5 };
+      const pos = settings.pos ?? { h: 'left', x: MARGIN / innerWidth, y: 0.4 }; // default: left, a little above the middle
       const w = rail.offsetWidth; // layout size, ignores transforms
       const h = rail.offsetHeight;
       const x = clamp(pos.x * innerWidth, 8, Math.max(8, innerWidth - w - 8));
@@ -5035,7 +5169,9 @@ ${ink}${clear}`;
     function syncFeed() {
       if (!seg) return;
       const mode = feedNow();
-      if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = tasteBtn.hidden = mode !== 'tailored'; place(); }
+      if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = mode !== 'tailored'; place(); }
+      const tasteHide = mode !== 'tailored' && !tasteShown; // the tour shows it in any feed
+      if (tasteBtn.hidden !== tasteHide) { tasteBtn.hidden = tasteHide; place(); }
       const picked = String(mode === 'tailored' && (tailored.init(), tailored.isMarked(currentTweetId())));
       if (moreBtn.getAttribute('aria-pressed') !== picked) moreBtn.setAttribute('aria-pressed', picked);
       for (const b of seg.querySelectorAll('button')) {
@@ -5647,19 +5783,23 @@ ${ink}${clear}`;
       b.dotTimer = setTimeout(() => b.classList.remove('noted', 'flash'), 1400);
     }
     let lastBox = null;
+    let tasteShown = false; // the onboarding tour shows Algorithm manager in any feed, for its step
+    let revealed = false; // the onboarding tour shows folded or hidden controls for a while; saved layout is untouched
     function syncCollapsed() {
       if (!rail) return;
       const viewer = inViewer();
+      const collapsed = settings.collapsed && !revealed;
+      const tucked = settings.tucked && !revealed;
       rail.hidden = !viewer;
-      rail.classList.toggle('folded', settings.collapsed);
-      rail.classList.toggle('tucked', settings.tucked);
+      rail.classList.toggle('folded', collapsed);
+      rail.classList.toggle('tucked', tucked);
       pill.hidden = !viewer;
-      pill.classList.toggle('tucked', settings.tucked);
+      pill.classList.toggle('tucked', tucked);
       // hidden controls leave only the time (click: the folded strip) and power
-      tuckBtn.hidden = settings.tucked;
-      pillTime.hidden = !settings.tucked;
+      tuckBtn.hidden = tucked;
+      pillTime.hidden = !tucked;
       seekBar.hidden = !viewer || !settings.seekbar;
-      const box = settings.tucked ? 'pill' : settings.collapsed ? 'folded' : 'rail';
+      const box = tucked ? 'pill' : collapsed ? 'folded' : 'rail';
       if (box !== lastBox) { lastBox = box; closeAll(false); }
       place();
       requestAnimationFrame(syncFeed);
@@ -5732,6 +5872,7 @@ ${ink}${clear}`;
       overlayRow.setAttribute('aria-checked', String(settings.xOverlay));
       resolutionRow.setAttribute('aria-checked', String(settings.resolutionNotice));
       skipRow.setAttribute('aria-checked', String(settings.skipRepeats));
+      skipRow.hidden = feedNow() === 'tailored'; // Tailored: More discovery in Algorithm manager
       barRow.setAttribute('aria-checked', String(settings.seekbar));
       capRow.setAttribute('aria-checked', String(settings.capOn));
       brightRow.setAttribute('aria-checked', String(settings.capBright));
@@ -5787,10 +5928,10 @@ ${ink}${clear}`;
       const t = ok ? v.currentTime : 0;
       const cur = ok ? fmt(t) : '0:00';
       const dur = ok ? fmt(d) : '0:00';
-      for (const [a, b] of [[curEl, durEl], [pillCur, pillDur]]) {
+      for (const [a, b] of [[curEl, durEl], [pillCur, pillDur], [seekA, seekB]]) {
         if (a.textContent !== cur) a.textContent = cur;
         if (b.textContent !== dur) b.textContent = dur;
-        a.parentElement.classList.toggle('hrs', dur.length > 5); // 1:06:53 sets a smaller size
+        if (a !== seekA) a.parentElement.classList.toggle('hrs', dur.length > 5); // 1:06:53 sets a smaller size
       }
       if (seekBar.hidden) return;
       const p = ok ? t / d : 0;
@@ -5805,6 +5946,19 @@ ${ink}${clear}`;
     }
 
     // Menus open beside the controls, level with their button.
+    // The controller's band: rail (or folded bar / parked pill) plus the hide/power pill,
+    // at least 320 px tall so a folded rail still leaves menus room, kept on screen.
+    function band() {
+      const r = shown().getBoundingClientRect();
+      let top = r.top;
+      let bottom = r.bottom;
+      if (shown() !== pill && pill && !pill.hidden && pill.offsetHeight) bottom = Math.max(bottom, pill.getBoundingClientRect().bottom);
+      const min = Math.min(innerHeight - 16, 320);
+      if (bottom - top < min) { const mid = (top + bottom) / 2; top = mid - min / 2; bottom = mid + min / 2; }
+      if (bottom - top > innerHeight - 16) return { top: 8, bottom: innerHeight - 8 }; // a rail taller than the window: the window is the band
+      const shift = Math.max(0, 8 - top) - Math.max(0, bottom - (innerHeight - 8));
+      return { top: top + shift, bottom: bottom + shift };
+    }
     function placeMenus() {
       const settingsOpen = !!tasteSettings && !tasteSettings.hidden && !tastePop.hidden;
       const viewportWidth = document.documentElement.clientWidth || innerWidth;
@@ -5816,16 +5970,42 @@ ${ink}${clear}`;
       }
       tastePop?.toggleAttribute('data-paired', paired);
       tasteSettings?.toggleAttribute('data-paired', paired);
+      // Every menu opens beside the controls, inside their band (top of the rail to the
+      // bottom of the hide/power pill): never above or below the controller.
+      const bd = band();
       for (const [pop, button] of menus()) {
-        if (!pop || pop.hidden || !button) continue;
+        if (!pop || pop.hidden) continue;
         const rr = shown().getBoundingClientRect();
-        const b = button.getBoundingClientRect();
+        const half = pop === tastePop && paired;
+        let room = half ? (bd.bottom - bd.top - 8) / 2 : bd.bottom - bd.top;
+        if (pop === help) {
+          const right = rr.left + rr.width / 2 > innerWidth / 2;
+          const free = right ? rr.left - 18 : innerWidth - rr.right - 18;
+          pop.style.width = '';
+          pop.style.width = `${Math.min(pop.offsetWidth, Math.max(260, free))}px`; // its own width, or the room beside the controls
+        }
+        // A menu only a little taller than the band grows past it (up to the window)
+        // rather than scrolling a few pixels; a much taller one scrolls inside the band.
+        let lo = bd.top;
+        let hi = half ? bd.top + room : bd.bottom;
+        if (!half) {
+          pop.style.maxHeight = '';
+          const need = pop.offsetHeight;
+          if (need > room && need <= room + 56) {
+            room = Math.min(need, innerHeight - 16);
+            const mid = (bd.top + bd.bottom) / 2;
+            lo = clamp(mid - room / 2, 8, innerHeight - 8 - room);
+            hi = lo + room;
+          }
+        }
+        pop.style.maxHeight = `${room}px`;
         const right = rr.left + rr.width / 2 > innerWidth / 2;
         const left = right ? rr.left - pop.offsetWidth - 10 : rr.right + 10;
         const width = pop === tastePop ? viewportWidth : innerWidth;
         pop.style.left = `${clamp(left, 8, Math.max(8, width - pop.offsetWidth - 8))}px`;
-        const maxTop = pop === tastePop && paired ? innerHeight / 2 - pop.offsetHeight - 4 : innerHeight - pop.offsetHeight - 8;
-        pop.style.top = `${clamp(b.top + b.height / 2 - pop.offsetHeight / 2, 8, maxTop)}px`;
+        const b = (button ?? shown()).getBoundingClientRect();
+        const h = Math.min(pop.offsetHeight, room);
+        pop.style.top = `${clamp(pop === help ? lo : b.top + b.height / 2 - h / 2, lo, Math.max(lo, hi - h))}px`;
       }
       if (settingsOpen) {
         const left = tastePop.offsetLeft;
@@ -5835,12 +6015,15 @@ ${ink}${clear}`;
         const railOnRight = railRect.left + railRect.width / 2 > viewportWidth / 2;
         const side = railOnRight ? left - w - 8 : left + tastePop.offsetWidth + 8;
         tasteSettings.style.left = `${clamp(paired ? left : side, 8, Math.max(8, viewportWidth - w - 8))}px`;
-        tasteSettings.style.top = `${paired ? innerHeight / 2 + 4 : clamp(top, 8, innerHeight - tasteSettings.offsetHeight - 8)}px`;
+        const room = paired ? (bd.bottom - bd.top - 8) / 2 : innerHeight - top - 8;
+        tasteSettings.style.maxHeight = `${room}px`;
+        tasteSettings.style.top = `${paired ? bd.top + room + 8 : top}px`;
       }
     }
     function openMenu(pop, button) {
       closeAll(false);
       pop.hidden = false;
+      if (pop === help) { obAgain.setAttribute('aria-checked', String(!onboard.record().feedChosen)); dlRow.setAttribute('aria-checked', String(!!settings.download)); }
       if (pop === panel) { view = 'main'; mainView.hidden = false; subView.hidden = true; syncPanel(); }
       button?.setAttribute('aria-expanded', 'true');
       placeMenus();
@@ -5869,8 +6052,8 @@ ${ink}${clear}`;
     let introUntil = 0;
     let introTimer;
     const touring = () => performance.now() < introUntil;
-    function introGuide() {
-      if (!settings.guide || !live()) return;
+    function introGuide(force) {
+      if (!(settings.guide || force) || !live()) return; // force: Help's "Show wheel guide", even with the automatic one off
       const n = settings.tucked ? 1 : 4;
       introUntil = performance.now() + n * STEP;
       guideKey = '';
@@ -5881,13 +6064,13 @@ ${ink}${clear}`;
       if (!guide) return;
       const now = performance.now();
       const tour = help.hidden && now < introUntil + 350;
-      const on = (!help.hidden || tour) && live();
+      const on = tour && live() && !onboard.blocking(); // Help explains the wheel in words; the rings are only the start tour
       if (!on) { if (!guide.hidden) { guide.hidden = true; guideKey = ''; } return; }
       guide.classList.toggle('tour', tour);
       guide.classList.toggle('ending', tour && now >= introUntil);
       const targets = settings.tucked
-        ? [[pillTime, 'Seek', '↑ +1 s', '↓ −1 s']]
-        : [[playBtn, 'Speed', '↑ faster', '↓ slower'], [rail.querySelector('#next'), 'Like', '↑ like + previous', '↓ like + next'], [rail.querySelector('.time'), 'Seek', '↑ +1 s', '↓ −1 s'], [volBtn, 'Volume', '↑ louder', '↓ quieter']];
+        ? [[pillTime, 'Seek', `↑ +${stepLabel(settings.seekStep)}`, `↓ −${stepLabel(settings.seekStep)}`]]
+        : [[playBtn, 'Speed', '↑ faster', '↓ slower'], [rail.querySelector('#next'), 'Like', '↑ like + previous', '↓ like + next'], [rail.querySelector('.time'), 'Seek', `↑ +${stepLabel(settings.seekStep)}`, `↓ −${stepLabel(settings.seekStep)}`], [volBtn, 'Volume', '↑ louder', '↓ quieter']];
       const shown = targets.filter(([t]) => t && t.offsetWidth);
       const rects = shown.map(([t]) => t.getBoundingClientRect());
       const key = tour + rects.map((b) => `${Math.round(b.left)},${Math.round(b.top)}`).join('|');
@@ -5902,8 +6085,11 @@ ${ink}${clear}`;
       guide.replaceChildren(...shown.flatMap(([, name, up, dn], i) => {
         const b = rects[i];
         const size = Math.max(b.width, b.height) + 6;
+        const round = Math.abs(b.width - b.height) < 4; // a round button gets a circle; the time readout a rounded box
+        const rw = round ? size : b.width + 8;
+        const rh = round ? size : b.height + 6;
         const ring = el('div', { class: 'gring' });
-        Object.assign(ring.style, { left: `${b.left + b.width / 2 - size / 2}px`, top: `${b.top + b.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
+        Object.assign(ring.style, { left: `${b.left + b.width / 2 - rw / 2}px`, top: `${b.top + b.height / 2 - rh / 2}px`, width: `${rw}px`, height: `${rh}px`, borderRadius: round ? '50%' : `${Math.min(rw, rh) / 2.5}px` });
         const right = b.left + b.width / 2 < innerWidth / 2; // controls on the left: labels go right
         const call = el('div', { class: `gcall ${right ? 'r' : 'l'}` }, svg(P.wheel), el('b', {}, `Scroll ${name}`), el('span', { class: 'up' }, up), el('span', { class: 'dn' }, dn));
         call.style.setProperty('--gx', right ? '-10px' : '10px');
@@ -5915,15 +6101,6 @@ ${ink}${clear}`;
         else call.style.right = `${innerWidth - (b.left + b.width / 2 - size / 2 - 12)}px`;
         return [ring, call];
       }));
-      // help sits in the room beside the labels, never under them
-      const els = tour ? [] : [...guide.querySelectorAll('.gcall')];
-      if (!els.length) { help.style.left = help.style.maxWidth = ''; return; }
-      const calls = els.map((c) => c.getBoundingClientRect());
-      const m = 16;
-      const toRight = els[0].classList.contains('r'); // labels go right of the controls, help further right
-      const lo = toRight ? Math.max(...calls.map((c) => c.right)) + m : m;
-      const hi = toRight ? innerWidth - m : Math.min(...calls.map((c) => c.left)) - m;
-      Object.assign(help.style, { left: `${(lo + hi) / 2}px`, maxWidth: `${hi - lo}px` });
     }
     function toggle(name) {
       if (name !== 'help' && settings.tucked) toggleTucked(false);
@@ -5984,7 +6161,7 @@ ${ink}${clear}`;
       seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Feed' });
       segThumb = el('span', { class: 'thumb', 'aria-hidden': 'true' });
       seg.append(segThumb);
-      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic · X’s order', P.related], ['tailored', 'Tailored', 'Tailored · ranked on this device', P.chili], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
+      for (const [mode, label, tip, icon] of [['related', 'Algorithmic', 'Algorithmic · X’s order', P.related], ['tailored', 'Tailored (Beta)', 'Tailored (Beta) · ranked on this device   A', P.chili], ['creator', 'This creator’s videos', 'This creator’s videos   C', P.creator]]) {
         const b = el('button', { type: 'button', role: 'radio', 'data-mode': mode, 'data-tip': tip, 'aria-label': label, 'aria-checked': 'false' }, svg(icon));
         b.onclick = () => switchFeed(mode);
         seg.append(b);
@@ -6024,11 +6201,19 @@ ${ink}${clear}`;
 
       curEl = el('span', {}, '0:00');
       durEl = el('span', {}, '0:00');
-      const time = el('div', { class: 'time wtip', 'aria-hidden': 'true', 'data-tip': '±2 s' }, curEl, durEl);
+      const time = el('div', { class: 'time wtip', 'aria-hidden': 'true' }, curEl, durEl);
+      const syncStep = () => { if (helpStep) helpStep.textContent = `Skip ${stepLabel(settings.seekStep)} per notch`; const tip = `Wheel ±${stepLabel(settings.seekStep)} · click to change`; time.dataset.tip = tip; if (pillTime) pillTime.dataset.tip = `Wheel ±${stepLabel(settings.seekStep)}`; };
+      time.onclick = (e) => { // cycle the wheel skip: 2 s → 5 s → 15 s → 1 min → 10 min
+        e.stopPropagation();
+        settings.seekStep = SEEK_STEPS[(SEEK_STEPS.indexOf(settings.seekStep) + 1) % SEEK_STEPS.length];
+        saveSettings();
+        syncStep();
+        toast(`Wheel skip ±${stepLabel(settings.seekStep)}`, '', 'wheel');
+      };
       time.addEventListener('wheel', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 2 : -2);
+        seekBy(e.deltaY < 0 ? settings.seekStep : -settings.seekStep);
       }, { passive: false });
 
       volBtn = iconButton('vol', 'Volume', 'Volume', P.speaker, { 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'volpop' });
@@ -6055,9 +6240,12 @@ ${ink}${clear}`;
         bindDownload(moreBtn, true);
       } else {
         downloadBtn.onclick = downloadInUserscript;
-        wheelSteps(moreBtn, (direction, event) => { if (direction > 0 && settings.download) downloadInUserscript(event, true); });
+        wheelSteps(moreBtn, (direction, event) => { if (direction > 0) downloadInUserscript(event, true); }, () => settings.download);
       }
-      syncDownload = () => { downloadBtn.hidden = !settings.download; };
+      syncDownload = () => {
+        downloadBtn.hidden = !settings.download;
+        moreBtn.dataset.tip = settings.download ? moreTip : 'Super Like';
+      };
       syncDownload();
       clipActions.push(downloadBtn);
       rail.append(grip, seg, tasteBtn, sep(), ...clipActions, moreBtn, lessBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
@@ -6071,12 +6259,13 @@ ${ink}${clear}`;
       powerBtn.onclick = () => setPower(settings.off);
       pillCur = el('span', {}, '0:00');
       pillDur = el('span', {}, '0:00');
-      pillTime = el('button', { type: 'button', class: 'time wtip', id: 'pilltime', 'aria-label': 'Show the controls', 'data-tip': '±2 s' }, pillCur, pillDur);
+      pillTime = el('button', { type: 'button', class: 'time wtip', id: 'pilltime', 'aria-label': 'Show the controls' }, pillCur, pillDur);
+      syncStep();
       pillTime.onclick = () => toggleCollapsed(true);
       pillTime.addEventListener('wheel', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        seekBy(e.deltaY < 0 ? 2 : -2);
+        seekBy(e.deltaY < 0 ? settings.seekStep : -settings.seekStep);
       }, { passive: false });
       pill.append(tuckBtn, pillTime, powerBtn);
       makeDraggable(pill);
@@ -6155,7 +6344,7 @@ ${ink}${clear}`;
         syncPanel();
       };
       skipRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
-        svg(P.repeat), el('span', { class: 'mt' }, 'More discovery'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+        svg(P.repeat), el('span', { class: 'mt' }, 'Skip known repeats'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       skipRow.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); };
       barRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.line), el('span', { class: 'mt' }, 'Progress bar'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
@@ -6172,8 +6361,8 @@ ${ink}${clear}`;
       guideRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.wheel), el('span', { class: 'mt' }, 'Wheel guide on start'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       guideRow.onclick = () => { settings.guide = !settings.guide; saveSettings(); syncPanel(); };
-      // Download stays out of sight unless you switch it on (last row of the panel)
-      dlRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
+      // Download stays out of sight unless you switch it on (a switch in Help, with the other Help switches)
+      dlRow = el('button', { type: 'button', class: 'menurow', id: 'dl-switch', role: 'switch' },
         svg(P.download), el('span', { class: 'mt' }, 'Download button'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       dlRow.onclick = () => { settings.download = !settings.download; saveSettings(); syncPanel(); syncDownload(); place(); placeMenus(); }; // the rail grows or shrinks: move the hide button and menus with it
       themeRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
@@ -6210,7 +6399,7 @@ ${ink}${clear}`;
       mainView = el('div', {},
         menuRow(P.speed, 'Playback speed', speedValue, () => showView('speed')),
         menuRow(P.bars, 'Video quality', qualityValue, () => showView('quality')),
-        skipRow, barRow, overlayRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), themeRow, glassOpacityRow, sizeRow, keysRow, dlRow);
+        skipRow, barRow, overlayRow, capRow, brightRow, tipsRow, guideRow, menuRow(P.eye, 'Look', lookValue, () => showView('look')), themeRow, glassOpacityRow, sizeRow, keysRow);
       subTitle = el('span');
       const back = el('button', { type: 'button', class: 'back', 'aria-label': 'Back' }, svg(P.back), subTitle);
       back.onclick = () => showView('main');
@@ -6220,7 +6409,7 @@ ${ink}${clear}`;
       panel.append(mainView, subView);
       // ↑ ↓ move, → opens, ← goes back
       panel.addEventListener('keydown', (e) => {
-        const items = [...(view === 'main' ? mainView : subView).querySelectorAll(view === 'main' ? '.menurow' : '.back, .choice, .menurow:not([hidden])')];
+        const items = [...(view === 'main' ? mainView : subView).querySelectorAll(view === 'main' ? '.menurow:not([hidden])' : '.back, .choice, .menurow:not([hidden])')];
         const i = items.indexOf(origin(e));
         if (e.key === 'ArrowLeft' && view !== 'main') { e.preventDefault(); e.stopPropagation(); return showView('main'); }
         if (e.key === 'ArrowRight' && view === 'main' && i >= 0 && i < 2) { e.preventDefault(); e.stopPropagation(); return items[i].click(); }
@@ -6238,8 +6427,11 @@ ${ink}${clear}`;
       ghostEl = el('div', { class: 'ghost' });
       knobEl = el('div', { class: 'knob' });
       hoverTime = el('div', { class: 'hovertime' });
-      seekBar.append(el('div', { class: 'track' }, bufEl, ghostEl, fillEl, knobEl), hoverTime);
-      const ratioAt = (x) => clamp(x / innerWidth, 0, 1);
+      seekA = el('span', { class: 'end a', 'aria-hidden': 'true' }, '0:00');
+      seekB = el('span', { class: 'end b', 'aria-hidden': 'true' }, '0:00');
+      const track = el('div', { class: 'track' }, bufEl, ghostEl, fillEl, knobEl);
+      seekBar.append(seekA, track, seekB, hoverTime);
+      const ratioAt = (x) => { const r = track.getBoundingClientRect(); return r.width ? clamp((x - r.left) / r.width, 0, 1) : 0; };
       let seeking = false;
       seekBar.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
@@ -6255,62 +6447,98 @@ ${ink}${clear}`;
         const v = currentVideo();
         const d = v && isFinite(v.duration) ? v.duration : 0;
         hoverTime.textContent = fmt(ratioAt(e.clientX) * d);
-        hoverTime.style.left = `${clamp(e.clientX, 24, innerWidth - 24)}px`;
+        hoverTime.style.left = `${ratioAt(e.clientX) * 100}%`;
         ghostEl.style.width = `${ratioAt(e.clientX) * 100}%`;
         if (seeking && d) seekTo(ratioAt(e.clientX) * d);
       });
+      seekBar.addEventListener('wheel', (e) => { // like the time readout: ± the wheel skip
+        e.preventDefault();
+        e.stopPropagation();
+        seekBy(e.deltaY < 0 ? settings.seekStep : -settings.seekStep);
+      }, { passive: false });
       const endSeek = () => { seeking = false; seekBar.classList.remove('dragging'); };
       seekBar.addEventListener('pointerup', endSeek);
       seekBar.addEventListener('pointercancel', endSeek);
 
       // help
       help = el('div', { class: 'help', role: 'dialog', 'aria-label': 'Scroll mode help', hidden: '', tabindex: '-1' });
-      // laid out like the settings menu: a label on the left, the key or effect on the right
-      const keys = (k) => k.split('  ').map((x, i, a) => (x === '+' && i > 0 && i < a.length - 1 ? el('span', { class: 'plus' }, '+') : el('kbd', {}, x))); // "+  −": two keys; "Shift  +  X": a combination
-      const row = (icon, label, right) => el('div', { class: 'row' }, svg(icon), el('span', {}, label), el('span', {}, ...(typeof right === 'string' ? [right] : right)));
-      const part = (title, rows) => el('section', {}, el('div', { class: 'grp' }, title), ...rows.map(([i, l, r]) => row(i, l, r)));
-      const KEY_ICONS = { Space: P.play, '↑  ↓': P.down, '←  →': P.line, L: P.heart, B: P.mark, R: P.repost, T: P.talk, C: P.creator, '+  −': P.tailored, P: P.line, D: P.text, E: P.hide, H: P.keys, V: P.reel, 'Shift  +  X': P.power };
       const shortcuts = el('button', { class: 'menurow', type: 'button', role: 'switch', 'aria-checked': String(settings.shortcuts) },
-        svg(P.keys), el('span', { class: 'mt' }, 'Enable keyboard shortcuts'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
-      const helpFoot = el('p', { class: 'foot' });
+        svg(P.keys), el('span', { class: 'mt' }, 'Keyboard shortcuts'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      const helpFoot = el('span', { class: 'foot' });
       const syncShortcuts = () => {
         shortcuts.setAttribute('aria-checked', String(settings.shortcuts));
-        helpFoot.textContent = settings.shortcuts ? 'H, Esc or a click outside closes this' : 'Esc or a click outside closes this';
+        help.classList.toggle('nokeys', !settings.shortcuts); // keys shown faded while shortcuts are off
+        helpFoot.textContent = settings.shortcuts ? 'H or Esc closes' : 'Esc closes';
       };
       shortcuts.onclick = () => { settings.shortcuts = !settings.shortcuts; saveSettings(); syncShortcuts(); };
       syncShortcuts();
+      // Onboarding: start it now, or have it greet you on the next start
+      obAgain = el('button', { type: 'button', class: 'menurow', id: 'ob-again', role: 'switch', 'aria-checked': 'false' },
+        svg(P.reel), el('span', { class: 'mt' }, 'Onboarding on next start'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      obAgain.onclick = () => {
+        const on = onboard.nextStart(obAgain.getAttribute('aria-checked') !== 'true');
+        obAgain.setAttribute('aria-checked', String(on));
+      };
+      const obStart = el('button', { type: 'button', class: 'menurow', id: 'ob-start' }, svg(P.play), el('span', { class: 'mt' }, 'Start onboarding'));
+      obStart.onclick = () => { closeAll(false); onboard.open('replay'); };
+      // Help: a strip of actions and switches, then six cards. Each row is how (keys, wheel
+      // spot or gesture) → what happens, so nothing needs a second line to make sense.
+      const K = (...ks) => ks.map((k) => el('kbd', {}, k));
+      helpStep = el('span', {}, '');
+      syncStep();
+      const W = (where) => [el('span', { class: 'how wheel' }, svg(P.wheel), `scroll ${where}`)];
+      const T = (what, icon) => [el('span', { class: 'how' }, ...(icon ? [svg(icon)] : []), what)];
+      const card = (icon, title, rows) => el('section', { class: 'hcard' },
+        el('h3', {}, svg(icon), title),
+        ...rows.flatMap(([how, what]) => [el('span', { class: 'hk' }, ...how), el('span', { class: 'hw' }, what)]));
       help.append(
-        el('header', {}, el('h2', {}, 'Scroll mode'), el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
-        el('div', { class: 'cols' },
-          el('div', {}, shortcuts, part('Keyboard shortcuts', KEYS.map(([k, what]) => [KEY_ICONS[k] ?? P.keys, what, keys(k)]))),
-          el('div', {},
-            part('Scroll wheel', [
-              [P.down, 'On the video', 'One video per flick'],
-              [P.play, 'On play', 'Faster ↑ · slower ↓'],
-              [P.heart, 'On next', 'Like, then move'],
-              [P.line, 'On the time', '1 second per notch'],
-              [P.speaker, 'On the speaker', 'Volume ±1%'],
-            ]),
-            part('Feeds', [
-              [P.related, 'Algorithmic', 'X picks videos like this'],
-              [P.chili, 'Tailored', 'X’s videos re-ranked here by your Super Likes (+) and Less (−)'],
-              [P.creator, 'Creator', 'This account’s feed, then back'],
-              [P.repeat, 'More discovery', 'On: moves back or skips recognized repeats. Off: filters known queue duplicates.'],
-            ]),
-            part('Caption box', [
-              [P.text, 'Top bar', 'Drag to move'],
-              [P.text, 'Click the text', 'Expand or fold'],
-              [P.expand, 'Edges · corner', 'Drag to resize, double-click resets'],
-              [P.pin, 'Pin', 'Stays on screen'],
-              [P.reel, '#tag · @user', 'Opens a new tab'],
-            ]),
-            part('Controls', [
-              [P.minimize, 'Fold', 'Only the essentials'],
-              [P.hide, 'Hide', 'Leaves time and power'],
-              [P.line, 'Time, when hidden', 'Click to bring back'],
-              [P.power, 'Power on or off', 'Controls off, X’s own viewer'],
-            ]))),
-        helpFoot);
+        el('header', {}, el('h2', {}, 'Scroll mode'), helpFoot, el('span', { class: 'ver' }, `X Vibe Scroll ${VERSION}`)),
+        el('div', { class: 'hbar' }, obStart, obAgain, shortcuts, dlRow),
+        el('div', { class: 'hgrid' },
+          card(P.down, 'Browse', [
+            [W('video'), 'Next / Previous, one per flick'],
+            [K('↓', '↑'), 'Next / Previous video'],
+            [T('Drag'), 'Up: Next · Down: Previous'],
+            [K('V'), 'Open / Close Scroll mode'],
+          ]),
+          card(P.play, 'Playback', [
+            [K('Space'), 'Play / Pause'],
+            [K('←', '→'), 'Back / Forward 5 s'],
+            [W('time / bar'), helpStep],
+            [T('Click time'), 'Change the skip: 2 s up to 10 min'],
+            [W('play'), 'Faster / Slower'],
+            [W('speaker'), 'Volume, 1% per notch'],
+          ]),
+          card(P.heart, 'React', [
+            [[...T('', P.heart), ...K('L')], 'Like'],
+            [[...T('', P.mark), ...K('B')], 'Bookmark'],
+            [[...T('', P.repost), ...K('R')], 'Repost'],
+            [[...T('', P.talk), ...K('T')], 'Comments'],
+            [W('next'), 'Like, then Next ↓ / Previous ↑'],
+          ]),
+          card(P.related, 'Feeds', [
+            [[...T('Algorithmic', P.related), ...K('C')], 'X’s picks for this video'],
+            [[...T('Tailored', P.chili), ...K('A')], 'Your own algo feed, in your browser (Beta)'],
+            [[...T('', P.more), ...K('+', '−')], 'Super Like / Less like this'],
+            [[...T('Creator', P.creator), ...K('C')], 'Their videos, then back'],
+            [T('Repeats', P.repeat), 'Seen videos are skipped'],
+          ]),
+          card(P.text, 'Caption box', [
+            [K('D'), 'Show / Hide'],
+            [T('Top bar'), 'Drag to move'],
+            [T('Edges'), 'Drag to resize, double-click resets'],
+            [T('Text'), 'Click to Expand / Fold'],
+            [T('Pin'), 'Stays up with comments open'],
+            [T('#tag @user'), 'Opens in a new tab'],
+          ]),
+          card(P.cog, 'Controls', [
+            [K('E'), 'Hide all but time and power'],
+            [T('Hidden time'), 'Click to show the controls'],
+            [T('Fold'), 'Main buttons only'],
+            [K('P'), 'Progress bar On / Off'],
+            [K('⇧ X'), 'Controls off (or ⏻), feed stays'],
+            [K('H'), 'This help'],
+          ])));
 
       toastEl = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: '' });
       clipSource = el('div', { class: 'toast clip-source', role: 'status', hidden: '' },
@@ -6543,7 +6771,7 @@ ${ink}${clear}`;
 
     const TOAST_ICON = {
       repeat: P.repeat, brain: P.brain, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
-      related: P.related, creator: P.creator, line: P.line, tailored: P.tailored, more: P.more, less: P.less, download: P.download, search: P.search,
+      related: P.related, creator: P.creator, line: P.line, tailored: P.tailored, more: P.more, less: P.less, download: P.download, search: P.search, wheel: P.wheel,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
     // Start button placement.
@@ -6791,6 +7019,29 @@ ${ink}${clear}`;
       pulse,
       toggle,
       closeAll,
+      // onboarding: our shadow layer, the real controls its tour points at, and help to return to
+      layer: () => wrap,
+      anchor(name) {
+        if (!rail || rail.hidden) return null;
+        if (name === 'feed') return seg;
+        if (name === 'taste') return tasteBtn.hidden ? null : tasteBtn;
+        if (name === 'settings') return cogBtn;
+        if (name === 'feedButton') return seg.querySelector('[aria-checked="true"]') ?? seg.querySelector('button');
+        if (name === 'feedButton:tailored') return settings.collapsed && !revealed ? null : seg.querySelector('[data-mode="tailored"]');
+        return null;
+      },
+      showTaste(on) { if (tasteShown !== on) { tasteShown = on; syncFeed(); } },
+      reveal(on) {
+        if (revealed === on || !rail) return;
+        revealed = on;
+        syncCollapsed();
+        if (on) { rail.classList.remove('idle'); pill.classList.remove('idle'); }
+      },
+      endIntro() { introUntil = 0; clearTimeout(introTimer); },
+      openHelp(focusId) {
+        if (help.hidden) openMenu(help, null);
+        help.querySelector(`#${focusId}`)?.focus({ preventScroll: true });
+      },
       nearControls: (x, y) => (settings.tucked ? nearBox(pill, x, y) : nearBox(rail, x, y) || nearBox(pill, x, y)),
       anyOpen: () => !!panel && menus().some(([pop]) => !pop.hidden),
       owns: (n) => !!root && n instanceof Node && root.contains(n), // events on window have no node
@@ -6812,7 +7063,7 @@ ${ink}${clear}`;
       },
       // fade when idle, unless paused or a menu is open
       setIdle(idle) {
-        const on = idle && !settings.off && !ui.anyOpen() && !wrap?.classList.contains('paused') && !touring();
+        const on = idle && !settings.off && !ui.anyOpen() && !wrap?.classList.contains('paused') && !touring() && !onboard.blocking();
         rail?.classList.toggle('idle', on);
         pill?.classList.toggle('idle', on);
       },
@@ -6824,6 +7075,407 @@ ${ink}${clear}`;
     if (detail) warn(text, '-', detail);
     ui.showToast(text, icon ?? (detail ? 'warn' : ''));
   }
+
+  // Onboarding (docs/ONBOARDING.md): on the first active viewer entry, choose a
+  // feed, then an optional three-step tour of the controls. Help replays both.
+  // Completion lives in its own x.com localStorage key, per browser profile:
+  // { version: 1, feedChosen: true, tour: 'completed' | 'skipped' | 'pending' }.
+  // Anything else (missing, corrupt, unreadable) means not done yet.
+  // <onboarding>
+  const ONBOARD_KEY = 'x-vibe-scroll:onboarding';
+  const ONBOARD_TOURS = ['completed', 'skipped', 'pending'];
+  function onboardParse(raw) {
+    try {
+      const r = JSON.parse(raw);
+      if (r?.version === 1 && r.feedChosen === true) return { feedChosen: true, tour: ONBOARD_TOURS.includes(r.tour) ? r.tour : 'pending' };
+    } catch { /* corrupt: not done */ }
+    return { feedChosen: false, tour: 'pending' };
+  }
+  // The lifecycle, free of the DOM: idle → choosing → selecting → touring(step) → idle.
+  // A run is 'auto' (first entry), 'choose' (Help: chooser only) or 'replay'
+  // (Help: chooser and tour). Every run has a token; a callback from an older
+  // run (closed, powered off, left the viewer, replaced) is ignored.
+  function createOnboarding(env) {
+    let state = 'idle';
+    let run = null;
+    let token = 0;
+    let rec = env.load();
+    let shownThisVisit = false; // the automatic chooser comes at most once per viewer visit
+    let before = null; // the record Help's next-start switch replaced
+    const save = (patch) => { rec = { ...rec, ...patch }; env.save(rec); }; // the memory copy holds if storage fails
+    function begin(kind) {
+      run = { kind, token: ++token, step: -1 };
+      state = 'choosing';
+      env.show(run);
+      return true;
+    }
+    function end(why) {
+      const r = run;
+      state = 'idle';
+      run = null;
+      token++;
+      env.hide(r, why);
+    }
+    const ob = {
+      get state() { return state; },
+      get run() { return run; },
+      record: () => ({ ...rec }),
+      blocking: () => state !== 'idle',
+      // Each tick while the viewer is on: open the chooser if no feed was ever chosen here.
+      auto() {
+        if (state !== 'idle' || shownThisVisit || rec.feedChosen) return false;
+        const now = env.load(); // another tab may have finished it
+        if (now.feedChosen) { rec = now; return false; }
+        shownThisVisit = true;
+        return begin('auto');
+      },
+      leftViewer() {
+        shownThisVisit = false;
+        if (state !== 'idle') end('exit');
+      },
+      open(kind) {
+        if (state !== 'idle') end('replaced');
+        return begin(kind);
+      },
+      // quiet: chosen without the tour (a click outside the first-run chooser takes Algorithmic)
+      async choose(mode, quiet = false) {
+        if (state !== 'choosing' || !env.canChoose(mode)) return false; // one transition per choice
+        state = 'selecting';
+        const t = run.token;
+        env.busy(true);
+        let ok = false;
+        try { ok = await env.switchFeed(mode); } catch { ok = false; }
+        if (t !== token) return false;
+        env.busy(false);
+        if (!ok) { state = 'choosing'; env.failed(); return false; }
+        save({ feedChosen: true, ...(run.kind === 'auto' && { tour: quiet ? 'skipped' : 'pending' }) });
+        if (run.kind === 'choose' || quiet) { end('chosen'); return true; }
+        state = 'touring';
+        run.step = 0;
+        env.step(run);
+        return true;
+      },
+      // A click outside the chooser: first run goes ahead with Algorithmic; from Help it returns there.
+      outside() {
+        if (state !== 'choosing') return false;
+        if (run.kind === 'auto') return ob.choose('related', true);
+        end('dismissed');
+        return true;
+      },
+      // "No controller": counts as chosen (no tour), then the controls power off.
+      plain() {
+        if (state !== 'choosing') return false;
+        save({ feedChosen: true, ...(run.kind === 'auto' && { tour: 'skipped' }) });
+        end('plain');
+        env.plain();
+        return true;
+      },
+      next() {
+        if (state !== 'touring') return;
+        if (run.step >= 2) return ob.done();
+        run.step++;
+        env.step(run);
+      },
+      done() { if (state === 'touring') { save({ tour: 'completed' }); end('toured'); } },
+      skip() { if (state === 'touring') { if (run.kind === 'auto') save({ tour: 'skipped' }); end('skipped'); } }, // Return from a replay keeps the earlier status
+      // Escape or Close: the chooser leaves without a choice; the tour is skipped.
+      dismiss() {
+        if (state === 'choosing') end('dismissed');
+        else ob.skip();
+      },
+      cancel(why) { if (state !== 'idle') end(why); },
+      // Help's "Onboarding on next start": on forgets completion (the chooser comes back at the
+      // next viewer entry, not now); off puts back what this page had, if a feed was ever chosen.
+      nextStart(on) {
+        if (on && rec.feedChosen) { before = rec; rec = { feedChosen: false, tour: 'pending' }; env.clear(); shownThisVisit = true; }
+        else if (!on && !rec.feedChosen && before) { rec = before; before = null; env.save(rec); }
+        return !rec.feedChosen;
+      },
+      // Another tab wrote the key: a finished record suppresses a pending automatic opening.
+      storage() {
+        const now = env.load();
+        if (now.feedChosen) rec = { ...rec, ...now };
+      },
+    };
+    return ob;
+  }
+  // </onboarding>
+
+  // The chooser and tour on screen: a layer in our shadow root that owns
+  // input, focus and playback while it is open.
+  const onboardView = (() => {
+    let layer, card, call, ring, err, exitBtn, creatorNa, callCount, callTitle, callBody, callWhere, callFoot, skipBtn, nextBtn;
+    const choices = {};
+    let held = null; // { clip, playing } while onboarding holds playback
+    let inertWas = null; // #react-root's inert before we set it
+    let backTo = ''; // the Help row that started a replay
+    let placeKey = '';
+    let pressAt = null; // where a press on the backdrop started
+    const el = (tag, attrs = {}, ...children) => {
+      const n = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      n.append(...children);
+      return n;
+    };
+    const STEPS = [
+      () => ({ anchor: 'feed', title: 'Change your feed', body: 'Switch feeds anytime here.', where: 'The feed switch is at the top of the controls.' }),
+      () => ({
+        anchor: 'taste', hot: true, title: 'Algorithm manager',
+        body: `Your feed’s control room: steer your taste, discovery and filters.${feedNow() === 'tailored' ? '' : ' It appears when you switch to Tailored.'}`,
+        where: 'Algorithm manager sits under the feed switch, in the Tailored feed.',
+      }),
+      () => ({
+        anchor: 'settings', title: 'Settings and help',
+        body: `Change appearance and controls here. Open Help & shortcuts here anytime.${settings.shortcuts ? ' Press H for Help.' : ''}`,
+        where: 'Controls → Settings (cog) → Help & shortcuts.',
+        foot: 'Start it again anytime: Help & shortcuts → Start onboarding.',
+      }),
+    ];
+    const reactRoot = () => document.getElementById('react-root');
+    const shadow = () => layer?.getRootNode();
+    const box = () => (onboard.state === 'touring' ? call : card);
+    const focusables = () => [...box().querySelectorAll('button:not([disabled])')];
+    const isInside = (e) => !!layer && e.composedPath().includes(layer);
+
+    function build() {
+      const choice = (mode, icon, name, desc, ...extra) => {
+        const nameId = `ob-n-${mode}`;
+        const ids = [`ob-d-${mode}`, ...extra.map((x) => x.id)].join(' ');
+        const b = el('button', { type: 'button', class: 'ob-choice', 'data-mode': mode, 'aria-labelledby': nameId, 'aria-describedby': ids },
+          svg(icon),
+          el('span', { class: 'ob-txt' }, el('span', { class: 'ob-name', id: nameId }, ...name), el('span', { class: 'ob-desc', id: `ob-d-${mode}` }, desc), ...extra));
+        b.onclick = () => onboard.choose(mode);
+        choices[mode] = b;
+        return b;
+      };
+      creatorNa = el('span', { class: 'ob-note', id: 'ob-na', hidden: '' }, 'Not available: this video’s creator wasn’t found.');
+      // not a feed: the controls go off and X's own viewer is left as it is
+      const plainBtn = el('button', { type: 'button', class: 'ob-choice warn', 'data-mode': 'plain', 'aria-labelledby': 'ob-n-plain', 'aria-describedby': 'ob-d-plain' },
+        svg(P.power), el('span', { class: 'ob-txt' }, el('span', { class: 'ob-name', id: 'ob-n-plain' }, 'No controller'), el('span', { class: 'ob-desc', id: 'ob-d-plain' }, 'Just the normal X feed.')));
+      plainBtn.onclick = () => onboard.plain();
+      choices.plain = plainBtn;
+      err = el('p', { class: 'ob-err', role: 'alert', hidden: '' });
+      exitBtn = el('button', { type: 'button', class: 'ob-exit' });
+      exitBtn.onclick = () => onboard.dismiss();
+      card = el('div', { class: 'ob-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ob-title', 'aria-describedby': 'ob-intro', tabindex: '-1' },
+        el('h2', { id: 'ob-title' }, 'Choose your feed'),
+        el('p', { id: 'ob-intro' }, 'Start with a feed. You can change it anytime using the feed switch.'),
+        choice('related', P.related, ['Algorithmic'], 'X’s own recommendations for the video you opened.'),
+        choice('tailored', P.chili, ['Tailored', el('span', { class: 'ob-beta' }, svg(P.stars), 'Beta')], 'Your own algorithm, tuned by what you like.',
+          el('span', { class: 'ob-note', id: 'ob-private' }, 'Ranked privately in your browser.')),
+        choice('creator', P.creator, ['Creator'], 'Videos from the current creator until the feed ends, then back to Algorithmic.', creatorNa),
+        plainBtn,
+        err, exitBtn);
+      callCount = el('div', { class: 'ob-count' });
+      callTitle = el('h3', { id: 'ob-ct' });
+      callBody = el('p', { id: 'ob-cb' });
+      callWhere = el('p', { class: 'ob-where', hidden: '' });
+      callFoot = el('p', { class: 'ob-foot', hidden: '' });
+      skipBtn = el('button', { type: 'button', class: 'ob-act' }, 'Skip tour');
+      skipBtn.onclick = () => onboard.skip();
+      nextBtn = el('button', { type: 'button', class: 'ob-act primary' }, 'Next');
+      nextBtn.onclick = () => onboard.next();
+      call = el('div', { class: 'ob-call', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ob-ct', 'aria-describedby': 'ob-cb', tabindex: '-1', hidden: '' },
+        callCount, callTitle, callBody, callWhere, callFoot, el('div', { class: 'ob-actions' }, skipBtn, nextBtn));
+      ring = el('div', { class: 'ob-ring', 'aria-hidden': 'true', hidden: '' });
+      layer = el('div', { class: 'ob', hidden: '' }, el('div', { class: 'ob-scrim' }), ring, card, call);
+      addEventListener('resize', () => { placeKey = ''; sync(); });
+    }
+    function syncCreator() {
+      const ok = !!currentPost();
+      choices.creator.disabled = !ok;
+      creatorNa.hidden = ok;
+    }
+    // Hold playback: pause now, and every feed video X tries to start meanwhile.
+    function pauseFeed() { for (const v of feedVideos()) if (!v.paused) v.pause(); }
+    function holdPlay(e) {
+      if (onboard.blocking() && e.target instanceof HTMLVideoElement && feedEl()?.contains(e.target)) e.target.pause();
+    }
+    function show(run) {
+      if (!layer) build();
+      const wrapEl = ui.layer();
+      if (!wrapEl) return;
+      if (layer.parentNode !== wrapEl) wrapEl.append(layer);
+      const v = currentVideo();
+      held = { clip: currentTweetId(), playing: run.kind === 'auto' || !!(v && !v.paused) }; // on entry X autoplays: that is the intent
+      pauseFeed();
+      backTo = run.kind === 'auto' ? '' : 'ob-start';
+      ui.endIntro();
+      ui.closeAll(false);
+      const rr = reactRoot();
+      if (rr && inertWas === null) { inertWas = rr.hasAttribute('inert'); rr.inert = true; }
+      layer.classList.add('choosing');
+      ring.hidden = call.hidden = true;
+      card.hidden = false;
+      err.hidden = true;
+      busy(false);
+      exitBtn.textContent = run.kind === 'auto' ? 'Close Scroll mode' : 'Return to Help';
+      skipBtn.textContent = run.kind === 'auto' ? 'Skip tour' : 'Return';
+      syncCreator();
+      layer.hidden = false;
+      card.scrollTop = 0;
+      card.focus({ preventScroll: true });
+    }
+    function busy(on) {
+      for (const b of Object.values(choices)) b.toggleAttribute('aria-busy', on);
+      layer?.classList.toggle('busy', on);
+    }
+    function failed() {
+      err.textContent = 'Couldn’t switch to that feed. Try again.';
+      err.hidden = false;
+      syncCreator();
+    }
+    function step(run) {
+      const s = STEPS[run.step]();
+      layer.classList.remove('choosing');
+      card.hidden = true;
+      call.hidden = false;
+      ui.reveal(true);
+      ui.showTaste(s.anchor === 'taste');
+      callCount.textContent = `${run.step + 1} of ${STEPS.length}`;
+      callTitle.textContent = s.title;
+      callBody.textContent = s.body;
+      callWhere.textContent = s.where;
+      callFoot.textContent = s.foot ?? '';
+      callFoot.hidden = !s.foot;
+      nextBtn.textContent = run.step === STEPS.length - 1 ? 'Done' : 'Next';
+      call.dataset.anchor = s.anchor;
+      call.classList.toggle('hot', !!s.hot);
+      ring.classList.toggle('hot', !!s.hot);
+      const [, start, end] = TOKENS.tastePalettes[settings.tastePalette] ?? TOKENS.tastePalettes.neon; // the palette you picked in Algorithm manager
+      call.style.setProperty('--taste-start', start);
+      call.style.setProperty('--taste-end', end);
+      placeKey = '';
+      place();
+      nextBtn.focus({ preventScroll: true });
+    }
+    // The callout sits beside its control, on the open side; with no control to
+    // point at, it goes to the middle and names where the control is.
+    function place() {
+      if (call.hidden) return;
+      const target = ui.anchor(call.dataset.anchor);
+      const r = target?.offsetWidth ? target.getBoundingClientRect() : null;
+      const key = r ? `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${innerWidth},${innerHeight}` : `c${innerWidth},${innerHeight}`;
+      if (key === placeKey) return;
+      placeKey = key;
+      const w = call.offsetWidth;
+      const h = call.offsetHeight;
+      const right = r && r.left + r.width / 2 < innerWidth / 2;
+      const x = r && (right ? r.right + 14 : r.left - 14 - w);
+      const fits = r && x >= 8 && x + w <= innerWidth - 8;
+      call.classList.toggle('center', !fits);
+      callWhere.hidden = !!fits;
+      ring.hidden = !fits;
+      if (!fits) { call.style.left = call.style.top = ''; return; }
+      call.style.left = `${x}px`;
+      call.style.top = `${clamp(r.top + r.height / 2 - h / 2, 8, Math.max(8, innerHeight - h - 8))}px`;
+      const pad = 4;
+      Object.assign(ring.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
+    }
+    function hide(run, why) {
+      if (!layer) return;
+      layer.hidden = true;
+      layer.classList.remove('choosing', 'busy');
+      ui.reveal(false);
+      ui.showTaste(false);
+      const rr = reactRoot();
+      if (rr && inertWas !== null) { rr.inert = inertWas; inertWas = null; }
+      const h = held;
+      held = null;
+      if (why === 'replaced' || why === 'exit' || why === 'power') return;
+      if (why === 'dismissed') {
+        if (run?.kind === 'auto') return close(); // leave the viewer; the chooser comes back next time
+        return ui.openHelp(backTo);
+      }
+      if (run?.kind === 'replay' && (why === 'skipped' || why === 'toured')) return ui.openHelp(backTo); // Return / Done: back where it started
+      // chosen, toured or skipped: carry on watching, focus on the feed switch
+      if (h?.playing && live() && currentTweetId() === h.clip) {
+        const v = currentVideo();
+        const vids = slideOf(v)?.querySelectorAll('video');
+        for (const x of vids?.length ? vids : [v]) x?.play().catch(() => {});
+      }
+      ui.anchor('feedButton')?.focus({ preventScroll: true });
+    }
+    // Called each tick: keep the video held, the creator choice current and the callout placed.
+    function sync() {
+      if (!onboard.blocking()) return;
+      pauseFeed();
+      if (onboard.state === 'choosing') syncCreator();
+      if (onboard.state === 'touring') place();
+    }
+    function moveFocus(d) {
+      const list = focusables();
+      if (!list.length) return box().focus({ preventScroll: true });
+      const i = list.indexOf(shadow()?.activeElement);
+      list[i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length].focus({ preventScroll: true });
+    }
+    // Registered before every other listener (see the top of the script).
+    function guard(e) {
+      if (!onboard.blocking()) return;
+      const inside = isInside(e);
+      if (e.type === 'focusin') {
+        if (!inside) box().focus({ preventScroll: true });
+        return;
+      }
+      if (e.type === 'keyup' || e.type === 'keypress') return e.stopImmediatePropagation(); // Space still clicks the focused button
+      if (e.type === 'keydown') {
+        e.stopImmediatePropagation();
+        const t = e.composedPath()[0];
+        if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) onboard.dismiss(); return; }
+        if (e.key === 'Tab') { e.preventDefault(); return moveFocus(e.shiftKey ? -1 : 1); }
+        if (inside && (e.key === 'Enter' || e.key === ' ') && t instanceof Element && t.closest('button')) return; // activates it
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) { e.preventDefault(); return moveFocus(e.key === 'ArrowDown' ? 1 : -1); }
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && typeof e.key === 'string' && (e.key.length === 1 || /^(Arrow|Page|Home|End|Enter)/.test(e.key))) e.preventDefault();
+        return;
+      }
+      if (e.type === 'wheel') {
+        e.stopImmediatePropagation();
+        const t = e.composedPath()[0];
+        if (!(inside && t instanceof Element && t.closest('.ob-card, .ob-call'))) e.preventDefault(); // only our own box scrolls
+        return;
+      }
+      if (inside) {
+        // pointer and clicks reach our buttons; a press on the empty backdrop never takes focus away
+        const onBox = e.composedPath().some((n) => n === card || n === call);
+        if ((e.type === 'pointerdown' || e.type === 'mousedown') && !onBox) e.preventDefault();
+        if (e.type === 'pointerdown') pressAt = onBox ? null : [e.clientX, e.clientY];
+        // a plain click on the backdrop (not the end of a drag) answers the chooser
+        if (e.type === 'click' && !onBox && e.button === 0 && pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) < 8 && onboard.state === 'choosing') onboard.outside();
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    return { show, hide, step, busy, failed, sync, guard, holdPlay };
+  })();
+
+  const onboard = createOnboarding({
+    load() {
+      try { return onboardParse(localStorage.getItem(ONBOARD_KEY)); } catch { return onboardParse(null); }
+    },
+    clear() {
+      try { localStorage.removeItem(ONBOARD_KEY); } catch { /* storage unavailable */ }
+    },
+    save(r) {
+      try { localStorage.setItem(ONBOARD_KEY, JSON.stringify({ version: 1, feedChosen: r.feedChosen, tour: r.tour })); } catch { /* storage unavailable: kept for this page */ }
+    },
+    canChoose: (mode) => FEEDS.includes(mode) && (mode !== 'creator' || !!currentPost()),
+    // The feed switch's own path; a feed change hops through the post, so wait for it to land.
+    switchFeed: (mode) => new Promise((resolve) => {
+      if (!switchFeed(mode)) return resolve(false);
+      setTimeout(() => resolve(true), hopping() ? 200 : 0);
+    }),
+    show: (run) => onboardView.show(run),
+    hide: (run, why) => onboardView.hide(run, why),
+    step: (run) => onboardView.step(run),
+    busy: (on) => onboardView.busy(on),
+    failed: () => onboardView.failed(),
+    plain() {
+      if (feedNow() !== 'related') switchFeed('related');
+      setPower(false);
+    },
+  });
+  addEventListener('storage', (e) => { if (e.key === ONBOARD_KEY || e.key === null) onboard.storage(); });
 
   // Controls fade after 2.2 s without input.
   let idleTimer;
@@ -6869,7 +7521,10 @@ ${ink}${clear}`;
     ui.syncClipSource();
     ui.syncResolution();
     if (now) syncComments();
-    if (now && !wasInViewer) { if (!settings.off) keepXUiHidden(); wake(); ui.introGuide(); toggleComments(false); }
+    if (now && !settings.off) onboard.auto(); // first active entry: choose a feed (the wheel guide waits)
+    else if (!now && wasInViewer) onboard.leftViewer();
+    if (now && !wasInViewer) { if (!settings.off) keepXUiHidden(); wake(); if (!onboard.blocking()) ui.introGuide(); toggleComments(false); }
+    onboardView.sync();
     if (wasInViewer && !now) {
       xUiGuard(false);
       // Left the feed: refresh the width now and while X re-lays out the page.
