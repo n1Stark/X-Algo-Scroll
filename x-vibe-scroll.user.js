@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.116
+// @version      1.0.117
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -109,7 +109,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.116'; // keep in step with @version
+  const VERSION = '1.0.117'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -5327,6 +5327,9 @@ ${ink}${clear}`;
     //   Searching: what Tailored is looking for on X now
     function renderTaste(live) {
       if (!tastePop) return;
+      const keep = tastePop.dataset.tab === tasteTab ? tastePop.scrollTop : 0; // a redraw keeps your place in a long list; a new tab starts at the top
+      tastePop.dataset.tab = tasteTab;
+      queueMicrotask(() => { tastePop.scrollTop = keep; });
       adjustTasteWheel = null;
       tailored.init();
       const redraw = () => { renderTaste(); placeMenus(); };
@@ -5987,6 +5990,7 @@ ${ink}${clear}`;
         if (!pop || pop.hidden) continue;
         const rr = shown().getBoundingClientRect();
         const half = pop === tastePop && paired;
+        const keep = pop.scrollTop; // measuring drops max-height for a moment, which resets the scroll
         let room = half ? (bd.bottom - bd.top - 8) / 2 : bd.bottom - bd.top;
         if (pop === help) {
           const right = rr.left + rr.width / 2 > innerWidth / 2;
@@ -6009,6 +6013,7 @@ ${ink}${clear}`;
           }
         }
         pop.style.maxHeight = `${room}px`;
+        pop.scrollTop = keep;
         const right = rr.left + rr.width / 2 > innerWidth / 2;
         const left = right ? rr.left - pop.offsetWidth - 10 : rr.right + 10;
         const width = pop === tastePop ? viewportWidth : innerWidth;
