@@ -1,18 +1,22 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.110
+// @version      1.0.114
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
+// @icon         data:image/png;base64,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
 // @homepageURL  https://github.com/n1Stark/x-vibe-scroll
 // @updateURL    https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @match        https://x.com/*
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addElement
+// @grant        unsafeWindow
 // @run-at       document-start
-// @sandbox      raw
-// @inject-into  page
+// @sandbox      JavaScript
+// @inject-into  content
 // ==/UserScript==
 
 // X Vibe Scroll. Runs in the page world at document start: reads X's state
@@ -21,6 +25,16 @@
   'use strict';
 
   managedDownload = managedDownload === true;
+
+  // The manager clears script-owned storage on uninstall; X retains site storage.
+  if (typeof GM_getValue === 'function' && typeof GM_setValue === 'function') {
+    try {
+      if (!GM_getValue('onboardingInitialized', false)) {
+        localStorage.removeItem('x-vibe-scroll:onboarding');
+        GM_setValue('onboardingInitialized', true);
+      }
+    } catch { /* site storage or manager storage unavailable */ }
+  }
 
   // In a script-manager sandbox (Firefox), re-run this function in the page.
   // x.com's CSP runs inline scripts only with its nonce. On a hard refresh the
@@ -98,7 +112,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.110'; // keep in step with @version
+  const VERSION = '1.0.114'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1759,7 +1773,6 @@
     clear() {
       this.init();
       this.syncSaved();
-      if (this.locked.length) return false;
       try { localStorage.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
       try { localStorage.removeItem(GATE_KEY); } catch { /* storage unavailable */ }
       this.forget();
@@ -5711,7 +5724,7 @@ ${ink}${clear}`;
     }
     function renderTasteSettings() {
       const reset = el('button', { type: 'button', class: 'menurow', id: 'taste-wipe' },
-        svg(P.tailored), el('span', { class: 'mt' }, Date.now() < tasteClearUntil ? 'Confirm reset' : 'Reset current Taste'));
+        svg(P.tailored), el('span', { class: 'mt' }, Date.now() < tasteClearUntil ? 'Reset including locked tags?' : 'Reset current Taste'));
       reset.onclick = () => {
         if (Date.now() >= tasteClearUntil) {
           tasteClearUntil = Date.now() + 4000;
@@ -5722,8 +5735,8 @@ ${ink}${clear}`;
           }, 4050);
         } else {
           tasteClearUntil = 0;
-          if (tailored.clear()) toast('Tailored taste reset in every tab', '', 'tailored');
-          else toast('Unlock your Taste tags before resetting', '', 'tailored');
+          tailored.clear();
+          toast('Tailored taste reset in every tab', '', 'tailored');
         }
         renderTasteSettings();
         tasteSettings.querySelector('#taste-wipe')?.focus({ preventScroll: true });
@@ -7449,8 +7462,10 @@ ${ink}${clear}`;
     return { show, hide, step, busy, failed, sync, guard, holdPlay };
   })();
 
+  let installReady = !nativeDownloads;
   const onboard = createOnboarding({
     load() {
+      if (!installReady) return onboardParse(null);
       try { return onboardParse(localStorage.getItem(ONBOARD_KEY)); } catch { return onboardParse(null); }
     },
     clear() {
@@ -7475,6 +7490,13 @@ ${ink}${clear}`;
       setPower(false);
     },
   });
+  if (nativeDownloads) {
+    window.addEventListener('xvs:onboarding-ready', () => {
+      installReady = true;
+      onboard.storage();
+    }, { once: true });
+    window.dispatchEvent(new Event('xvs:onboarding-check'));
+  }
   addEventListener('storage', (e) => { if (e.key === ONBOARD_KEY || e.key === null) onboard.storage(); });
 
   // Controls fade after 2.2 s without input.
@@ -7521,7 +7543,7 @@ ${ink}${clear}`;
     ui.syncClipSource();
     ui.syncResolution();
     if (now) syncComments();
-    if (now && !settings.off) onboard.auto(); // first active entry: choose a feed (the wheel guide waits)
+    if (now && !settings.off && installReady) onboard.auto(); // first active entry: choose a feed (the wheel guide waits)
     else if (!now && wasInViewer) onboard.leftViewer();
     if (now && !wasInViewer) { if (!settings.off) keepXUiHidden(); wake(); if (!onboard.blocking()) ui.introGuide(); toggleComments(false); }
     onboardView.sync();
