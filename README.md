@@ -6,7 +6,7 @@
 
 Swipe through videos on x.com like you do on your phone app, with new controls and an added on-device algorithmic feed that tailors to your preferences on your browser or tab session.
 
-![Version](https://img.shields.io/badge/version-1.0.115-8b5cf6)
+![Version](https://img.shields.io/badge/version-1.0.116-8b5cf6)
 ![Firefox](https://img.shields.io/badge/Firefox-142%2B-ff7139?logo=firefoxbrowser&logoColor=white)
 ![Chromium](https://img.shields.io/badge/Chrome%20%2F%20Edge%20%2F%20Brave-111%2B-4285f4?logo=googlechrome&logoColor=white)
 ![Local only](https://img.shields.io/badge/data-stays%20on%20your%20device-22c55e)
@@ -40,8 +40,8 @@ The same features, packaged as a browser extension.
 
 | Browser | Download | How to load |
 | --- | --- | --- |
-| 🦊 Firefox 142+ | [firefox.zip (1.0.115)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.115-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
-| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.115)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.115-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
+| 🦊 Firefox 142+ | [firefox.zip (1.0.116)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.116-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
+| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.116)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.116-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
 
 > [!NOTE]
 > Loaded this way, the extension is removed when the browser restarts. The firefox one stays on for me, but cant promise anything until released officially, then it stays on all the time.
@@ -70,7 +70,7 @@ Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll a
 - **Long videos on tap.** One chip finds full-length clips: 15 min, 30 min, 1 hr and beyond (beta).
 - **You're in charge.** The **Algorithm manager** shows *why* a clip is playing. Slide between *Your taste* and *Surprises*, boost or lock tags, mute words, hide creators, and filter by length and age.
 - **Fresh start any time.** **Start over** clears the session and keeps your tags and settings.
-- **Private by design.** What it learns stays in the tab and is gone when you close it.
+- **Private by design.** Ranking runs in your browser. What it learns this session stays in the tab; tags, settings and profiles you save stay on your device. To find more clips it searches X with your account.
 
 ### 🎛️ The control rail
 
@@ -105,7 +105,7 @@ Glass in dark or light, or Minimal. Scale it from 60% to 130%. Tooltips on or of
 
 ## 🔒 Privacy
 
-Your settings and taste stay on your device. The only place it talks to is X itself, to find videos for Tailored. No analytics, no tracking. The full details are in [PRIVACY.md](PRIVACY.md).
+Your settings and taste stay on your device. The only place it talks to is X itself: Tailored searches X with your account to find videos. No analytics, no tracking. The full details are in [PRIVACY.md](PRIVACY.md).
 
 ## ⚠️ Heads up
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.115
+// @version      1.0.116
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -109,7 +109,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.115'; // keep in step with @version
+  const VERSION = '1.0.116'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -6528,7 +6528,7 @@ ${ink}${clear}`;
           ]),
           card(P.related, 'Feeds', [
             [[...T('Algorithmic', P.related), ...K('C')], 'X’s picks for this video'],
-            [[...T('Tailored', P.chili), ...K('A')], 'Your own algo feed, in your browser (Beta)'],
+            [[...T('Tailored', P.chili), ...K('A')], 'Your feed; it searches X as you (Beta)'],
             [[...T('', P.more), ...K('+', '−')], 'Super Like / Less like this'],
             [[...T('Creator', P.creator), ...K('C')], 'Their videos, then back'],
             [T('Repeats', P.repeat), 'Seen videos are skipped'],
@@ -7272,7 +7272,7 @@ ${ink}${clear}`;
         el('p', { id: 'ob-intro' }, 'Start with a feed. You can change it anytime using the feed switch.'),
         choice('related', P.related, ['Algorithmic'], 'X’s own recommendations for the video you opened.'),
         choice('tailored', P.chili, ['Tailored', el('span', { class: 'ob-beta' }, svg(P.stars), 'Beta')], 'Your own algorithm, tuned by what you like.',
-          el('span', { class: 'ob-note', id: 'ob-private' }, 'Ranked privately in your browser.')),
+          el('span', { class: 'ob-note', id: 'ob-private' }, 'Ranked in your browser. Finds more by searching X with your account.')),
         choice('creator', P.creator, ['Creator'], 'Videos from the current creator until the feed ends, then back to Algorithmic.', creatorNa),
         plainBtn,
         err, exitBtn);
