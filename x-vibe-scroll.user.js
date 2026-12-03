@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.110
+// @version      1.0.111
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -9,10 +9,13 @@
 // @updateURL    https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @match        https://x.com/*
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addElement
+// @grant        unsafeWindow
 // @run-at       document-start
-// @sandbox      raw
-// @inject-into  page
+// @sandbox      JavaScript
+// @inject-into  content
 // ==/UserScript==
 
 // X Vibe Scroll. Runs in the page world at document start: reads X's state
@@ -21,6 +24,16 @@
   'use strict';
 
   managedDownload = managedDownload === true;
+
+  // The manager clears script-owned storage on uninstall; X retains site storage.
+  if (typeof GM_getValue === 'function' && typeof GM_setValue === 'function') {
+    try {
+      if (!GM_getValue('onboardingInitialized', false)) {
+        localStorage.removeItem('x-vibe-scroll:onboarding');
+        GM_setValue('onboardingInitialized', true);
+      }
+    } catch { /* site storage or manager storage unavailable */ }
+  }
 
   // In a script-manager sandbox (Firefox), re-run this function in the page.
   // x.com's CSP runs inline scripts only with its nonce. On a hard refresh the
@@ -98,7 +111,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.110'; // keep in step with @version
+  const VERSION = '1.0.111'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1759,7 +1772,6 @@
     clear() {
       this.init();
       this.syncSaved();
-      if (this.locked.length) return false;
       try { localStorage.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
       try { localStorage.removeItem(GATE_KEY); } catch { /* storage unavailable */ }
       this.forget();
@@ -5711,7 +5723,7 @@ ${ink}${clear}`;
     }
     function renderTasteSettings() {
       const reset = el('button', { type: 'button', class: 'menurow', id: 'taste-wipe' },
-        svg(P.tailored), el('span', { class: 'mt' }, Date.now() < tasteClearUntil ? 'Confirm reset' : 'Reset current Taste'));
+        svg(P.tailored), el('span', { class: 'mt' }, Date.now() < tasteClearUntil ? 'Reset including locked tags?' : 'Reset current Taste'));
       reset.onclick = () => {
         if (Date.now() >= tasteClearUntil) {
           tasteClearUntil = Date.now() + 4000;
@@ -5722,8 +5734,8 @@ ${ink}${clear}`;
           }, 4050);
         } else {
           tasteClearUntil = 0;
-          if (tailored.clear()) toast('Tailored taste reset in every tab', '', 'tailored');
-          else toast('Unlock your Taste tags before resetting', '', 'tailored');
+          tailored.clear();
+          toast('Tailored taste reset in every tab', '', 'tailored');
         }
         renderTasteSettings();
         tasteSettings.querySelector('#taste-wipe')?.focus({ preventScroll: true });
@@ -7449,8 +7461,10 @@ ${ink}${clear}`;
     return { show, hide, step, busy, failed, sync, guard, holdPlay };
   })();
 
+  let installReady = !nativeDownloads;
   const onboard = createOnboarding({
     load() {
+      if (!installReady) return onboardParse(null);
       try { return onboardParse(localStorage.getItem(ONBOARD_KEY)); } catch { return onboardParse(null); }
     },
     clear() {
@@ -7475,6 +7489,13 @@ ${ink}${clear}`;
       setPower(false);
     },
   });
+  if (nativeDownloads) {
+    window.addEventListener('xvs:onboarding-ready', () => {
+      installReady = true;
+      onboard.storage();
+    }, { once: true });
+    window.dispatchEvent(new Event('xvs:onboarding-check'));
+  }
   addEventListener('storage', (e) => { if (e.key === ONBOARD_KEY || e.key === null) onboard.storage(); });
 
   // Controls fade after 2.2 s without input.
@@ -7521,7 +7542,7 @@ ${ink}${clear}`;
     ui.syncClipSource();
     ui.syncResolution();
     if (now) syncComments();
-    if (now && !settings.off) onboard.auto(); // first active entry: choose a feed (the wheel guide waits)
+    if (now && !settings.off && installReady) onboard.auto(); // first active entry: choose a feed (the wheel guide waits)
     else if (!now && wasInViewer) onboard.leftViewer();
     if (now && !wasInViewer) { if (!settings.off) keepXUiHidden(); wake(); if (!onboard.blocking()) ui.introGuide(); toggleComments(false); }
     onboardView.sync();
