@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.107
+// @version      1.0.111
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -9,10 +9,13 @@
 // @updateURL    https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll.user.js
 // @match        https://x.com/*
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addElement
+// @grant        unsafeWindow
 // @run-at       document-start
-// @sandbox      raw
-// @inject-into  page
+// @sandbox      JavaScript
+// @inject-into  content
 // ==/UserScript==
 
 // X Vibe Scroll. Runs in the page world at document start: reads X's state
@@ -21,6 +24,16 @@
   'use strict';
 
   managedDownload = managedDownload === true;
+
+  // The manager clears script-owned storage on uninstall; X retains site storage.
+  if (typeof GM_getValue === 'function' && typeof GM_setValue === 'function') {
+    try {
+      if (!GM_getValue('onboardingInitialized', false)) {
+        localStorage.removeItem('x-vibe-scroll:onboarding');
+        GM_setValue('onboardingInitialized', true);
+      }
+    } catch { /* site storage or manager storage unavailable */ }
+  }
 
   // In a script-manager sandbox (Firefox), re-run this function in the page.
   // x.com's CSP runs inline scripts only with its nonce. On a hard refresh the
@@ -98,7 +111,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.107'; // keep in step with @version
+  const VERSION = '1.0.111'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -126,7 +139,7 @@
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
-  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: true, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 0.75, tips: true, look: 'glass', guide: false, suggest: true, learnReplies: false, tastePalette: 'ghost', shortcuts: true, glassOpacity: 40, download: false, seekStep: 2 };
+  const settings = { quality: 'best', resolutionNotice: true, xOverlay: false, speed: 1, volume: 0.2, feed: 'related', skipRepeats: true, seekbar: true, collapsed: false, tucked: false, pos: null, capOn: true, capPinned: false, capBright: true, capSpot: null, capW: null, capH: null, off: false, theme: 'dark', size: 1, tips: true, look: 'glass', guide: true, suggest: true, learnReplies: false, tastePalette: 'ghost', shortcuts: true, glassOpacity: 40, download: false, seekStep: 2 };
   const SEEK_STEPS = [2, 5, 15, 60, 600]; // wheel skip on the time and the progress bar; a click on the rail time cycles it
   const stepLabel = (s) => (s >= 60 ? `${s / 60} min` : `${s} s`);
   try {
@@ -1759,7 +1772,6 @@
     clear() {
       this.init();
       this.syncSaved();
-      if (this.locked.length) return false;
       try { localStorage.removeItem(TAILORED_KEY); } catch { /* storage unavailable */ }
       try { localStorage.removeItem(GATE_KEY); } catch { /* storage unavailable */ }
       this.forget();
@@ -3710,11 +3722,11 @@ ${ink}${clear}`;
   }
 
   // One wheel gesture (ended by 180 ms of quiet) calls fn once with +1 (down) or -1 (up).
-  function wheelSteps(target, fn) {
+  function wheelSteps(target, fn, enabled = () => true) {
     let ready = true;
     let quiet;
     target.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (!enabled() || e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       e.preventDefault();
       e.stopPropagation();
       clearTimeout(quiet);
@@ -3971,7 +3983,7 @@ ${ink}${clear}`;
       if (inViewer() && urlMode() === 'creator') switchFeed(mainFeed);
     } else { if (inViewer()) keepXUiHidden(); wake(); }
     ui.syncPower();
-    toast(on ? 'Controls on' : 'Controls off · ⏻ or Shift+X to undo', '', 'power');
+    toast(on ? 'Controls on' : 'Power or Shift + X', '', 'power');
   }
   function toggleSeekbar() {
     settings.seekbar = !settings.seekbar;
@@ -4374,7 +4386,7 @@ ${ink}${clear}`;
   }
   /* More tags: tinted by strength (--s 0.1..1); 6+ dark text, 10 the lime-cyan gradient */
   /* More tags are glass: a lime-cyan tint, ring and glow that power up with strength (--s 0.1..1) */
-  .palette-swatch { flex: none; width: calc(34px * var(--cs, 1)); height: calc(13px * var(--cs, 1)); border-radius: var(--r-tag); border: 1px solid var(--line); background: linear-gradient(100deg, hsl(var(--taste-start)), hsl(var(--taste-end))); }
+  .palette-swatch { flex: none; width: calc(17px * var(--cs, 1)); height: calc(6px * var(--cs, 1)); border-radius: var(--r-tag); border: 1px solid var(--line); background: linear-gradient(100deg, hsl(var(--taste-start)), hsl(var(--taste-end))); }
   .chip.more {
     --power: calc(var(--s, 1) * var(--s, 1) * var(--s, 1));
     --a: calc(.055 + .29 * var(--power));
@@ -4424,7 +4436,7 @@ ${ink}${clear}`;
   .taste-nav .taste-cog { flex: none; background: var(--hover); box-shadow: var(--key-raised); }
   .taste-nav .taste-cog:hover, .taste-nav .taste-cog[aria-expanded="true"] { background: var(--press); }
   .taste-settings .choice[aria-pressed="true"], .taste-settings .menurow { box-shadow: var(--key-raised); }
-  .panel.taste-settings { width: calc(184px * var(--cs, 1)); min-width: 0; }
+  .panel.taste-settings { width: calc(111px * var(--cs, 1)); min-width: 0; }
   .taste-settings .menurow .mt { flex: 1; white-space: normal; }
   .chip.tog { --c: var(--line); padding-right: calc(7px * var(--cs, 1)); background: transparent; border: 0; font: inherit; font-size: calc(11.5px * var(--ts, 1)); cursor: pointer; }
   .chip.tog svg { display: none; width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: hsl(var(--taste-end, var(--acid-ring))); }
@@ -4881,7 +4893,7 @@ ${ink}${clear}`;
   #panel .menurow .switch { margin-inline-start: auto; }
   .tastebox .grp { padding-top: calc(9px * var(--cs, 1)); }
   .tastebox .taste-nav { margin-bottom: calc(5px * var(--cs, 1)); }
-  .taste-settings .choice { min-height: calc(30px * var(--cs, 1)); }
+  .taste-settings :is(.choice, .menurow) { min-height: calc(17px * var(--cs, 1)); font-size: calc(10.5px * var(--ts, 1)); font-weight: 500; }
   .root :where(.menurow, .tdisc .chip) > .switch {
     width: calc(26px * var(--cs, 1)); height: calc(14px * var(--cs, 1));
     background: var(--key-well); box-shadow: var(--key-pressed);
@@ -4936,6 +4948,7 @@ ${ink}${clear}`;
     gap: calc(6px * var(--cs, 1));
     padding-inline: calc(8px * var(--cs, 1));
   }
+  .taste-settings .choice svg { width: calc(9px * var(--cs, 1)); height: calc(9px * var(--cs, 1)); }
   .taste-settings .choice > span:first-child { flex: 1; min-width: 0; white-space: normal; }
 
   /* onboarding: one centred chooser before viewing, then a small tour callout
@@ -5710,7 +5723,7 @@ ${ink}${clear}`;
     }
     function renderTasteSettings() {
       const reset = el('button', { type: 'button', class: 'menurow', id: 'taste-wipe' },
-        svg(P.tailored), el('span', { class: 'mt' }, Date.now() < tasteClearUntil ? 'Confirm reset' : 'Reset current Taste'));
+        svg(P.tailored), el('span', { class: 'mt' }, Date.now() < tasteClearUntil ? 'Reset including locked tags?' : 'Reset current Taste'));
       reset.onclick = () => {
         if (Date.now() >= tasteClearUntil) {
           tasteClearUntil = Date.now() + 4000;
@@ -5721,8 +5734,8 @@ ${ink}${clear}`;
           }, 4050);
         } else {
           tasteClearUntil = 0;
-          if (tailored.clear()) toast('Tailored taste reset in every tab', '', 'tailored');
-          else toast('Unlock your Taste tags before resetting', '', 'tailored');
+          tailored.clear();
+          toast('Tailored taste reset in every tab', '', 'tailored');
         }
         renderTasteSettings();
         tasteSettings.querySelector('#taste-wipe')?.focus({ preventScroll: true });
@@ -6014,9 +6027,9 @@ ${ink}${clear}`;
         const railOnRight = railRect.left + railRect.width / 2 > viewportWidth / 2;
         const side = railOnRight ? left - w - 8 : left + tastePop.offsetWidth + 8;
         tasteSettings.style.left = `${clamp(paired ? left : side, 8, Math.max(8, viewportWidth - w - 8))}px`;
-        const room = paired ? (bd.bottom - bd.top - 8) / 2 : bd.bottom - bd.top;
+        const room = paired ? (bd.bottom - bd.top - 8) / 2 : innerHeight - top - 8;
         tasteSettings.style.maxHeight = `${room}px`;
-        tasteSettings.style.top = `${paired ? bd.top + room + 8 : clamp(top, bd.top, Math.max(bd.top, bd.bottom - Math.min(tasteSettings.offsetHeight, room)))}px`;
+        tasteSettings.style.top = `${paired ? bd.top + room + 8 : top}px`;
       }
     }
     function openMenu(pop, button) {
@@ -6239,9 +6252,12 @@ ${ink}${clear}`;
         bindDownload(moreBtn, true);
       } else {
         downloadBtn.onclick = downloadInUserscript;
-        wheelSteps(moreBtn, (direction, event) => { if (direction > 0 && settings.download) downloadInUserscript(event, true); });
+        wheelSteps(moreBtn, (direction, event) => { if (direction > 0) downloadInUserscript(event, true); }, () => settings.download);
       }
-      syncDownload = () => { downloadBtn.hidden = !settings.download; };
+      syncDownload = () => {
+        downloadBtn.hidden = !settings.download;
+        moreBtn.dataset.tip = settings.download ? moreTip : 'Super Like';
+      };
       syncDownload();
       clipActions.push(downloadBtn);
       rail.append(grip, seg, tasteBtn, sep(), ...clipActions, moreBtn, lessBtn, sep(), prev, playBtn, next, time, sep(), volBtn, cogBtn, fold, unfold);
@@ -7445,8 +7461,10 @@ ${ink}${clear}`;
     return { show, hide, step, busy, failed, sync, guard, holdPlay };
   })();
 
+  let installReady = !nativeDownloads;
   const onboard = createOnboarding({
     load() {
+      if (!installReady) return onboardParse(null);
       try { return onboardParse(localStorage.getItem(ONBOARD_KEY)); } catch { return onboardParse(null); }
     },
     clear() {
@@ -7471,6 +7489,13 @@ ${ink}${clear}`;
       setPower(false);
     },
   });
+  if (nativeDownloads) {
+    window.addEventListener('xvs:onboarding-ready', () => {
+      installReady = true;
+      onboard.storage();
+    }, { once: true });
+    window.dispatchEvent(new Event('xvs:onboarding-check'));
+  }
   addEventListener('storage', (e) => { if (e.key === ONBOARD_KEY || e.key === null) onboard.storage(); });
 
   // Controls fade after 2.2 s without input.
@@ -7517,7 +7542,7 @@ ${ink}${clear}`;
     ui.syncClipSource();
     ui.syncResolution();
     if (now) syncComments();
-    if (now && !settings.off) onboard.auto(); // first active entry: choose a feed (the wheel guide waits)
+    if (now && !settings.off && installReady) onboard.auto(); // first active entry: choose a feed (the wheel guide waits)
     else if (!now && wasInViewer) onboard.leftViewer();
     if (now && !wasInViewer) { if (!settings.off) keepXUiHidden(); wake(); if (!onboard.blocking()) ui.introGuide(); toggleComments(false); }
     onboardView.sync();

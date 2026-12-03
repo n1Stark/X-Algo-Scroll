@@ -6,7 +6,7 @@
 
 Swipe through videos on x.com like you do on your phone app, with new controls and an added on-device algorithmic feed that tailors to your preferences on your browser or tab session.
 
-![Version](https://img.shields.io/badge/version-1.0.99-8b5cf6)
+![Version](https://img.shields.io/badge/version-1.0.111-8b5cf6)
 ![Firefox](https://img.shields.io/badge/Firefox-142%2B-ff7139?logo=firefoxbrowser&logoColor=white)
 ![Chromium](https://img.shields.io/badge/Chrome%20%2F%20Edge%20%2F%20Brave-111%2B-4285f4?logo=googlechrome&logoColor=white)
 ![Local only](https://img.shields.io/badge/data-stays%20on%20your%20device-22c55e)
@@ -40,8 +40,8 @@ The same features, packaged as a browser extension.
 
 | Browser | Download | How to load |
 | --- | --- | --- |
-| 🦊 Firefox 142+ | [firefox.zip (1.0.99)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.99-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
-| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.99)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.99-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
+| 🦊 Firefox 142+ | [firefox.zip (1.0.111)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.111-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
+| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.111)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.111-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
 
 > [!NOTE]
 > Loaded this way, the extension is removed when the browser restarts. The firefox one stays on for me, but cant promise anything until released officially, then it stays on all the time.
@@ -75,7 +75,7 @@ Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll a
 ### 🎛️ The control rail
 
 - **Swipe your way:** mouse wheel, drag, or **↑ / ↓**.
-- **Wheel shortcuts:** scroll on play to change speed, on next to like and move on, on the time to skip ±2 s, on the speaker for volume.
+- **Wheel shortcuts:** scroll over Play to change speed, Next to like and move on, or the speaker to change volume. Scroll over the time or progress bar to seek. Click the time on the control rail to cycle through 2 s (default), 5 s, 15 s, 1 min and 10 min. When the controls are hidden, click the time to bring them back.
 - **Seek bar:** hover to preview the time, then click or drag to jump.
 - **Like, Bookmark, Repost:** **L**, **B**, **R**, with instant feedback. Press again to undo.
 - **Comments:** X's comment section in a glass panel beside the video (**T**). It follows you as you swipe.
@@ -95,6 +95,7 @@ Glass in dark or light, or Minimal. Scale it from 60% to 130%. Tooltips on or of
 | --- | --- | --- | --- | --- |
 | **V** | Open / close | | **T** | Comments |
 | **Space** | Play / pause | | **C** | Algorithmic ⇄ Creator |
+| **A** | Tailored ⇄ Algorithmic | | | |
 | **↑ / ↓** | Previous / next video | | **+ / −** | Tailored: Super Like / less like this |
 | **← / →** | Back / forward 5 s | | **P** | Progress bar |
 | **L** | Like | | **D** | Caption box |
