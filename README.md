@@ -31,7 +31,7 @@ No accounts, no tracking, no servers of our own. Runs in your browser as a Users
 ### ⚡ Userscript (recommended)
 
 1. Install a userscript add-on such as [Tampermonkey](https://www.tampermonkey.net/) or Violentmonkey.
-2. Hit [Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@3fd3993cc3d257a5821b5f194f65eafa88b62c46/x-vibe-scroll.user.js), or get it on [Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser).
+2. Hit [Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@ba29725ef85b62c099f18fd94dfd7d5135045ff8/x-vibe-scroll.user.js), or get it on [Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser).
 3. Open [X.com](X.com). Click on "Scroll Mode" on videos or press "v" on keyboard.
 
 ### 🧩 Extension
