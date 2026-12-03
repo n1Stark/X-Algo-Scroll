@@ -1,6 +1,6 @@
 # Privacy policy
 
-Vibe Scroll for X (browser extension and userscript). Last updated 2026-12-03 (1.0.111).
+Vibe Scroll for X (browser extension and userscript). Last updated 2026-12-03 (1.0.114).
 
 **No developer-operated analytics or data collection. Tailored searches send topic words to X as described below.**
 
