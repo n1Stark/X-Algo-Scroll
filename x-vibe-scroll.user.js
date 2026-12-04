@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.117
+// @version      1.0.118
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -85,8 +85,10 @@
     // inline players on the timeline and post pages
     player: 'article [data-testid="videoPlayer"], article video',
     playerBox: 'article [data-testid="videoPlayer"]',
-    // the vertical feed
-    feed: '[data-testid="vss-scroll-view"]',
+    // the vertical feed (old client; X's rebuilt client has no test id, so its snap scroller)
+    feed: '[data-testid="vss-scroll-view"], [data-immersive-viewer] .snap-y.overflow-y-auto',
+    // marks X's rebuilt web client (2026-12), where most test ids above are gone
+    newViewer: '[data-immersive-viewer]',
     // cached feed lists for a post in state.urt (related, creator)
     timelineKeys: (id) => [`immersiveMedia-${id}`, `immersiveProfile-${id}`],
     // media id in a playlist URL
@@ -109,7 +111,7 @@
     fiberKey: '__reactFiber$',
   };
 
-  const VERSION = '1.0.117'; // keep in step with @version
+  const VERSION = '1.0.118'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -2952,8 +2954,13 @@
   // Inside the feed
 
   // The visible feed (an old one can linger briefly after a switch).
+  let newViewerNoted = false;
   function feedEl() {
     const all = document.querySelectorAll(X.feed);
+    if (!newViewerNoted && all[0]?.closest(X.newViewer)) {
+      newViewerNoted = true;
+      toast('X’s new viewer: like, bookmark and repost may not work yet', 'X’s rebuilt client');
+    }
     if (all.length < 2) return all[0] ?? null;
     let best = null;
     let area = -1;
