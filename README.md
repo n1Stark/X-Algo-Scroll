@@ -6,7 +6,7 @@
 
 Swipe through videos on x.com like you do on your phone app, with new controls and an added Tailored (Beta) feed that steers to your preferences on your browser or tab session, bringing control back to the user via the **Algorithm manager*.
 
-![Version](https://img.shields.io/badge/version-1.0.121-8b5cf6)
+![Version](https://img.shields.io/badge/version-1.0.122-8b5cf6)
 ![Firefox](https://img.shields.io/badge/Firefox-142%2B-ff7139?logo=firefoxbrowser&logoColor=white)
 ![Chromium](https://img.shields.io/badge/Chrome%20%2F%20Edge%20%2F%20Brave-111%2B-4285f4?logo=googlechrome&logoColor=white)
 ![Local only](https://img.shields.io/badge/data-stays%20on%20your%20device-22c55e)
@@ -40,8 +40,8 @@ The same features, packaged as a browser extension.
 
 | Browser | Download | How to load |
 | --- | --- | --- |
-| 🦊 Firefox 142+ | [firefox.zip (1.0.121)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.121-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
-| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.121)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.121-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
+| 🦊 Firefox 142+ | [firefox.zip (1.0.122)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.122-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
+| 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.122)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.122-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
 
 - Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll away
 
@@ -62,21 +62,22 @@ The same features, packaged as a browser extension.
 
 ### 🌶️ Tailored: Control yor Algorithm with controls, interactions and preferences.
 
-- **Learns as you watch.** Super Like and Less (**+** / **−**), likes, bookmarks, reposts, replies and clips you watch to the end all count.
+- **Learns as you watch.** Super Like and Less (**+** / **−**), Nudge (the + on Like), likes, bookmarks, reposts, replies and clips you watch to the end all count.
 - **Keeps it fresh.** Fast-rising clips and people you follow get a boost. by default sporadically serves up X recommended clips, noted to user by prompt. 
 - **Hunts for more.** Your favourite topics turn into search tags that change as your taste does. Strong tags stick around; weak ones make room.
 - **Long videos on tap.** One chip finds full-length clips: 15 min, 30 min, 1 hr and beyond (beta).
 - **You're in charge.** The **Algorithm manager** shows *why* a clip is playing. Slide between *Your taste* and *Surprises*, boost or lock tags, mute words, hide creators, and filter by length and age.
 - **Fresh start any time.** **Start over** clears the session and keeps your tags and settings.
 - **Private by design.** Ranking runs in your browser. What it learns this session stays in the tab; tags, settings and profiles you save stay on your device. To find more clips it searches X with your account.
-- **Profile** Save, rename and remove **Taste profiles** in the **Algorithm manager**. Change profile to start influencing the feed. Start from a preset (Cars, Gaming, Technology, Manufacturing and more), or try **Taste neighbour**: the topic next door to your taste, one door further each press. **Save** a profile with your current taste, **Revert** to its previous save.
+- **Profile** Save, rename and remove **Taste profiles** in the **Algorithm manager**. Change profile to start influencing the feed. Start from a preset (Cars, Gaming, Technology, Manufacturing and more), or try **Taste branching**: your taste and this session mixed, branched to a related topic (shown before you press it). **Save** a profile with your current taste, **Revert** to its previous save.
 
 ### 🎛️ The control rail
 
 - **Swipe your way:** mouse wheel, drag, or **↑ / ↓**.
 - **End of a clip:** **Auto-scroll** (**N**, on by default) plays the next one. Turn it off and **Loop** (**O**) replays the clip; turn Loop off and it stops.
 - **Wheel shortcuts:** scroll over Play to change speed or the speaker to change volume. Scroll over the time or progress bar to seek. Click the time on the control rail to cycle through 2 s, 5 s (default), 15 s, 1 min and 10 min. When the controls are hidden, click the time to bring them back.
-- **Seek bar:** hover to preview the time, then click or drag to jump. **⟲ / ⟳** right of it skip one step; the step button changes it.
+- **Seek bar:** hover to preview the time, then click or drag to jump. Right of it: the speed, then **⟲ / ⟳** skip one step; the step button changes it.
+- **Quick reactions (Tailored):** click the video for Like, Nudge and Super Like next to the pointer.
 - **Like, Bookmark, Repost:** **L**, **B**, **R**, with instant feedback. Press again to undo.
 - **Comments:** X's comment section in a glass panel beside the video (**T**). It follows you as you swipe.
 - **Caption box:** the full post with emoji and clickable #tags and @users. Fold it, pin it, move it, resize it.
