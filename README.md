@@ -4,7 +4,7 @@
 
 **Unlocks X's algorithmic video feed on desktop.**
 
-Swipe through videos on x.com like you do on your phone app, with new controls and an added on-device algorithmic feed that tailors to your preferences on your browser or tab session.
+Swipe through videos on x.com like you do on your phone app, with new controls and an added Tailored (Beta) feed that steers to your preferences on your browser or tab session, bringing control back to the user via the **Algorithm manager*.
 
 ![Version](https://img.shields.io/badge/version-1.0.118-8b5cf6)
 ![Firefox](https://img.shields.io/badge/Firefox-142%2B-ff7139?logo=firefoxbrowser&logoColor=white)
@@ -21,9 +21,9 @@ Swipe through videos on x.com like you do on your phone app, with new controls a
 X has a feed hiding in its web app. It works, but X keeps it switched off on desktop. **X Vibe Scroll switches the feed on** and gives you everything you need to enjoy it: wheel-to-swipe, keyboard shortcuts, likes, comments and adds an additional feed algorithm tuned to you and adjusted by you in the "Algorithm manager".
 You can hide or turn off the Control view by shortcut or button, And turn back on normal X feed view.  
 
-No accounts, no tracking, no servers of our own. Runs in your browser as a Userscript or an Extension/Add-on.
+Runs in your browser as a Userscript or an Extension/Add-on.
 
-## 📦 Install
+## ⏯️ Install
 
 > [!TIP]
 > **Go with the userscript.** It updates itself and stays put after a browser restart.
@@ -32,7 +32,7 @@ No accounts, no tracking, no servers of our own. Runs in your browser as a Users
 
 1. Install a userscript add-on such as [Tampermonkey](https://www.tampermonkey.net/) or Violentmonkey.
 2. Hit [Direct install](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@f35bad91be8a1dec84a70ba6145a1bad3b19f71c/x-vibe-scroll.user.js), or get it on [Greasy Fork](https://greasyfork.org/en/scripts/608355-x-vibe-scroll-browser).
-3. Open [X.com](X.com). Click on "Scroll Mode" on videos or press "v" on keyboard.
+3. Sign-in to [X.com](https://www.X.com). Click on "Scroll Mode" on videos or press "v" on keyboard.
 
 ### 🧩 Extension
 
@@ -43,12 +43,10 @@ The same features, packaged as a browser extension.
 | 🦊 Firefox 142+ | [firefox.zip (1.0.118)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.118-firefox.zip) | `about:debugging` → **This Firefox** → **Load Temporary Add-on** → pick the zip |
 | 🌐 Chrome / Edge / Brave 111+ | [chromium.zip (1.0.118)](https://cdn.jsdelivr.net/gh/n1Stark/x-vibe-scroll@main/x-vibe-scroll-1.0.118-chromium.zip) | Unzip → `chrome://extensions` → **Developer mode** → **Load unpacked** → pick the folder |
 
+- Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll away
+
 > [!NOTE]
 > Loaded this way, the extension is removed when the browser restarts. The firefox one stays on for me, but cant promise anything until released officially, then it stays on all the time.
-
-## ▶️ Get going
-
-Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll away.
 
 ## ✨ Features
 
@@ -58,19 +56,20 @@ Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll a
 
 | Feed | What it plays |
 | --- | --- |
-| **Algorithmic** | X's own "up next" feed for the video you started on |
-| **Creator** | More from that creator, then back to Algorithmic. **C** flips between them. |
-| **Tailored** | Your feed, re-ranked toward your taste and topped up with fresh clips that match it |
+| **Algorithmic** | X's own "up next" feed for the video you started on. `A` Switches between Algorithmic/Tailored feeds|
+| **Creator** | More from that creator, then back to Algorithmic, or Tailored feed. `C` flips between Creator/Algorithmic feeds. |
+| **Tailored (Beta)** | Impact your X algorithm in a new way. Steer what X serves up in the **Algorithm manager** or influence the algo with a **Super like** and other added options to effect the feed.|
 
-### 🌶️ Tailored: algorithmic local browser feed.
+### 🌶️ Tailored: Control yor Algorithm with controls, interactions and preferences.
 
 - **Learns as you watch.** Super Like and Less (**+** / **−**), likes, bookmarks, reposts, replies and clips you watch to the end all count.
-- **Keeps it fresh.** Fast-rising clips and people you follow get a boost.
+- **Keeps it fresh.** Fast-rising clips and people you follow get a boost. by default sporadically serves up X recommended clips, noted to user by prompt. 
 - **Hunts for more.** Your favourite topics turn into search tags that change as your taste does. Strong tags stick around; weak ones make room.
 - **Long videos on tap.** One chip finds full-length clips: 15 min, 30 min, 1 hr and beyond (beta).
 - **You're in charge.** The **Algorithm manager** shows *why* a clip is playing. Slide between *Your taste* and *Surprises*, boost or lock tags, mute words, hide creators, and filter by length and age.
 - **Fresh start any time.** **Start over** clears the session and keeps your tags and settings.
 - **Private by design.** Ranking runs in your browser. What it learns this session stays in the tab; tags, settings and profiles you save stay on your device. To find more clips it searches X with your account.
+- **Profile** Save, rename and remove **Taste profiles** in the **Algorithm manager**. Change profile to start influencing the feed.
 
 ### 🎛️ The control rail
 
@@ -83,11 +82,11 @@ Hover any video on x.com and click **Scroll mode**, or press **V**. Now scroll a
 - **Quality and speed:** Auto, Best or a fixed resolution, from 0.5× to 2×.
 - **Fewer repeats:** clips you've already seen get skipped. *More discovery* pushes them back even further.
 - **Out of your way:** the rail sleeps until your mouse comes near. Fold it, hide it (**E**) or drag it anywhere.
-- **Power button:** **Shift + X** hands the feed back to plain X, and you stay right where you are.
+- **Power button:** **Shift + X** hands the feed back to plain X, and you stay in the feed.
 
 ### 🎨 Make it yours
-
-Glass in dark or light, or Minimal. Scale it from 60% to 130%. Tooltips on or off. No looping animations slowing your browser down.
+- Gradient accent looks available in the **Algorithm Manager** → **Cog wheel**
+- Glass (dark/light) or Minimal. Scale it from 60% to 130%. Tooltips on or off. No looping animations slowing your browser down.
 
 ## ⌨️ Keyboard
 
