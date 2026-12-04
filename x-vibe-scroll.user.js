@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.118
+// @version      1.0.119
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -85,10 +85,13 @@
     // inline players on the timeline and post pages
     player: 'article [data-testid="videoPlayer"], article video',
     playerBox: 'article [data-testid="videoPlayer"]',
-    // the vertical feed (old client; X's rebuilt client has no test id, so its snap scroller)
-    feed: '[data-testid="vss-scroll-view"], [data-immersive-viewer] .snap-y.overflow-y-auto',
-    // marks X's rebuilt web client (2026-12), where most test ids above are gone
-    newViewer: '[data-immersive-viewer]',
+    // the vertical feed, per viewer layout X serves. classic: the original client;
+    // rebuilt: X's rebuilt web client (2026-12), no test id, so its snap scroller.
+    // A new layout gets an entry here and a fixture in eval/viewer.test.js.
+    feeds: {
+      classic: '[data-testid="vss-scroll-view"]',
+      rebuilt: '[data-immersive-viewer] .snap-y.overflow-y-auto',
+    },
     // cached feed lists for a post in state.urt (related, creator)
     timelineKeys: (id) => [`immersiveMedia-${id}`, `immersiveProfile-${id}`],
     // media id in a playlist URL
@@ -110,8 +113,11 @@
     // React fiber key prefix on DOM nodes
     fiberKey: '__reactFiber$',
   };
+  X.feed = Object.values(X.feeds).join(', ');
+  // layouts that only partly work, and what to tell the user once
+  const PARTIAL_LAYOUTS = { rebuilt: 'X’s new viewer: like, bookmark and repost may not work yet' };
 
-  const VERSION = '1.0.118'; // keep in step with @version
+  const VERSION = '1.0.119'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -2737,7 +2743,6 @@
   function verify(post) {
     setTimeout(() => {
       if (location.pathname === `/${post.user}/status/${post.id}`) toast('X sent you back to the post', 'the screen width check may have changed');
-      else if (inViewer() && !document.querySelector(X.feed)) toast('The feed’s layout changed; controls may not work', `no ${X.feed} on the page`);
     }, 5000);
   }
 
@@ -2954,13 +2959,8 @@
   // Inside the feed
 
   // The visible feed (an old one can linger briefly after a switch).
-  let newViewerNoted = false;
   function feedEl() {
     const all = document.querySelectorAll(X.feed);
-    if (!newViewerNoted && all[0]?.closest(X.newViewer)) {
-      newViewerNoted = true;
-      toast('X’s new viewer: like, bookmark and repost may not work yet', 'X’s rebuilt client');
-    }
     if (all.length < 2) return all[0] ?? null;
     let best = null;
     let area = -1;
@@ -7524,6 +7524,49 @@ ${ink}${clear}`;
     idleTimer = setTimeout(() => ui.setIdle(true), 500);
   }, { passive: true });
 
+  // Viewer check: which layout X serves on each visit to the viewer. A layout
+  // this version doesn't know is reported once per page, instead of a control
+  // failing later with a vaguer message.
+  // <viewer-check>
+  function viewerLayout(find, feeds) {
+    for (const [name, sel] of Object.entries(feeds)) if (find(sel)) return name;
+    return 'unknown';
+  }
+  function createViewerCheck({ find, feeds, partial = {}, now, report, grace = 5000 }) {
+    let start = null;
+    let done = false;
+    const told = new Set();
+    const tell = (layout) => { if (!told.has(layout)) { told.add(layout); report(layout); } };
+    return {
+      layout: 'unknown',
+      tick(inViewer) {
+        if (!inViewer) { start = null; done = false; return; }
+        if (done) return;
+        if (start === null) start = now();
+        this.layout = viewerLayout(find, feeds);
+        if (this.layout !== 'unknown') {
+          done = true;
+          if (partial[this.layout]) tell(this.layout);
+        } else if (now() - start >= grace) { // X had time to draw the feed
+          done = true;
+          tell('unknown');
+        }
+      },
+    };
+  }
+  // </viewer-check>
+  const viewerCheck = createViewerCheck({
+    find: (sel) => document.querySelector(sel),
+    feeds: X.feeds,
+    partial: PARTIAL_LAYOUTS,
+    now: () => Date.now(),
+    report: (layout) => {
+      debugLog('viewer layout', layout);
+      if (layout === 'unknown') toast('X changed its video viewer; controls may not work until an update', `no known feed (${X.feed})`);
+      else toast(PARTIAL_LAYOUTS[layout], `viewer layout: ${layout}`);
+    },
+  });
+
   // Main loop: show / hide the UI and restore X on exit.
   let wasInViewer = inViewer();
   let restoreTimer;
@@ -7532,6 +7575,7 @@ ${ink}${clear}`;
     if (hopping()) return;
     const now = inViewer();
     ui.setMode(now);
+    viewerCheck.tick(now && !settings.off);
     tailored.watch(); // finalize after SPA exit and power-off too
     if (ticks++ % 8 === 0) ui.syncTheme();
     if (now && !settings.off) {
