@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.120
+// @version      1.0.121
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -97,7 +97,9 @@
   }
   // </debug-scrub>
   const debugLog = (...a) => {
-    debugLines.push(`${((Date.now() - debugT0) / 1000).toFixed(1).padStart(7)}s ${a.map(debugScrub).join(' ')}`);
+    const d = new Date();
+    const clock = `${[d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')}.${Math.floor(d.getMilliseconds() / 100)}`;
+    debugLines.push(`${clock} ${((d - debugT0) / 1000).toFixed(1).padStart(7)}s ${a.map(debugScrub).join(' ')}`);
     if (debugLines.length > DEBUG_MAX) debugLines.splice(0, debugLines.length - DEBUG_MAX);
     if (debugOn) console.info('[X Scroll Mode]', ...a);
   };
@@ -144,7 +146,7 @@
   // layouts that only partly work, and what to tell the user once
   const PARTIAL_LAYOUTS = { rebuilt: 'X’s new viewer: like, bookmark and repost may not work yet' };
 
-  const VERSION = '1.0.120'; // keep in step with @version
+  const VERSION = '1.0.121'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1582,8 +1584,8 @@
   const readJSON = (store, key) => { try { return JSON.parse(store.getItem(key) || 'null'); } catch { return null; } };
   const cleanList = (a, n) => (Array.isArray(a) ? a.filter((w) => typeof w === 'string' && w && w.length <= 40).slice(-n) : []);
   const profileName = (value) => typeof value === 'string' ? value.trim().slice(0, 32) : '';
-  // Saved profiles: { name, choices, prev }. prev = the choices before the
-  // last update, so Revert can swap them back (and again: one level, both ways).
+  // Saved profiles: { name, choices, prev }. prev = the previously saved
+  // choices: Revert goes back to them once, then has nothing left to revert.
   const savedProfiles = () => {
     const data = readJSON(localStorage, TASTE_PROFILES_KEY);
     if (!Array.isArray(data)) return [];
@@ -1597,8 +1599,8 @@
   };
   // <presets> Starter profiles: More of tags that point Tailored at a topic
   // (its searches on X and its ranking). Applying one keeps your Less words,
-  // hidden creators and mix. Update keeps your own copy under the same name;
-  // Revert or Remove on that copy brings the preset back.
+  // hidden creators and mix. Update keeps your own copy under the same name
+  // (Revert goes back to the preset's tags); Remove brings the preset back.
   const TASTE_PRESETS = [
     ['Cars', 'cars, supercars, car review, drift, motorsport, classic cars'],
     ['Manufacturing', 'manufacturing, factory, cnc machining, welding, how it’s made, industrial automation'],
@@ -1630,7 +1632,51 @@
       locked: base.locked.filter((w) => kept.includes(w) || (base.lessWords.includes(w) && !preset.typed.includes(w))),
     });
   }
+  // Taste neighbour: one preset made from the taste you're running. The 16
+  // presets sit on a ring, each next to a related one (Cars, Aviation, Space,
+  // Science, Nature, …, DIY & Building, back to Cars). Your More of tags find
+  // your home on it (a whole tag counts its level, a shared word half); the
+  // neighbour keeps your two strongest tags and adds four from the topic next
+  // door, on the side you lean to. Pressed again while it's on, it walks one
+  // more door the same way. Kept in this tab only.
+  const NEIGHBOUR = 'Taste neighbour';
+  const RING = ['Cars', 'Aviation', 'Space', 'Science', 'Nature', 'Animals', 'Cooking', 'Fitness', 'Sports', 'Comedy', 'Music', 'Art & Design', 'Gaming', 'Technology', 'Manufacturing', 'DIY & Building'];
+  const stemWord = (w) => w.toLowerCase().replace(/(?<=\w{3})(?:es|s)$/, '');
+  const tagWords = (t) => t.split(/[\s&/-]+/).map(stemWord).filter((w) => w.length > 2);
+  function ringScores(base) {
+    return RING.map((name) => {
+      const p = findPreset(name);
+      const pw = new Set([...tagWords(name), ...p.typed.flatMap(tagWords)]);
+      let score = 0;
+      for (const w of base.typed) {
+        const level = base.levels[w] ?? 5;
+        if (p.typed.includes(w)) score += level;
+        else if (tagWords(w).some((x) => pw.has(x))) score += level / 2;
+      }
+      return score;
+    });
+  }
+  function neighbourChoices(base, walk, rand = Math.random) {
+    const n = RING.length;
+    let at = walk?.at;
+    let dir = walk?.dir;
+    let anchor = walk?.anchor;
+    if (!walk) {
+      const scores = ringScores(base);
+      const best = Math.max(...scores);
+      at = best > 0 ? scores.indexOf(best) : Math.floor(rand() * n);
+      const left = scores[(at - 1 + n) % n];
+      const right = scores[(at + 1) % n];
+      dir = left === right ? (rand() < 0.5 ? -1 : 1) : right > left ? 1 : -1;
+      anchor = [...base.typed].sort((a, b) => (base.levels[b] ?? 5) - (base.levels[a] ?? 5)).slice(0, 2);
+    }
+    const to = (at + dir + n) % n;
+    const add = findPreset(RING[to]).typed.filter((w) => !anchor.includes(w)).slice(0, 6 - anchor.length);
+    const typed = [anchor[0], add[0], add[1], anchor[1], ...add.slice(2)].filter(Boolean);
+    return { choices: presetChoices({ name: NEIGHBOUR, typed }, base), walk: { at: to, dir, anchor, home: walk?.home ?? RING[at] }, from: RING[at], to: RING[to] };
+  }
   // </presets>
+  let neighbourWalk = null; // { at, dir, anchor, home, from, to, applied }: this tab's walk
   // Session layers and saved choices (docs/TAILORED.md, "What is kept"):
   //  - inferred evidence (Super Likes, Less on a topic, likes, watching, ...)
   //    lives in sessionStorage: kept on refresh and viewer exit, gone when the
@@ -1696,6 +1742,7 @@
     saveProfile(name) {
       name = profileName(name);
       if (!name) return 'Enter a profile name';
+      if (name.toLowerCase() === NEIGHBOUR.toLowerCase()) return 'That name is taken';
       this.init();
       this.syncSaved();
       const list = savedProfiles();
@@ -1710,13 +1757,14 @@
       if (!error) this.markActive(saved.name);
       return error;
     },
-    // Revert: the profile's last update undone (and redone, on a second press).
+    // Revert: back to the previously saved choices, once (then nothing to revert).
     revertProfile(name) {
       const list = savedProfiles();
       const entry = list.find((item) => item.name === name);
       if (!entry) return 'Profile no longer exists';
       if (!entry.prev) return 'Nothing to revert';
-      [entry.choices, entry.prev] = [entry.prev, entry.choices];
+      entry.choices = entry.prev;
+      entry.prev = null;
       const error = writeProfiles(list);
       if (!error && name === this.activeProfile && !this.applyProfile(name)) return 'Couldn’t apply profile';
       return error;
@@ -1739,6 +1787,7 @@
       const name = this.activeProfile;
       if (!name || !this.ready) return false;
       const now = this.choicesNow();
+      if (name === NEIGHBOUR) return !!neighbourWalk?.applied && neighbourWalk.applied !== JSON.stringify([now.typed, now.levels]);
       const own = savedProfiles().find((item) => item.name === name);
       if (own) return JSON.stringify(own.choices) !== JSON.stringify(now);
       const preset = findPreset(name);
@@ -1750,7 +1799,7 @@
       const list = savedProfiles();
       const index = list.findIndex((item) => item.name === from);
       if (index < 0) return 'Profile no longer exists';
-      if (to && list.some((item, i) => i !== index && item.name.toLowerCase() === to.toLowerCase())) return 'That profile name is already in use';
+      if (to && (to.toLowerCase() === NEIGHBOUR.toLowerCase() || list.some((item, i) => i !== index && item.name.toLowerCase() === to.toLowerCase()))) return 'That profile name is already in use';
       const previous = JSON.stringify(list);
       if (to) list[index].name = to;
       else list.splice(index, 1);
@@ -1765,7 +1814,23 @@
       this.syncSaved();
       return '';
     },
+    // Taste neighbour: the topic next door (again while on: one more door).
+    applyNeighbour() {
+      this.init();
+      this.syncSaved();
+      if (!this.on()) return null;
+      const again = this.activeProfile === NEIGHBOUR && neighbourWalk ? neighbourWalk : null;
+      const r = neighbourChoices(this.choicesNow(), again);
+      try {
+        localStorage.setItem(TAILORED_KEY, JSON.stringify({ v: 2, ...r.choices, profileName: NEIGHBOUR, profileSwitch: crypto.randomUUID() }));
+      } catch { return null; }
+      neighbourWalk = { ...r.walk, from: r.from, to: r.to, applied: JSON.stringify([r.choices.typed, r.choices.levels]) };
+      debugLog('profile applied', 'neighbour', r.from, '→', r.to);
+      this.forget(true);
+      return r;
+    },
     applyProfile(name) {
+      if (name === NEIGHBOUR) return !!this.applyNeighbour();
       this.init();
       this.syncSaved();
       const preset = findPreset(name);
@@ -2448,7 +2513,7 @@
       ui.pulseTailored('less');
       ui.noteDot('less');
       toast('Hidden · − again: topic', '', 'less');
-      step(1);
+      step(1, 'hidden creator');
     },
     // Posts already queued in X when their creator was hidden: skip on arrival.
     skipHidden() {
@@ -2459,7 +2524,7 @@
       if (!creator) { const t = getState()?.entities?.tweets?.entities?.[id]; creator = t?.user ?? t?.user_id_str; }
       if (!creator || !this.profile.hidden.has(String(creator))) return;
       this.skipped.add(id);
-      step(1);
+      step(1, 'hidden creator');
     },
   };
   // Algorithmic and Creator: posts and media already served in this feed are
@@ -3136,15 +3201,17 @@
   // Next (1) / previous (-1) video. The scroll fallback steps by slot index.
   let lastStep = { at: 0, top: 0 };
   let scrollBroken = false; // stop handling the wheel if scrolling had no effect
-  function step(dir) {
-    if (onboard.blocking()) return; // the viewer never moves under the onboarding chooser or tour
+  function step(dir, src = '') {
+    if (onboard.blocking()) return debugLog('step', dir, src, 'blocked: onboarding'); // the viewer never moves under the onboarding chooser or tour
     const feed = feedEl();
     if (!feed) return toast('The video feed wasn’t found', `no ${X.feed}`);
     // end of creator feed: continue with related
     if (dir > 0 && urlMode() === 'creator' && atEnd(feed)) return creatorDone();
     xUiGuard(true);
     const p = xPager(feed);
-    debugLog('step', dir, p ? 'pager' : 'scroll');
+    debugLog('step', dir, src, p ? 'pager' : 'scroll');
+    const was = currentVideo();
+    setTimeout(() => { if (live() && was && currentVideo() === was) debugLog('step', dir, src, 'did not move'); }, 1000);
     if (p) {
       try {
         p.adjustFocusBy(dir);
@@ -3214,7 +3281,7 @@
     wheelQuiet = setTimeout(() => (wheelReady = true), 180);
     if (!wheelReady) return;
     wheelReady = false;
-    step(e.deltaY > 0 ? 1 : -1);
+    step(e.deltaY > 0 ? 1 : -1, 'wheel');
   }, { capture: true, passive: false });
 
   // Mouse drag: up for next, down for previous.
@@ -3241,7 +3308,7 @@
     if (!s) return;
     const dy = e.clientY - s.y;
     if (Math.abs(dy) < 40 || Math.abs(dy) < Math.abs(e.clientX - s.x)) return;
-    step(dy < 0 ? 1 : -1);
+    step(dy < 0 ? 1 : -1, 'drag');
     swallowClick = true; // suppress the click that ends the drag
     setTimeout(() => (swallowClick = false), 50);
   }, true);
@@ -3280,25 +3347,41 @@
     tailored.userSeek(from, v.currentTime);
     ui.syncProgress();
   }
-  const seekBy = (s) => { const v = currentVideo(); if (v) seekTo(v.currentTime + s); };
+  const seekBy = (s) => {
+    const v = currentVideo();
+    if (!v) return;
+    const from = v.currentTime;
+    seekTo(from + s);
+    debugLog('seek', s > 0 ? `+${s}` : s, Math.round(from), '→', Math.round(v.currentTime), 'of', isFinite(v.duration) ? Math.round(v.duration) : '?');
+  };
 
-  // <clip-end> The end of a clip: Loop plays it again, Auto-advance moves to
-  // the next one, neither stops on the last frame. Loop and Auto-advance
-  // exclude each other. X's viewer loops its videos: while our controls are on
-  // we set the element's loop (X may set it back on a render; each tick fixes
-  // it), so 'ended' fires; a wrap from the end to the start without a seek of
-  // ours counts as an end too. Power off gives X its own loop back.
-  const clipEnd = { video: null, t: 0, at: -Infinity, seekAt: -Infinity, hold: null, touched: new Map() };
+  // <clip-end> The end of a clip: Auto-scroll moves to the next one, Loop
+  // plays it again, with both off it stops on the last frame. Turning
+  // Auto-scroll off turns Loop on; turning Loop off stops at the end; turning
+  // either on turns the other off. X's viewer loops its videos in more than one
+  // way (the element's loop, its own restart, a stream that stalls on its last
+  // frame), so an end is any of: 'ended', the element ended (polled), a jump
+  // from the last 1.5 s to the start without a seek of ours, or the last half
+  // second frozen while playing. One end, one action. While our controls are
+  // on we set the element's loop (X may set it back; each tick fixes it); power
+  // off gives X its own loop back. Every end and restart goes to the Debug log.
+  const clipEnd = { video: null, t: 0, at: -Infinity, seekAt: -Infinity, hold: null, touched: new Map(), near: false, done: null, stillT: -1, stillAt: 0, ignored: 0 };
   const endAction = () => (settings.loop ? 'loop' : settings.autoAdvance ? 'next' : 'stop');
+  const END_TOAST = { next: ['Auto-scroll on', 'end'], loop: ['Loop on', 'loop'], stop: ['Loop off · stops at the end', 'stop'] };
   function setEndAction(which, on = which === 'loop' ? !settings.loop : !settings.autoAdvance) {
+    on = on === true; // a stray argument never forces a state
     if (which === 'loop') { settings.loop = on; if (on) settings.autoAdvance = false; }
-    else { settings.autoAdvance = on; if (on) settings.loop = false; }
+    else { settings.autoAdvance = on; settings.loop = !on; } // Auto-scroll off: Loop on
     saveSettings();
     syncLoop();
     ui.syncEnd();
-    debugLog('end action', endAction());
-    toast(settings.loop ? 'Loop on' : settings.autoAdvance ? 'Auto-advance on' : 'Stops at the end', '', 'end');
+    const act = endAction();
+    debugLog('end action', which, on ? 'on' : 'off', '→', act);
+    const [text, icon] = which === 'auto' && !on ? ['Auto-scroll off · Loop on', 'loop'] : END_TOAST[act];
+    toast(text, '', icon);
   }
+  const r1 = (n) => (isFinite(n) ? Math.round(n * 10) / 10 : String(n));
+  const centered = (v) => { const r = v.getBoundingClientRect(); return r.top <= innerHeight / 2 && r.bottom >= innerHeight / 2; };
   function syncLoop() {
     const v = live() ? currentVideo() : null;
     for (const [el, loop] of clipEnd.touched) {
@@ -3309,26 +3392,51 @@
     if (!v) { clipEnd.video = null; return; }
     if (!clipEnd.touched.has(v)) clipEnd.touched.set(v, v.loop);
     if (v.loop !== settings.loop) v.loop = settings.loop;
+    watchEnd(v, 'tick');
+  }
+  function watchEnd(v, how) {
     const d = v.duration;
     const t = v.currentTime;
     const now = performance.now();
-    const wrapped = clipEnd.video === v && !settings.loop && isFinite(d) && d > 1.5 &&
-      clipEnd.t > d - 1 && t < 1 && now - clipEnd.seekAt > 1500;
-    clipEnd.video = v;
+    if (clipEnd.video !== v) {
+      clipEnd.video = v;
+      clipEnd.t = clipEnd.stillT = t;
+      clipEnd.stillAt = now;
+      clipEnd.near = false;
+      clipEnd.done = null;
+      const twins = feedVideos().filter((x) => x !== v && centered(x)).length;
+      debugLog('clip', { d: r1(d), at: r1(t), loop: v.loop, paused: v.paused, stream: /^blob:/.test(v.currentSrc) ? 'mse' : v.currentSrc ? 'file' : 'none', twins, ready: v.readyState });
+      return;
+    }
+    const long = isFinite(d) && d > 1.5;
+    if (long && t > 1 && t < d - 1.5) clipEnd.done = null; // playing mid-clip: the next end is a new one
+    if (long && !clipEnd.near && t > d - 1) { clipEnd.near = true; debugLog('near end', { at: r1(t), d: r1(d), loop: v.loop, paused: v.paused }); }
+    const restarted = long && clipEnd.t > d - 1.5 && t < 1 && now - clipEnd.seekAt > 1500;
+    if (restarted) { clipEnd.near = false; debugLog('restart', r1(clipEnd.t), '→', r1(t), how, settings.loop ? '(loop)' : ''); }
+    if (v.paused || Math.abs(t - clipEnd.stillT) > 0.01) { clipEnd.stillT = t; clipEnd.stillAt = now; }
+    const frozen = long && !v.paused && t > d - 0.5 && now - clipEnd.stillAt > 1200;
     clipEnd.t = t;
-    if (wrapped) clipEnded(v, 'wrap');
+    if (settings.loop) return; // the element loops, and so does X
+    if (restarted) clipEnded(v, 'restart');
+    else if (v.ended) clipEnded(v, 'ended-poll');
+    else if (frozen) clipEnded(v, 'frozen');
   }
   function clipEnded(v, how) {
-    if (!live() || onboard.blocking() || v !== currentVideo()) return;
+    const why = !live() ? 'off' : onboard.blocking() ? 'onboarding' : v !== currentVideo() ? 'not on screen' : clipEnd.done === v ? 'handled' : '';
+    if (why) {
+      if (why !== 'handled' && clipEnd.ignored++ < 20) debugLog('clip end ignored', how, why);
+      return;
+    }
     const now = performance.now();
     if (now - clipEnd.at < 1200) return; // one end, one action
     clipEnd.at = now;
+    clipEnd.done = v;
     const act = endAction();
-    debugLog('clip end', act, how);
+    debugLog('clip end', act === 'next' ? 'auto-scroll' : act, how);
     if (act === 'loop') {
       v.currentTime = 0;
       v.play().catch(() => {});
-    } else if (act === 'next') step(1); // a creator feed's last clip goes back to the main feed (step)
+    } else if (act === 'next') step(1, 'auto-scroll'); // a creator feed's last clip goes back to the main feed (step)
     else {
       clipEnd.hold = { v, until: now + 1500 }; // X may try to start it again
       if (!v.paused) v.pause();
@@ -3336,6 +3444,8 @@
     }
   }
   addEventListener('ended', (e) => { if (e.target instanceof HTMLVideoElement) clipEnded(e.target, 'ended'); }, true);
+  // X's own restart shows between ticks: check on its seek and time updates
+  for (const type of ['seeking', 'timeupdate']) addEventListener(type, (e) => { if (e.target === clipEnd.video && live()) watchEnd(e.target, type); }, true);
   addEventListener('play', (e) => {
     const h = clipEnd.hold;
     if (!h || e.target !== h.v) return;
@@ -3460,7 +3570,7 @@
       if (repeat && this.skips < MAX_SKIPS) {
         this.skips++;
         toast(this.skips > 1 ? `Skipped ${this.skips} repeats` : 'Skipped a repeat', '', 'repeat');
-        step(1);
+        step(1, 'repeat');
         return true;
       }
       if (repeat) toast('Only repeats ahead', '', 'repeat');
@@ -3590,6 +3700,7 @@
       tide: ['Tidal Taffy', '211 100% 57%', '153 90% 57%'],
       citrus: ['Citrus UFO', '57 100% 54%', '173 89% 54%'],
       berry: ['Berry Fizz', '278 96% 68%', '2 98% 72%'],
+      mono: ['Silver Screen', '0 0% 97%', '0 0% 56%'], // black and white, for Minimal
     },
     base: {
       heart: '#f91880', mark: '#1d9bf0', repost: '#00ba7c', warn: '#ffad1f',
@@ -4039,7 +4150,7 @@ ${ink}${clear}`;
     if (!live() || feedNow() !== 'tailored' || currentTweetId() !== id ||
         currentVideo() !== video || currentDownloadUrl(video, id) !== url) return;
     if (!tailored.isMarked(id)) tailored.more();
-    step(1);
+    step(1, 'download');
   }
 
   const USER_DOWNLOAD_LIMIT = 128 * 1024 * 1024;
@@ -4187,7 +4298,7 @@ ${ink}${clear}`;
     ['↑  ↓', 'Previous or next video'],
     ['←  →', 'Back or forward 5 seconds'],
     ['O', 'Loop the video on or off'],
-    ['N', 'Auto-advance on or off'],
+    ['N', 'Auto-scroll on or off'],
     ['L', 'Like'],
     ['B', 'Bookmark'],
     ['R', 'Repost'],
@@ -4197,6 +4308,7 @@ ${ink}${clear}`;
     ['+  −', 'Tailored: Super Like or less like this'],
     ['P', 'Progress bar on or off'],
     ['D', 'Caption box on or off'],
+    ['I', 'Click shows X’s own controls, on or off'],
     ['E', 'Hide or show the controls'],
     ['H', 'This help'],
     ['V', 'Open or close scroll mode'],
@@ -4226,8 +4338,8 @@ ${ink}${clear}`;
       if (typeof e.key !== 'string') return; // autofill and synthetic keydowns can carry no key
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const actions = {
-        ArrowDown: () => step(1),
-        ArrowUp: () => step(-1),
+        ArrowDown: () => step(1, 'key'),
+        ArrowUp: () => step(-1, 'key'),
         ArrowLeft: () => seekBy(-5), ArrowRight: () => seekBy(5),
         l: () => toggleAction('like'),
         b: () => toggleAction('bookmark'),
@@ -4242,11 +4354,20 @@ ${ink}${clear}`;
         v: close,
         o: () => setEndAction('loop'),
         n: () => setEndAction('auto'),
+        i: toggleXOverlay,
       };
-      if (feedNow() === 'tailored' && !e.repeat && ['+', '=', '-', '_'].includes(e.key)) return stop(e, () => (e.key === '-' || e.key === '_' ? tailored.less() : tailored.more()));
+      if (feedNow() === 'tailored' && !e.repeat && ['+', '=', '-', '_'].includes(e.key)) {
+        ui.noteControl(ui.keyControl(e.key));
+        pressLog(e.key, 'key');
+        return stop(e, () => (e.key === '-' || e.key === '_' ? tailored.less() : tailored.more()));
+      }
       if (e.shiftKey) return;
-      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtcapdehvon'.includes(k) ? null : actions[k];
-      if (act) stop(e, act);
+      const act = e.code === 'Space' ? togglePlay : e.repeat && 'lbrtcapdehvoni'.includes(k) ? null : actions[k];
+      if (!act) return;
+      const name = e.code === 'Space' ? 'Space' : k;
+      ui.noteControl(ui.keyControl(name));
+      if (!e.repeat) pressLog(name, 'key');
+      stop(e, act);
     },
     true
   );
@@ -4254,6 +4375,28 @@ ${ink}${clear}`;
     e.preventDefault();
     e.stopImmediatePropagation();
     fn();
+  }
+  // Debug log: each press with its source, repeats counted (3 s), and a note
+  // when nothing you can see changed half a second later.
+  const press = { name: '', n: 0, at: 0 };
+  const PRESS_MOVES = new Set(['seekback', 'seekfwd', 'ArrowLeft', 'ArrowRight', 'vol']); // time moves anyway: seekBy logs these
+  function pressLog(name, src) {
+    const now = performance.now();
+    press.n = press.name === name && now - press.at < 3000 ? press.n + 1 : 1;
+    press.name = name;
+    press.at = now;
+    debugLog('press', name, src, press.n > 1 ? `×${press.n}` : '');
+    if (PRESS_MOVES.has(name)) return;
+    const before = ui.stateSig();
+    setTimeout(() => { if (ui.stateSig() === before) debugLog('press', name, src, 'no visible change'); }, 500);
+  }
+  // A click on the video shows X's own controls (caption, buttons, its player bar) when on.
+  function toggleXOverlay() {
+    settings.xOverlay = !settings.xOverlay;
+    if (!settings.xOverlay) keepXUiHidden();
+    saveSettings();
+    ui.syncPanel();
+    toast(settings.xOverlay ? 'Click shows X’s controls: on' : 'Click shows X’s controls: off', '', 'eye');
   }
 
   // Clicks show the controls and never pause.
@@ -4268,7 +4411,8 @@ ${ink}${clear}`;
     x: '<path fill="currentColor" stroke="none" d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/>', // X's logo (local, drawn in place of the letter)
     up: '<path d="M6 14.5l6-6 6 6"/>',
     down: '<path d="M6 9.5l6 6 6-6"/>',
-    loop: '<path d="M17 7H8.5A4.5 4.5 0 004 11.5V12"/><path d="M14.5 4.5L17 7l-2.5 2.5"/><path d="M7 17h8.5a4.5 4.5 0 004.5-4.5V12"/><path d="M9.5 19.5L7 17l2.5-2.5"/><path d="M11.2 10.6l1.3-1v4.9"/>',
+    loop: '<path d="M12 12c-2.1-2.7-3.7-4-5.6-4a4 4 0 000 8c1.9 0 3.5-1.3 5.6-4zm0 0c2.1 2.7 3.7 4 5.6 4a4 4 0 000-8c-1.9 0-3.5 1.3-5.6 4z"/>', // infinity: not the repost arrows
+    stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
     autonext: '<path d="M7 6l5 5 5-5"/><path d="M7 12.5l5 5 5-5"/>',
     rewind: '<path d="M5 12a7 7 0 107-7H9"/><path d="M11.5 2.5L9 5l2.5 2.5"/>',
     fwd: '<path d="M19 12a7 7 0 11-7-7h3"/><path d="M12.5 2.5L15 5l-2.5 2.5"/>',
@@ -4278,7 +4422,7 @@ ${ink}${clear}`;
     speaker: '<path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" fill="currentColor" stroke-linejoin="round"/><path class="w1" d="M15 9.5a3.5 3.5 0 010 5"/><path class="w2" d="M17.5 7a7 7 0 010 10"/>',
     heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0112 7.3 4.3 4.3 0 0119.5 10c0 5.6-7.5 10-7.5 10z"/>',
     repost: '<path d="M4.5 9l3-3 3 3M7.5 6v9.5a2 2 0 002 2H13"/><path d="M19.5 15l-3 3-3-3M16.5 18V8.5a2 2 0 00-2-2H11"/>',
-    talk: '<path d="M12 4.5c4.4 0 8 2.9 8 6.5s-3.6 6.5-8 6.5c-.9 0-1.8-.1-2.6-.4L5 19l1.1-3.6C4.8 14.2 4 12.7 4 11c0-3.6 3.6-6.5 8-6.5z" stroke-linejoin="round"/>',
+    talk: '<path d="M12 4.5c4.4 0 8 2.9 8 6.5s-3.6 6.5-8 6.5c-.9 0-1.8-.1-2.6-.4L5 19l1.1-3.6C4.8 14.2 4 12.7 4 11c0-3.6 3.6-6.5 8-6.5z" stroke-linejoin="round"/><circle cx="8.4" cy="11" r="1.15" fill="currentColor" stroke="none"/><circle cx="12" cy="11" r="1.15" fill="currentColor" stroke="none"/><circle cx="15.6" cy="11" r="1.15" fill="currentColor" stroke="none"/>',
     download: '<path d="M12 4v11m-4-4 4 4 4-4M5 16v3h14v-3" stroke-linecap="round" stroke-linejoin="round"/>',
     mark: '<path d="M7 4.5h10a.5.5 0 01.5.5v14.6l-6-4.1-5.5 4.1V5a.5.5 0 01.5-.5z" transform="translate(.5 0)"/>',
     minimize: '<path d="M14 4v6h6M10 20v-6H4"/>',
@@ -4286,7 +4430,7 @@ ${ink}${clear}`;
     related: '<path d="M10 3.5l1.6 4.9 4.9 1.6-4.9 1.6L10 16.5l-1.6-4.9L3.5 10l4.9-1.6z" fill="currentColor" stroke="none"/><path d="M17.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" stroke="none"/>',
     creator: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 20a7.2 7.2 0 0114.4 0"/>',
     tailored: '<path d="M4.5 7h9M17.5 7h2M4.5 17h3M11.5 17h8"/><circle cx="15.5" cy="7" r="2"/><circle cx="9.5" cy="17" r="2"/>',
-    more: '<path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/>',
+    more: '<path d="M3.5 17l6-6 4 4 7-7.5"/><path d="M15 7.5h5.5V13"/>', // trending up: Super Like
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
     close: '<path d="M7 7l10 10M17 7L7 17"/>',
@@ -4296,7 +4440,7 @@ ${ink}${clear}`;
     search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
     palette: '<path d="M12 3a9 9 0 100 18h1a1.7 1.7 0 001.2-2.9 1.7 1.7 0 011.2-2.9H18a3 3 0 003-3A9 9 0 0012 3z"/><circle cx="7.5" cy="10" r=".8" fill="currentColor"/><circle cx="11" cy="7" r=".8" fill="currentColor"/><circle cx="15.5" cy="8" r=".8" fill="currentColor"/>',
     chili: '<g transform="translate(4.6 4.6) scale(.8)"><path d="M16 7c0-2 1.4-3.6 3.5-4M17 7c2.4 0 3.7 1.9 3.2 4.2-.9 4.2-4.6 7.6-9.5 8.8-2.9.7-5.5.4-7.4-.2 4.7-1.2 7.4-4.3 8.7-8.8.7-2.5 2.1-4 5-4Z" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M6 1.8l1.05 3.15L10.2 6 7.05 7.05 6 10.2 4.95 7.05 1.8 6l3.15-1.05z" fill="currentColor" stroke="none"/>',
-    less: '<g transform="rotate(180 12 12)"><path d="M8 10.5v8.5H5v-8.5zM8 10.5l3.4-6.2a1.7 1.7 0 013 1.6l-1 3.4h5a1.7 1.7 0 011.7 2l-1.1 5.9a1.7 1.7 0 01-1.7 1.3H8" stroke-linejoin="round"/></g>',
+    less: '<path d="M3.5 7l6 6 4-4 7 7.5"/><path d="M15 16.5h5.5V11"/>', // trending down: Less like this
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     stars: '<path d="M9 3l1.4 4.1 4.1 1.4-4.1 1.4L9 14l-1.4-4.1L3.5 8.5l4.1-1.4z" fill="currentColor" stroke="none"/><path d="M17.5 12.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" stroke="none"/>',
     chev: '<path d="M9.5 6l6 6-6 6"/>',
@@ -4484,9 +4628,22 @@ ${ink}${clear}`;
   .ib.hero svg { width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); }
   .ib.hero:hover { background: var(--hero); transform: scale(1.06); }
   .ib svg { transition: transform .3s var(--spring); }
-  /* Loop / Auto-advance: a pressed key when on, a faint icon when off */
-  .ib.endb[aria-pressed="false"] svg { opacity: .45; }
-  .ib.endb[aria-pressed="false"]:hover svg { opacity: .8; }
+  /* Loop / Auto-scroll: on = full icon and a lit dot under it; off = a faint icon, no dot */
+  .ib.endb[aria-pressed="false"] svg { opacity: .4; }
+  .ib.endb[aria-pressed="false"]:hover svg { opacity: .75; }
+  .ib.endb .led {
+    position: absolute; left: 50%; bottom: calc(.5px * var(--cs, 1)); width: calc(3px * var(--cs, 1)); height: calc(3px * var(--cs, 1)); margin-left: calc(-1.5px * var(--cs, 1));
+    border-radius: 50%; background: currentColor; box-shadow: 0 0 calc(4px * var(--cs, 1)) currentColor; transform: scale(0); transition: transform .2s var(--spring);
+  }
+  .ib.endb[aria-pressed="true"] .led { transform: scale(1); }
+  .folded :is(#loop, #auto) .led { bottom: calc(-1px * var(--cs, 1)); }
+  /* Super Like / Less: a tinted pair under Like, like the feed switch */
+  .tune { display: flex; flex-direction: column; gap: calc(1px * var(--cs, 1)); padding: calc(1px * var(--cs, 1)); border-radius: var(--r-pill); background: var(--seg-bg, var(--soft)); flex: none; }
+  .tune[hidden] { display: none; }
+  .tune .ib { width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); }
+  .tune .ib svg { width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); }
+  .root .rail .tune .ib.act:not(.hero):not(.boost) { background-image: none; box-shadow: none; } /* flat inside the tint, like the feed switch */
+  .root .rail .tune .ib.act:not(.hero):not(.boost):hover { background-color: var(--hover); }
   #cog[aria-expanded="true"] svg, #cog:hover svg { transform: rotate(60deg); }
   #fold:hover svg { transform: scale(.85); }
   #unfold:hover svg, #tuck:hover svg { transform: scale(1.12); }
@@ -4566,6 +4723,10 @@ ${ink}${clear}`;
   .profile-list .tnone { padding-inline: calc(7px * var(--cs, 1)); }
   .profile-row { display: flex; align-items: center; gap: calc(2px * var(--cs, 1)); margin: calc(1px * var(--cs, 1)) 0; padding: calc(1px * var(--cs, 1)) calc(3px * var(--cs, 1)) calc(1px * var(--cs, 1)) 0; border-radius: var(--r-row); }
   .profile-row.on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); }
+  /* Taste neighbour: a light taste-gradient accent, a little stronger while it's on */
+  .profile-row.nb { background: linear-gradient(105deg, hsl(var(--taste-start) / .14), hsl(var(--taste-end) / .1)); }
+  .profile-row.nb.on { background: linear-gradient(105deg, hsl(var(--taste-start) / .26), hsl(var(--taste-end) / .2)); }
+  .profile-row.nb .pmark svg { color: hsl(var(--taste-start)); }
   .profile-row .papply { min-width: 0; flex: 1; gap: calc(4px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)) calc(4px * var(--cs, 1)); min-height: calc(28px * var(--cs, 1)); background: transparent; }
   .profile-row .pmark { flex: none; display: grid; place-items: center; width: calc(12px * var(--cs, 1)); color: var(--repost); }
   .profile-row .pmark svg { width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); }
@@ -4731,10 +4892,15 @@ ${ink}${clear}`;
   .seg button[data-mode="tailored"]:is(:hover, :focus-visible) { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .55), hsl(var(--taste-end) / .5)); }
   .seg:has(button[data-mode="tailored"][aria-checked="true"]) .thumb { background: linear-gradient(135deg, hsl(var(--taste-start)), hsl(var(--taste-end))); }
   .rail #taste[aria-expanded="true"] svg { animation: beat .45s var(--spring); }
+  /* Algorithm manager: the icon and its tip wear the taste gradient (two stacked copies, the top one masked) */
+  .rail #taste svg { grid-area: 1 / 1; color: hsl(var(--taste-start)); }
+  .rail #taste svg.g2 { color: hsl(var(--taste-end)); -webkit-mask-image: linear-gradient(135deg, transparent 25%, currentColor 75%); mask-image: linear-gradient(135deg, transparent 25%, currentColor 75%); }
+  .root .rail #taste:is(:hover, :focus-visible, [aria-expanded="true"]) svg { color: var(--fg); }
+  .root .rail #taste[data-tip]::after { background: linear-gradient(135deg, hsl(var(--taste-start) / .5), hsl(var(--taste-end) / .42)), var(--tip-bg, var(--card)); }
   @keyframes beat { 30% { transform: scale(1.35); } }
 
   /* feed switch */
-  .seg { position: relative; display: flex; flex-direction: column; gap: calc(1px * var(--cs, 1)); padding: calc(1px * var(--cs, 1)); border-radius: var(--r-pill); background: var(--seg-bg, var(--soft)); cursor: default; flex: none; }
+  .seg { position: relative; display: flex; flex-direction: column; align-items: center; gap: calc(1px * var(--cs, 1)); padding: calc(1px * var(--cs, 1)); border-radius: var(--r-pill); background: var(--seg-bg, var(--soft)); cursor: default; flex: none; }
   .seg .thumb {
     position: absolute; left: calc(1px * var(--cs, 1)); right: calc(1px * var(--cs, 1)); top: calc(1px * var(--cs, 1)); height: 0; border-radius: var(--r-pill); background: var(--seg-thumb, var(--thumb));
     box-shadow: var(--seg-thumb-shadow); transition: top .3s var(--spring);
@@ -4745,7 +4911,8 @@ ${ink}${clear}`;
   }
   .seg button svg { width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); }
   .seg button:hover { color: var(--fg); }
-  .seg button[aria-checked="true"] { color: var(--seg-on, var(--fg)); }
+  .seg button[aria-checked="true"] { color: var(--seg-on, var(--fg)); width: calc(21px * var(--cs, 1)); height: calc(21px * var(--cs, 1)); }
+  .seg button[aria-checked="true"] svg { width: calc(12px * var(--cs, 1)); height: calc(12px * var(--cs, 1)); }
 
   /* time */
   .time.hrs { font-size: calc(8.4px * var(--ts, 1)); letter-spacing: -.07em; }
@@ -4799,7 +4966,6 @@ ${ink}${clear}`;
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     opacity: .4; transition: opacity .18s var(--out);
   }
-  .seekctl.l { right: calc(50% + var(--sw) / 2 + var(--tw)); }
   .seekctl.r { left: calc(50% + var(--sw) / 2 + var(--tw)); }
   .seek:is(:hover, .dragging, :focus-visible) ~ .seekctl, .seekctl:is(:hover, :focus-within) { opacity: 1; }
   .seekctl .ib { width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); }
@@ -5232,6 +5398,8 @@ ${ink}${clear}`;
     font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: .04em; line-height: 1.6;
   }
   .ob-beta svg { width: calc(10px * var(--cs, 1)); height: calc(10px * var(--cs, 1)); color: var(--warn); }
+  .help .ob-beta { margin-left: calc(4px * var(--cs, 1)); font-size: calc(9px * var(--ts, 1)); vertical-align: 1px; }
+  .help .how.tailored { box-shadow: none; background: linear-gradient(135deg, hsl(var(--taste-start) / .55), hsl(var(--taste-end) / .5)); }
   .ob-err { color: var(--fg) !important; font-weight: 600; }
   .ob-exit {
     align-self: center; margin-top: calc(2px * var(--cs, 1)); padding: calc(4px * var(--cs, 1)) calc(10px * var(--cs, 1));
@@ -5273,7 +5441,7 @@ ${ink}${clear}`;
   const ui = (() => {
     let helpStep, host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let tasteBtn, tastePop, tasteSettings, obAgain;
-    let loopBtn, autoBtn, seekL, seekR, seekBackBtn, seekFwdBtn, stepBtn, debugBox, debugText;
+    let tuneGroup, loopBtn, autoBtn, seekR, seekBackBtn, seekFwdBtn, stepBtn, debugBox, debugText;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl, seekA, seekB;
     let glassOpacityRow, glassOpacityInput, glassOpacityOutput, overlayRow, resolutionRow;
@@ -5419,7 +5587,7 @@ ${ink}${clear}`;
     function syncFeed() {
       if (!seg) return;
       const mode = feedNow();
-      if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = mode !== 'tailored'; place(); }
+      if (moreBtn.hidden !== (mode !== 'tailored')) { moreBtn.hidden = lessBtn.hidden = tuneGroup.hidden = mode !== 'tailored'; place(); }
       const tasteHide = mode !== 'tailored' && !tasteShown; // the tour shows it in any feed
       if (tasteBtn.hidden !== tasteHide) { tasteBtn.hidden = tasteHide; place(); }
       const picked = String(mode === 'tailored' && (tailored.init(), tailored.isMarked(currentTweetId())));
@@ -5905,17 +6073,17 @@ ${ink}${clear}`;
             toast(preset ? 'Preset active' : 'Profile active', '', 'tailored');
             redrawProfile(`#${key}-use`);
           };
-          const update = hinted(icon(`${key}-update`, `Update ${name} with your current taste`, P.save), sum,
-            preset ? 'Save your current taste as your own copy' : on && !edited ? 'Saved: no changes to keep' : 'Update with your current taste');
-          update.onclick = () => done(tailored.saveProfile(name), 'Profile updated', `#${preset ? 'taste-profile-o' + own.length : key}-update`);
+          const update = hinted(icon(`${key}-update`, `Save your current taste to ${name}`, P.save), sum,
+            preset ? 'Save as yours' : on && !edited ? 'Saved' : 'Save changes');
+          update.onclick = () => done(tailored.saveProfile(name), 'Saved', `#${preset ? 'taste-profile-o' + own.length : key}-update`);
           const parts = [apply, update];
           if (!preset) {
-            const revert = hinted(icon(`${key}-revert`, `Revert ${name}'s last update`, P.undo, prev ? {} : { 'aria-disabled': 'true' }), sum,
-              prev ? 'Revert the last update (press again to redo)' : 'Nothing to revert yet');
-            revert.onclick = () => { if (prev) done(tailored.revertProfile(name), 'Profile reverted', `#${key}-revert`); };
+            const revert = hinted(icon(`${key}-revert`, `Revert ${name} to its previous save`, P.undo, prev ? {} : { 'aria-disabled': 'true' }), sum,
+              prev ? 'Undo last save' : 'No earlier save');
+            revert.onclick = () => { if (prev) done(tailored.revertProfile(name), 'Reverted to the previous save', `#${key}-revert`); };
             const rename = hinted(icon(`${key}-rename`, `Rename ${name}`, P.pen), sum, 'Rename');
             rename.onclick = () => { profileRename = name; redrawProfile('#taste-profile-rename'); };
-            const remove = hinted(icon(`${key}-remove`, `Remove ${name}`, P.close), sum, findPreset(name) ? 'Remove your copy (the preset comes back)' : 'Remove');
+            const remove = hinted(icon(`${key}-remove`, `Remove ${name}`, P.close), sum, findPreset(name) ? 'Remove copy' : 'Remove');
             remove.onclick = () => {
               if (!remove.dataset.confirm) {
                 remove.dataset.confirm = 'true';
@@ -5949,10 +6117,26 @@ ${ink}${clear}`;
           };
           return form;
         };
+        // Taste neighbour: made from the taste you're running, on a light taste-gradient accent
+        const nbOn = active === NEIGHBOUR;
+        const nbSum = el('span', { class: 'psum' }, nbOn && neighbourWalk ? `${neighbourWalk.from} → ${neighbourWalk.to}` : 'The topic next door to your taste');
+        const nbUse = el('button', { type: 'button', class: 'menurow papply', id: 'taste-profile-nb-use', 'aria-pressed': String(nbOn), 'aria-label': `${NEIGHBOUR}${nbOn ? ', active: press for the next door' : ''}` },
+          el('span', { class: 'pmark', 'aria-hidden': 'true' }, svg(nbOn ? P.check : P.stars)),
+          el('span', { class: 'pname' }, el('span', { class: 'mt' }, NEIGHBOUR), nbSum));
+        if (nbOn) hinted(nbUse, nbSum, 'Again: one door further');
+        nbUse.onclick = () => {
+          const r = tailored.applyNeighbour();
+          if (!r) return toast('Couldn’t apply profile', '', 'tailored');
+          tasteTune = null;
+          profileRename = '';
+          toast(`Next door: ${r.to}`, '', 'tailored');
+          redrawProfile('#taste-profile-nb-use');
+        };
         const list = el('div', { class: 'profile-list' },
           el('div', { class: 'pgrp' }, 'Your profiles', el('i', {}, `${own.length}/${TASTE_PROFILE_LIMIT}`)),
           ...(own.length ? own.map((p, i) => (profileRename === p.name ? renameRow(p.name) : row(p, `taste-profile-o${i}`, null))) : [el('div', { class: 'tnone' }, 'None yet: save your current taste below')]),
           el('div', { class: 'pgrp' }, 'Presets', el('i', {}, 'tags to start from')),
+          el('div', { class: `profile-row nb${nbOn ? ' on' : ''}` }, nbUse),
           ...presets.map((p, i) => row({ name: p.name }, `taste-profile-p${i}`, p)));
         const name = el('input', { class: 'tin', type: 'text', id: 'taste-profile-name', placeholder: 'Save current taste as…',
           'aria-label': 'Save current taste as', maxlength: '32', autocomplete: 'off' });
@@ -5970,7 +6154,7 @@ ${ink}${clear}`;
         form.onsubmit = (e) => {
           e.preventDefault();
           const entry = profileName(name.value);
-          if (entry) done(tailored.saveProfile(entry), 'Profile saved', '#taste-profile-name');
+          if (entry) done(tailored.saveProfile(entry), 'Saved', '#taste-profile-name');
         };
         profilePanel.append(list, form);
       }
@@ -6101,7 +6285,7 @@ ${ink}${clear}`;
       tuckBtn.hidden = tucked;
       pillTime.hidden = !tucked;
       seekBar.hidden = !viewer || !settings.seekbar;
-      seekL.hidden = seekR.hidden = seekBar.hidden;
+      seekR.hidden = seekBar.hidden;
       const box = tucked ? 'pill' : collapsed ? 'folded' : 'rail';
       if (box !== lastBox) { lastBox = box; closeAll(false); }
       place();
@@ -6475,7 +6659,7 @@ ${ink}${clear}`;
 
       likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'More like this in Tailored (private, not a like on X)', 'data-tip': 'More like this · private, not a like on X' }, svg(P.plus));
+      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'More like this in Tailored (private, not a like on X)', 'data-tip': 'More like this · Tailored (Beta)' }, svg(P.plus));
       boostLikeBtn.onclick = () => {
         // Only Tailored learns from it; nothing is pressed or sent on X.
         if (feedNow() === 'tailored') { tailored.acted('like-plus'); toast('Taste boosted', '', 'tailored'); }
@@ -6493,17 +6677,23 @@ ${ink}${clear}`;
       lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
       for (const b of [moreBtn, lessBtn]) b.append(el('span', { class: 'dot', 'aria-hidden': 'true' }));
+      // Super Like / Less sit under Like, tinted as a pair like the feed switch
+      tuneGroup = el('div', { class: 'tune', role: 'group', 'aria-label': 'Tailored', hidden: '' }, moreBtn, lessBtn);
       tasteBtn = iconButton('taste', 'Algorithm manager', 'Algorithm manager', P.chili, { class: 'ib act taste', hidden: '', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'taste-console' });
+      tasteBtn.append(svg(P.chili, 'g2')); // a second copy, masked: the icon wears the taste gradient
       tasteBtn.onclick = () => toggle('taste');
 
-      // Loop and Auto-advance (one or neither) say what happens at a clip's end;
+      // Loop and Auto-scroll (one or neither) say what happens at a clip's end;
       // ↑ ↓, the wheel and a drag on the video still move between clips.
+      const led = () => el('span', { class: 'led', 'aria-hidden': 'true' });
       loopBtn = iconButton('loop', 'Loop video', 'Loop   O', P.loop, { class: 'ib endb', 'aria-pressed': String(settings.loop) });
+      loopBtn.append(led());
       loopBtn.onclick = () => setEndAction('loop');
       playBtn = iconButton('play', 'Pause', 'Pause   Space', P.pause, { class: 'ib hero' });
       playBtn.onclick = togglePlay;
       wheelSteps(playBtn, speedStep);
-      autoBtn = iconButton('auto', 'Auto-advance', 'Auto-advance   N', P.autonext, { class: 'ib endb', 'aria-pressed': String(settings.autoAdvance) });
+      autoBtn = iconButton('auto', 'Auto-scroll', 'Auto-scroll   N', P.autonext, { class: 'ib endb', 'aria-pressed': String(settings.autoAdvance) });
+      autoBtn.append(led());
       autoBtn.onclick = () => setEndAction('auto');
 
       curEl = el('span', {}, '0:00');
@@ -6568,8 +6758,16 @@ ${ink}${clear}`;
       };
       syncDownload();
       clipActions.push(downloadBtn);
-      rail.append(grip, seg, tasteBtn, sep(), ...clipActions, moreBtn, lessBtn, sep(), loopBtn, playBtn, autoBtn, time, sep(), volBtn, cogBtn, fold, unfold);
+      clipActions.splice(clipActions.indexOf(boostLikeBtn) + 1, 0, tuneGroup);
+      rail.append(grip, seg, tasteBtn, sep(), ...clipActions, sep(), loopBtn, playBtn, autoBtn, time, sep(), volBtn, cogBtn, fold, unfold);
       makeDraggable(rail);
+      // Every press on our controls: its prompt shows next to it, and the Debug log notes it.
+      wrap.addEventListener('click', (e) => {
+        const b = e.target instanceof Element ? e.target.closest('button, [role="slider"], .time') : null;
+        if (!b || !e.isTrusted) return;
+        if (b.closest('.rail, .pill, .seekctl')) noteControl(b);
+        pressLog(b.id || b.dataset.mode || b.classList[0] || b.tagName.toLowerCase(), 'click');
+      }, true);
 
       // hide button (E), just below the rail; the controls hide into it
       pill = el('div', { class: 'pill', hidden: '' });
@@ -6648,13 +6846,8 @@ ${ink}${clear}`;
       lookValue = el('span', { class: 'mv' });
       qualityValue = el('span', { class: 'mv' });
       overlayRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
-        svg(P.eye), el('span', { class: 'mt' }, 'X overlay on click'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
-      overlayRow.onclick = () => {
-        settings.xOverlay = !settings.xOverlay;
-        if (!settings.xOverlay) keepXUiHidden();
-        saveSettings();
-        syncPanel();
-      };
+        svg(P.eye), el('span', { class: 'mt' }, 'Click shows X’s controls'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+      overlayRow.onclick = toggleXOverlay;
       resolutionRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox', hidden: '' },
         svg(P.bars), el('span', { class: 'mt' }, 'Resolution popup'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       resolutionRow.onclick = () => {
@@ -6664,7 +6857,7 @@ ${ink}${clear}`;
         syncPanel();
       };
       skipRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
-        svg(P.repeat), el('span', { class: 'mt' }, 'Skip known repeats'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
+        svg(P.repeat), el('span', { class: 'mt' }, 'More discovery'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
       skipRow.onclick = () => { settings.skipRepeats = !settings.skipRepeats; saveSettings(); syncPanel(); };
       barRow = el('button', { type: 'button', class: 'menurow', role: 'menuitemcheckbox' },
         svg(P.line), el('span', { class: 'mt' }, 'Progress bar'), el('span', { class: 'switch', 'aria-hidden': 'true' }));
@@ -6786,8 +6979,7 @@ ${ink}${clear}`;
       seekFwdBtn.onclick = () => seekBy(settings.seekStep);
       stepBtn = el('button', { type: 'button', class: 'ib stepb', id: 'seekstep', 'data-tip': 'Seek step · click to change' });
       stepBtn.onclick = cycleStep;
-      seekL = el('div', { class: 'seekctl l', role: 'group', 'aria-label': 'Seek back', hidden: '' }, seekBackBtn);
-      seekR = el('div', { class: 'seekctl r', role: 'group', 'aria-label': 'Seek forward', hidden: '' }, seekFwdBtn, stepBtn);
+      seekR = el('div', { class: 'seekctl r', role: 'group', 'aria-label': 'Seek', hidden: '' }, seekBackBtn, seekFwdBtn, stepBtn);
       syncStep();
 
       // help
@@ -6843,7 +7035,8 @@ ${ink}${clear}`;
       helpStep = el('span', {}, '');
       syncStep();
       const W = (where) => [el('span', { class: 'how wheel' }, svg(P.wheel), `scroll ${where}`)];
-      const T = (what, icon) => [el('span', { class: 'how' }, ...(icon ? [svg(icon)] : []), what)];
+      const T = (what, icon, cls = '') => [el('span', { class: `how${cls ? ` ${cls}` : ''}` }, ...(icon ? [svg(icon)] : []), what)];
+      const beta = () => el('span', { class: 'ob-beta' }, svg(P.stars), 'Beta');
       const card = (icon, title, rows) => el('section', { class: 'hcard' },
         el('h3', {}, svg(icon), title),
         ...rows.flatMap(([how, what]) => [el('span', { class: 'hk' }, ...how), el('span', { class: 'hw' }, what)]));
@@ -6856,9 +7049,9 @@ ${ink}${clear}`;
             [W('video'), 'Next / Previous, one per flick'],
             [K('↓', '↑'), 'Next / Previous video'],
             [T('Drag'), 'Up: Next · Down: Previous'],
-            [[...T('', P.autonext), ...K('N')], 'Auto-advance: next at the end'],
-            [[...T('', P.loop), ...K('O')], 'Loop: replay, Auto-advance off'],
-            [T('Both off'), 'Stops at the end'],
+            [[...T('', P.autonext), ...K('N')], 'Auto-scroll: next at the end (on at first)'],
+            [[...T('', P.loop), ...K('O')], 'Loop: replay; Auto-scroll off turns it on'],
+            [T('Loop off'), 'Stops at the end'],
             [K('V'), 'Open / Close Scroll mode'],
           ]),
           card(P.play, 'Playback', [
@@ -6878,10 +7071,10 @@ ${ink}${clear}`;
           ]),
           card(P.related, 'Feeds', [
             [[...T('Algorithmic', P.related), ...K('C')], 'X’s picks for this video'],
-            [[...T('Tailored', P.chili), ...K('A')], 'Your feed; it searches X as you (Beta)'],
-            [[...T('', P.more), ...K('+', '−')], 'Super Like / Less like this'],
+            [[...T('Tailored', P.chili, 'tailored'), ...K('A')], el('span', {}, 'Your feed; it searches X as you', beta())],
+            [[...T('', P.more), ...T('', P.less), ...K('+', '−')], 'Super Like / Less'],
             [[...T('Creator', P.creator), ...K('C')], 'Their videos, then back'],
-            [T('Repeats', P.repeat), 'Seen videos are skipped'],
+            [T('More discovery', P.repeat), el('span', {}, 'Seen clips move back, so new ones come first', beta())],
           ]),
           card(P.text, 'Caption box', [
             [K('D'), 'Show / Hide'],
@@ -6896,6 +7089,7 @@ ${ink}${clear}`;
             [T('Hidden time'), 'Click to show the controls'],
             [T('Fold'), 'Main buttons only'],
             [K('P'), 'Progress bar On / Off'],
+            [[...T('', P.eye), ...K('I')], 'Click shows X’s own controls'],
             [K('⇧ X'), 'Controls off (or ⏻), feed stays'],
             [K('H'), 'This help'],
           ])));
@@ -7084,7 +7278,7 @@ ${ink}${clear}`;
         if (tasteSettings.hidden || e.target.closest('#taste-cog')) return;
         window.setTimeout(() => closeTasteSettings(false), 0);
       }, true);
-      wrap.append(startBtn, seekBar, seekL, seekR, capGroup, rail, pill, volPop, panel, tastePop, tasteSettings, help, guide, toastEl, clipSource);
+      wrap.append(startBtn, seekBar, seekR, capGroup, rail, pill, volPop, panel, tastePop, tasteSettings, help, guide, toastEl, clipSource);
       syncTheme();
       syncVolume();
       syncPanel();
@@ -7131,7 +7325,7 @@ ${ink}${clear}`;
 
     const TOAST_ICON = {
       repeat: P.repeat, brain: P.brain, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
-      related: P.related, creator: P.creator, line: P.line, bug: P.bug, end: P.autonext, tailored: P.tailored, more: P.more, less: P.less, download: P.download, search: P.search, wheel: P.wheel,
+      related: P.related, creator: P.creator, line: P.line, bug: P.bug, end: P.autonext, loop: P.loop, stop: P.stop, eye: P.eye, tailored: P.tailored, more: P.more, less: P.less, download: P.download, search: P.search, wheel: P.wheel,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
     // Start button placement.
@@ -7287,6 +7481,9 @@ ${ink}${clear}`;
     }
 
     let toastTimer;
+    // The control a prompt belongs to: set by a click on our controls or by its key, used by the next prompt.
+    let toastNear = null;
+    const noteControl = (b) => { toastNear = b ? { el: b, at: performance.now() } : null; };
     function showToast(text, icon, downloadPostUrl, resolution) {
       if (!toastEl) return;
       const parts = [el('span', {}, text)];
@@ -7302,14 +7499,28 @@ ${ink}${clear}`;
       toastEl.hidden = false;
       if (resolution) toastEl.getAnimations().forEach((animation) => { animation.currentTime = 0; });
       wrap.classList.add('toasting');
-      // beside the controls in the feed, above the start button outside it
+      // Where a prompt shows (DESIGN.md → Prompts): next to the control that
+      // made it (a click, or its key) on the side facing the video; for the
+      // seek buttons just above the progress bar; else beside the controls in
+      // the feed, above the start button outside it.
       const anchor = inViewer() ? shown() : startBtn?.classList.contains('on') ? startBtn : null;
       const a = anchor && !anchor.hidden ? anchor.getBoundingClientRect() : null;
       const w = toastEl.offsetWidth;
       const h = toastEl.offsetHeight;
       let left = innerWidth / 2 - w / 2;
       let top = 18;
-      if (a && inViewer()) {
+      const near = toastNear && performance.now() - toastNear.at < 1200 && inViewer() ? toastNear.el : null;
+      toastNear = null;
+      const nearBox = near?.isConnected && near.getClientRects().length && !near.closest('[hidden]') ? near.getBoundingClientRect() : null;
+      if (nearBox && near.closest('.seekctl, .seek')) {
+        const bar = seekBar.querySelector('.track').getBoundingClientRect();
+        left = bar.left + bar.width / 2 - w / 2;
+        top = bar.top - h - 14;
+      } else if (nearBox && a) {
+        const right = a.left + a.width / 2 > innerWidth / 2;
+        left = right ? nearBox.left - w - 10 : nearBox.right + 10;
+        top = nearBox.top + nearBox.height / 2 - h / 2;
+      } else if (a && inViewer()) {
         const right = a.left + a.width / 2 > innerWidth / 2;
         const play = icon === 'speed' && playBtn?.getClientRects().length ? playBtn.getBoundingClientRect() : null;
         const gap = play ? 7 : 10;
@@ -7341,11 +7552,29 @@ ${ink}${clear}`;
       hideToast();
     }
 
+    // A key's control on the controls, for where its prompt shows.
+    function keyControl(k) {
+      const map = { o: loopBtn, n: autoBtn, l: likeBtn, b: markBtn, r: rtBtn, t: talkBtn, Space: playBtn, '+': moreBtn, '=': moreBtn, '-': lessBtn, '_': lessBtn, e: tuckBtn, i: cogBtn,
+        c: seg?.querySelector('[data-mode="creator"]'), a: seg?.querySelector('[data-mode="tailored"]') };
+      return map[k] ?? null;
+    }
+    // What you can see change after a press (for the Debug log's "no visible change").
+    function stateSig() {
+      const v = inViewer() ? currentVideo() : null;
+      const feed = inViewer() ? feedEl() : null;
+      const pressed = wrap ? [...wrap.querySelectorAll('[aria-pressed], [aria-checked], [aria-expanded]')].map((b) => `${b.getAttribute('aria-pressed') ?? ''}${b.getAttribute('aria-checked') ?? ''}${b.getAttribute('aria-expanded') ?? ''}`).join('') : '';
+      const shownNow = wrap ? [...wrap.children].map((c) => (c.hidden ? 0 : 1)).join('') : '';
+      return JSON.stringify([location.pathname, feed ? Math.round(feed.scrollTop / (feed.clientHeight || innerHeight)) : -1, v ? [v.paused, v.paused ? Math.round(v.currentTime) : 0, v.loop] : 0, settings, pressed, shownNow, rail?.className]);
+    }
+
     return {
       build,
       syncResolution,
       introGuide,
       showToast,
+      noteControl,
+      keyControl,
+      stateSig,
       dismissHandoff,
       syncCaption,
       toggleCaption,
@@ -7920,7 +8149,7 @@ ${ink}${clear}`;
     const v = inViewer() ? currentVideo() : null;
     const keep = ['look', 'theme', 'size', 'feed', 'loop', 'autoAdvance', 'seekStep', 'seekbar', 'collapsed', 'tucked', 'off', 'shortcuts', 'tips', 'download', 'skipRepeats', 'speed', 'quality', 'capOn', 'xOverlay', 'learnReplies'];
     const t = tailored.ready ? tailored : null;
-    const preset = t && TASTE_PRESETS.some((p) => p.name === t.activeProfile);
+    const preset = t && (t.activeProfile === NEIGHBOUR || TASTE_PRESETS.some((p) => p.name === t.activeProfile));
     const lines = [
       `X Vibe Scroll ${VERSION} · ${nativeDownloads ? 'extension' : 'userscript'} · ${browser} · ${os} · window ${innerWidth}×${innerHeight} · dpr ${devicePixelRatio}`,
       `viewer: ${inViewer() ? `yes · layout ${viewerCheck.layout} · mode ${urlMode()} · feed ${feed ? 'found' : 'missing'} · X pager ${feed && xPager(feed) ? 'yes' : 'no'} · videos ${feedVideos().length}` : 'no'}`,
