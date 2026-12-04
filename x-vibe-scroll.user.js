@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.124
+// @version      1.0.125
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -146,7 +146,7 @@
   // layouts that only partly work, and what to tell the user once
   const PARTIAL_LAYOUTS = { rebuilt: 'X’s new viewer: like, bookmark and repost may not work yet' };
 
-  const VERSION = '1.0.124'; // keep in step with @version
+  const VERSION = '1.0.125'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -729,7 +729,7 @@
         }
       }
       // Like + counts as a like (also without a like on X: it is private) plus a little more.
-      const boost = e.ev['like-plus'] || 0;
+      const boost = e.ev['like-plus'] ? moreWeight(e.ev['like-plus']) : 0; // one per visit: 1, 1.5, 1.75
       const likeFloor = boost ? EFFECT.like[1] : 0;
       if (boost && !e.ev.like) {
         const creatorLike = EFFECT.like[2] * boost;
@@ -772,6 +772,16 @@
         recount(p);
         return;
       }
+      if (kind === 'like-plus-undo') {
+        const e = p.posts.get(rec.id);
+        if (e?.ev['like-plus'] > 1) e.ev['like-plus'] -= 1; // this visit's Nudge only
+        else if (e?.ev['like-plus']) {
+          delete e.ev['like-plus'];
+          if (!Object.keys(e.ev).length) p.posts.delete(rec.id);
+        }
+        recount(p);
+        return;
+      }
       const effect = Object.hasOwn(EFFECT, kind) ? EFFECT[kind] : null;
       if (!effect) throw new Error(`unknown feedback: ${kind}`);
       let e = p.posts.get(rec.id);
@@ -782,6 +792,7 @@
       }
       const scale = Math.max(0, Math.min(1, opts.scale ?? 1));
       if (kind === 'more' && opts.stack && e.explicit === 'more') e.ev.more = Math.min(MORE_MAX, (e.ev.more || 1) + 1); // a new visit's Super Like adds
+      else if (kind === 'like-plus' && opts.stack && e.ev[kind]) e.ev[kind] = Math.min(MORE_MAX, e.ev[kind] + 1); // a new visit's Nudge adds
       else e.ev[kind] = Math.max(e.ev[kind] || 0, scale); // the same action twice is still one
       if (effect[0] === 'explicit') e.explicit = kind;
       if (opts.words?.length && !e.words.length) e.words = opts.words;
@@ -878,7 +889,7 @@
         if (!Array.isArray(slots) || !Array.isArray(vals) || slots.length !== vals.length) continue;
         if (slots.some((s) => !(s >= 0 && s < F.DIM))) continue;
         const clean = {};
-        for (const k of Object.keys(ev || {})) if (Object.hasOwn(EFFECT, k)) clean[k] = Math.max(0, Math.min(k === 'more' ? MORE_MAX : 1, k === 'more' ? Math.round(+ev[k] || 0) : +ev[k] || 0));
+        for (const k of Object.keys(ev || {})) if (Object.hasOwn(EFFECT, k)) clean[k] = Math.max(0, Math.min(k === 'more' || k === 'like-plus' ? MORE_MAX : 1, k === 'more' || k === 'like-plus' ? Math.round(+ev[k] || 0) : +ev[k] || 0));
         p.posts.set(String(id), {
           creator: String(creator ?? ''), slots: Int32Array.from(slots), vals: Float32Array.from(vals, (x) => +x || 0), ev: clean,
           explicit: explicit === 'more' || explicit === 'less-topic' ? explicit : null, seq: +seq || 0,
@@ -1710,7 +1721,8 @@
   }
   const andList = (a) => (a.length > 2 ? `${a.slice(0, -1).join(', ')}, and ${a.at(-1)}` : a.join(a.some((x) => x.includes(' and ')) ? ', ' : ' and '));
   // The direction for this mix, skipping the ones in `tried` (all tried: start over).
-  function branchDirection(mix, tried = []) {
+  // The first is the best fit; Try another direction shuffles (`shuffle`, a 0..1 draw).
+  function branchDirection(mix, tried = [], shuffle = null) {
     const strength = {};
     const via = {}; // link -> your tags that lit it
     for (const [w, weight] of mix) {
@@ -1731,6 +1743,7 @@
       const score = d.links.reduce((s, k) => s + (strength[k] || 0), 0) - 6 * shared;
       if (score > top) { top = score; best = d; }
     }
+    if (shuffle != null) best = pool[Math.min(pool.length - 1, Math.floor(shuffle * pool.length))];
     const lit = best.links.filter((k) => strength[k] > 0).sort((a, b) => strength[b] - strength[a]).slice(0, 3);
     const from = [...new Set(lit.flatMap((k) => via[k]))].slice(0, 3);
     return {
@@ -1906,7 +1919,7 @@
       const v = branchView;
       const now = Date.now();
       if (another || !v || (v.sig !== sig && now - v.seen > 20000)) {
-        const pick = branchDirection(mix, another && v ? [...v.pick.tried, v.pick.name] : []);
+        const pick = branchDirection(mix, another && v ? [...v.pick.tried, v.pick.name] : [], another ? Math.random() : null);
         branchView = { sig, pick, seen: now };
         if (another) debugLog('branch preview', 'another');
       } else v.seen = now;
@@ -2365,7 +2378,22 @@
     // A Super Like is pressed for the visit it was given in: back on the same
     // clip later it is charged again, and a new one adds to the first.
     visitMore: null,
-    newVisit() { this.visitMore = null; },
+    visitNudge: null,
+    newVisit() { this.visitMore = this.visitNudge = null; },
+    isNudged(id) { return this.ready && this.visitNudge === String(id) && !!this.profile.posts.get(String(id))?.ev['like-plus']; },
+    // Nudge works like Super Like: one per visit, pressed again in the same
+    // visit it is taken back, charged again on the next visit (adds a bit).
+    nudge() {
+      const it = this.current();
+      if (!it) return toast('Couldn’t tell which video is on screen');
+      const id = String(it.rec.id);
+      const undo = this.isNudged(id);
+      const again = !undo && !!this.profile.posts.get(id)?.ev['like-plus'];
+      XVSProfile.feedback(this.profile, it.rec, undo ? 'like-plus-undo' : 'like-plus', this.corpus, { words: this.tagWords(it.src), stack: true });
+      this.visitNudge = undo ? null : id;
+      this.save();
+      toast(undo ? 'Taken back' : again ? 'Nudged again · a bit more' : 'Nudged', '', 'tailored');
+    },
     isMarked(id) { return this.ready && this.visitMore === String(id) && this.profile.posts.get(String(id))?.explicit === 'more'; },
     // How you watch, as weak evidence (reco/watch.js): qualified playback only,
     // judged once when you move to another clip or leave the viewer.
@@ -2463,9 +2491,11 @@
       for (const [raw, [v, posts]] of XVSProfile.tags(this.profile)) {
         const w = raw.replace(/^#/, '');
         // a word from a single clip is often filler: shown once two clips agree (hashtags and typed tags always)
-        if ((posts < 2 && !raw.startsWith('#')) || SEARCH_STOP.has(w) || this.lessWords.includes(w) || this.profile.muted.has(slot(w))) continue;
+        const mine = this.typed.includes(w); // whatever you add is on the list, filler word or not
+        if (!mine && ((posts < 2 && !raw.startsWith('#')) || SEARCH_STOP.has(w) || this.lessWords.includes(w) || this.profile.muted.has(slot(w)))) continue;
         out.set(w, (out.get(w) || 0) + v);
       }
+      for (const w of this.typed) if (!out.has(w)) out.set(w, 0.2); // a word the features drop still shows
       for (const [w, level] of this.levels) out.set(w, level / 5);
       return [...out].filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).slice(0, n);
     },
@@ -3546,9 +3576,21 @@
   // second frozen while playing. One end, one action. While our controls are
   // on we set the element's loop (X may set it back; each tick fixes it); power
   // off gives X its own loop back. Every end and restart goes to the Debug log.
-  const clipEnd = { video: null, t: 0, at: -Infinity, seekAt: -Infinity, touched: new Map(), near: false, done: null, stillT: -1, stillAt: 0, ignored: 0 };
+  const clipEnd = { video: null, t: 0, at: -Infinity, seekAt: -Infinity, touched: new Map(), near: false, done: null, stillT: -1, stillAt: 0, ignored: 0, feed: null, furthest: 0, behind: false };
   // Exactly one of two at a clip's end: Loop or Auto-scroll (a pick, not a toggle).
-  const endAction = () => (settings.loop ? 'loop' : 'next');
+  // A clip you scrolled back up to stays: it loops, Auto-scroll never moves you on from it.
+  const loopsNow = () => settings.loop || clipEnd.behind;
+  const endAction = () => (loopsNow() ? 'loop' : 'next');
+  function whereInFeed() {
+    const feed = feedEl();
+    if (!feed) return;
+    const idx = Math.round(feed.scrollTop / (feed.clientHeight || innerHeight));
+    if (clipEnd.feed !== feed) { clipEnd.feed = feed; clipEnd.furthest = idx; }
+    clipEnd.furthest = Math.max(clipEnd.furthest, idx);
+    const behind = idx < clipEnd.furthest;
+    if (behind !== clipEnd.behind) debugLog('scrolled back', behind ? `${clipEnd.furthest - idx} up: stays` : 'caught up');
+    clipEnd.behind = behind;
+  }
   function setEndAction(which) {
     const loop = which === 'loop';
     const same = settings.loop === loop;
@@ -3571,7 +3613,7 @@
     }
     if (!v) { clipEnd.video = null; return; }
     if (!clipEnd.touched.has(v)) clipEnd.touched.set(v, v.loop);
-    if (v.loop !== settings.loop) v.loop = settings.loop;
+    if (v.loop !== loopsNow()) v.loop = loopsNow();
     watchEnd(v, 'tick');
   }
   function watchEnd(v, how) {
@@ -3580,6 +3622,8 @@
     const now = performance.now();
     if (clipEnd.video !== v) {
       clipEnd.video = v;
+      whereInFeed();
+      if (v.loop !== loopsNow()) v.loop = loopsNow();
       clipEnd.t = clipEnd.stillT = t;
       clipEnd.stillAt = now;
       clipEnd.near = false;
@@ -3592,11 +3636,11 @@
     if (long && t > 1 && t < d - 1.5) clipEnd.done = null; // playing mid-clip: the next end is a new one
     if (long && !clipEnd.near && t > d - 1) { clipEnd.near = true; debugLog('near end', { at: r1(t), d: r1(d), loop: v.loop, paused: v.paused }); }
     const restarted = long && clipEnd.t > d - 1.5 && t < 1 && now - clipEnd.seekAt > 1500;
-    if (restarted) { clipEnd.near = false; debugLog('restart', r1(clipEnd.t), '→', r1(t), how, settings.loop ? '(loop)' : ''); }
+    if (restarted) { clipEnd.near = false; debugLog('restart', r1(clipEnd.t), '→', r1(t), how, loopsNow() ? '(loop)' : ''); }
     if (v.paused || Math.abs(t - clipEnd.stillT) > 0.01) { clipEnd.stillT = t; clipEnd.stillAt = now; }
     const frozen = long && !v.paused && t > d - 0.5 && now - clipEnd.stillAt > 1200;
     clipEnd.t = t;
-    if (settings.loop) return; // the element loops, and so does X
+    if (loopsNow()) return; // the element loops, and so does X
     if (restarted) clipEnded(v, 'restart');
     else if (v.ended) clipEnded(v, 'ended-poll');
     else if (frozen) clipEnded(v, 'frozen');
@@ -4601,6 +4645,7 @@ ${ink}${clear}`;
     play: '<path d="M8 5.8v12.4a.8.8 0 001.2.7l9.6-6.2a.8.8 0 000-1.4L9.2 5.1A.8.8 0 008 5.8z" fill="currentColor" stroke="none"/>',
     pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
     speaker: '<path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" fill="currentColor" stroke-linejoin="round"/><path class="w1" d="M15 9.5a3.5 3.5 0 010 5"/><path class="w2" d="M17.5 7a7 7 0 010 10"/>',
+    muted: '<path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" fill="currentColor" stroke-linejoin="round"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>',
     heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0112 7.3 4.3 4.3 0 0119.5 10c0 5.6-7.5 10-7.5 10z"/>',
     repost: '<path d="M4.5 9l3-3 3 3M7.5 6v9.5a2 2 0 002 2H13"/><path d="M19.5 15l-3 3-3-3M16.5 18V8.5a2 2 0 00-2-2H11"/>',
     talk: '<path d="M12 4.5c4.4 0 8 2.9 8 6.5s-3.6 6.5-8 6.5c-.9 0-1.8-.1-2.6-.4L5 19l1.1-3.6C4.8 14.2 4 12.7 4 11c0-3.6 3.6-6.5 8-6.5z" stroke-linejoin="round"/>',
@@ -4767,6 +4812,7 @@ ${ink}${clear}`;
   /* the time stays, dim; it fades last and lights up under the mouse */
   .rail.idle:not(:hover):not(:focus-within):not(.dragging) > .time { opacity: .35; transition: opacity .6s var(--out) 1.2s; }
   .rail.idle > .time:hover { opacity: 1 !important; transition-delay: 0s !important; }
+  .rail.idle.asleep:not(:hover):not(.near) > .time, .pill.idle.asleep:not(:hover):not(.near) > .time { opacity: 0; transition: opacity .6s var(--out); }
   .pill { transition: opacity .35s var(--out), background .35s, box-shadow .35s; }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .pill.idle:not(:hover):not(:focus-within):not(.dragging) > :not(.time) { opacity: 0; pointer-events: none; transition-delay: 0s; }
@@ -4857,8 +4903,6 @@ ${ink}${clear}`;
   } /* its buttons: the rail's own size (.ib 20 px, 12 px icons) */
   .qpanel .act.nudge[aria-pressed="true"] { color: var(--heart); }
   .qpanel .act.nudge[aria-pressed="true"] svg path { fill: none; }
-  .qpanel [data-tip]::after { right: auto; left: 50%; top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 4px); }
-  .qpanel [data-tip]:hover::after { transform: translate(-50%, 0); }
   /* Super Like: the thumb wears the taste gradient (two copies, the top one masked); given = filled; a press = one gradient flash */
   .act.more { isolation: isolate; }
   .act.more svg { grid-area: 1 / 1; color: hsl(var(--taste-start)); }
@@ -4885,6 +4929,7 @@ ${ink}${clear}`;
   }
   .rail > .boost svg { width: calc(8px * var(--cs, 1)); height: calc(8px * var(--cs, 1)); stroke-width: 3; }
   .rail > .boost:hover { transform: scale(1.2); }
+  .rail > .boost[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--fg); } /* nudged this visit */
   /* Algorithm manager: compact like every popup (.panel sizes to content; capped here) */
   .panel.tastebox {
     width: min(calc(236px * var(--cs, 1)), calc(270px * var(--ts, 1)), calc(100vw - 16px));
@@ -5208,11 +5253,19 @@ ${ink}${clear}`;
   .seekctl .ib svg { width: calc(11px * var(--cs, 1)); height: calc(11px * var(--cs, 1)); }
   .seekctl .sep { width: 1px; height: calc(10px * var(--cs, 1)); margin: 0 calc(1px * var(--cs, 1)); background: var(--line); }
   .seekctl .spd { color: var(--muted); }
+  .svol .mx, .svol[data-level="mute"] svg:not(.mx) { display: none; }
+  .svol[data-level="mute"] .mx { display: block; }
+  /* asleep like the rail: the bar and its controls fade out until the mouse comes near */
+  .seek, .seekctl { transition: opacity .35s var(--out); }
+  .idle .seek:not(:hover):not(.dragging):not(:focus-within), .idle .seekctl:not(:hover):not(:focus-within) { opacity: 0; }
   .seekctl .spd.on { color: var(--fg); }
   .seekctl .stepb { width: auto; min-width: calc(16px * var(--cs, 1)); padding: 0 calc(4px * var(--cs, 1)); border-radius: var(--r-pill); font-size: calc(9.5px * var(--ts, 1)); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
   /* tips go above: the controls sit on the bottom edge */
-  .seekctl [data-tip]::after { right: auto; left: 50%; top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 4px); }
-  .seekctl [data-tip]:hover::after { transform: translate(-50%, 0); }
+  /* tips above their button, centred, the key inside the tip (rigid: no side placement wins here) */
+  .root :is(.seekctl, .qpanel) [data-tip]::after { right: auto !important; left: 50% !important; top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 4px); padding: 3px 7px !important; }
+  .root :is(.seekctl, .qpanel) [data-key][data-tip]::after { content: attr(data-tip) "  " attr(data-key); }
+  .root :is(.seekctl, .qpanel) [data-tip]:hover::after { transform: translate(-50%, 0); }
+  .root :is(.seekctl, .qpanel) [data-key]::before { display: none !important; }
   .off .seekctl { display: none !important; }
 
   /* tooltips */
@@ -5705,7 +5758,7 @@ ${ink}${clear}`;
     let spdBtn = null;
     let helpStep, host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let tasteBtn, tastePop, tasteSettings, obAgain;
-    let tuneGroup, endsGroup, loopBtn, autoBtn, seekR, seekPlayBtn, seekBackBtn, seekFwdBtn, stepBtn, debugBox, debugText;
+    let tuneGroup, endsGroup, loopBtn, autoBtn, seekR, seekRR, seekVolBtn, seekPlayBtn, seekBackBtn, seekFwdBtn, stepBtn, debugBox, debugText;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl, seekA, seekB;
     let glassOpacityRow, glassOpacityInput, glassOpacityOutput, overlayRow, startRow, resolutionRow;
@@ -5840,9 +5893,15 @@ ${ink}${clear}`;
         b.dataset.tip = paused ? 'Play   Space' : 'Pause   Space';
       }
     }
+    let unmuteTo = 0.2;
     function syncVolume() {
       if (!volBtn) return;
       const v = settings.volume;
+      if (seekVolBtn) {
+        seekVolBtn.dataset.level = v === 0 ? 'mute' : v > 0.5 ? 'high' : v > 0.15 ? 'low' : 'min';
+        seekVolBtn.setAttribute('aria-label', v === 0 ? 'Unmute' : `Mute (volume ${Math.round(v * 100)}%)`);
+        seekVolBtn.dataset.tip = `${v === 0 ? 'Unmute' : `Mute · ${Math.round(v * 100)}%`} · wheel: volume`;
+      }
       volInput.style.setProperty('--v', `${v * 100}%`);
       volInput.setAttribute('aria-valuenow', String(Math.round(v * 100)));
       volInput.setAttribute('aria-valuetext', `${Math.round(v * 100)}%`);
@@ -5880,8 +5939,8 @@ ${ink}${clear}`;
         clearTimeout(likeBtn.flashTimer);
         likeBtn.classList.remove('flash', 'pop-in');
       }
-      const used = !!tailored.profile?.posts.get(currentTweetId())?.ev['like-plus'];
-      boostLikeBtn.hidden = !(feedNow() === 'tailored' && !used); // liked on X or not: private, Tailored only
+      boostLikeBtn.hidden = feedNow() !== 'tailored'; // liked on X or not: private, Tailored only
+      boostLikeBtn.setAttribute('aria-pressed', String(tailored.isNudged(id))); // charged again on each visit
       if (!boostLikeBtn.hidden) {
         boostLikeBtn.style.left = `${likeBtn.offsetLeft + likeBtn.offsetWidth - boostLikeBtn.offsetWidth * 0.85}px`;
         boostLikeBtn.style.top = `${likeBtn.offsetTop - boostLikeBtn.offsetHeight * 0.3}px`;
@@ -6315,7 +6374,7 @@ ${ink}${clear}`;
       reopen.onclick = () => { settings.suggest = true; saveSettings(); redraw(); refocus('.grp .x'); };
       // Profile: the taste you steer with, saved under a name. The list stays open
       // while you try profiles (the active one is marked); the header closes it.
-      const { own, presets } = tailored.profileList();
+      const { own } = tailored.profileList();
       const active = tailored.activeProfile;
       const branchOn = tailored.branchState();
       const edited = !!active && tailored.profileEdited();
@@ -6464,8 +6523,7 @@ ${ink}${clear}`;
           ...(own.length ? own.map((p, i) => (profileRename === p.name ? renameRow(p.name) : row(p, `taste-profile-o${i}`, null))) : [el('div', { class: 'tnone' }, 'None yet: save your current taste below')]),
           el('div', { class: 'pgrp' }, 'Branch your taste', el('i', {}, 'Beta')),
           ...(branchCard ? [branchCard] : []),
-          el('div', { class: 'pgrp' }, 'Directions', el('i', {}, 'start from one')),
-          ...presets.map((p, i) => row({ name: p.name }, `taste-profile-p${i}`, p)));
+        );
         const name = el('input', { class: 'tin', type: 'text', id: 'taste-profile-name', placeholder: 'Save current taste as…',
           'aria-label': 'Save current taste as', maxlength: '32', autocomplete: 'off' });
         name.onfocus = () => { tasteInput = name; };
@@ -6600,6 +6658,7 @@ ${ink}${clear}`;
     let lastBox = null;
     let tasteShown = false; // the onboarding tour shows Algorithm manager in any feed, for its step
     let revealed = false; // the onboarding tour shows folded or hidden controls for a while; saved layout is untouched
+    let sleepTimer; // the dim time goes out 5 s into a rest
     function syncCollapsed() {
       if (!rail) return;
       const viewer = inViewer();
@@ -6614,7 +6673,7 @@ ${ink}${clear}`;
       tuckBtn.hidden = tucked;
       pillTime.hidden = !tucked;
       seekBar.hidden = !viewer || !settings.seekbar;
-      seekR.hidden = seekBar.hidden;
+      seekR.hidden = seekRR.hidden = seekBar.hidden;
       placeSeek(true);
       const box = tucked ? 'pill' : collapsed ? 'folded' : 'rail';
       if (box !== lastBox) { lastBox = box; closeAll(false); }
@@ -6752,21 +6811,24 @@ ${ink}${clear}`;
     function placeSeek(force) {
       if (!seekR || seekR.hidden) return;
       const boxes = [rail, pill].filter((x) => x && !x.hidden).map((x) => x.getBoundingClientRect());
-      const key = `${innerWidth}|${innerHeight}|${seekA.textContent.length}|${settings.size}|${seekR.offsetWidth}|${boxes.map((b) => `${b.left},${b.top},${b.bottom}`).join(';')}`;
+      const key = `${innerWidth}|${innerHeight}|${seekA.textContent.length}|${seekB.textContent.length}|${settings.size}|${seekR.offsetWidth}|${seekRR.offsetWidth}|${boxes.map((b) => `${b.left},${b.top},${b.bottom}`).join(';')}`;
       if (!force && key === seekKey) return;
       seekKey = key;
-      const e = seekA.getBoundingClientRect();
+      const ea = seekA.getBoundingClientRect();
+      const eb = seekB.getBoundingClientRect();
       const bar = seekBar.querySelector('.track').getBoundingClientRect();
-      const w = seekR.offsetWidth;
-      const h = seekR.offsetHeight;
-      let left = e.left - 8 - w;
-      let top = e.top + e.height / 2 - h / 2;
-      const hits = (b) => left < b.right && left + w > b.left && top < b.bottom && top + h > b.top;
-      const up = left < 8 || boxes.some(hits); // never under the controls
-      if (up) { left = Math.max(bar.left, 8); top = bar.top - h - 22; } // clear of the hover time and the knob
-      seekR.classList.toggle('up', up);
-      seekR.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, Math.round(left)))}px`;
-      seekR.style.top = `${Math.round(top)}px`;
+      const [wl, wr, h] = [seekR.offsetWidth, seekRR.offsetWidth, seekR.offsetHeight];
+      let l = ea.left - 8 - wl; // left group: 8 px left of the start time, centred on it
+      let r = eb.right + 8; // right group: 8 px right of the end time
+      let top = ea.top + ea.height / 2 - h / 2;
+      const hits = (x, w) => (b) => x < b.right && x + w > b.left && top < b.bottom && top + h > b.top;
+      const up = l < 8 || r + wr > innerWidth - 8 || boxes.some(hits(l, wl)) || boxes.some(hits(r, wr)); // never under the controls or off screen
+      if (up) { l = Math.max(bar.left, 8); r = Math.min(bar.right, innerWidth - 8) - wr; top = bar.top - h - 22; } // above the bar's two ends, clear of the hover time and the knob
+      for (const [g, x, w] of [[seekR, l, wl], [seekRR, r, wr]]) {
+        g.classList.toggle('up', up);
+        g.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, Math.round(x)))}px`;
+        g.style.top = `${Math.round(top)}px`;
+      }
     }
     function syncProgress() {
       if (!seekBar) return;
@@ -7024,7 +7086,7 @@ ${ink}${clear}`;
       boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'Nudge: a light like for Tailored (private, not a like on X)', 'data-tip': 'Nudge · Tailored (Beta)' }, svg(P.plus));
       boostLikeBtn.onclick = () => {
         // Only Tailored learns from it; nothing is pressed or sent on X.
-        if (feedNow() === 'tailored') { tailored.acted('like-plus'); toast('Nudged', '', 'tailored'); }
+        if (feedNow() === 'tailored') tailored.nudge();
         syncActions();
       };
       markBtn = iconButton('mark', 'Bookmark', 'Bookmark   B', P.mark, { class: 'ib act mark', 'aria-pressed': 'false' });
@@ -7380,7 +7442,17 @@ ${ink}${clear}`;
       spdBtn.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); noteControl(spdBtn); speedStep(e.deltaY > 0 ? 1 : -1); }, { passive: false });
       seekPlayBtn = iconButton('seekplay', 'Pause', 'Pause   Space', P.pause, { class: 'ib splay' });
       seekPlayBtn.onclick = togglePlay;
-      seekR = el('div', { class: 'seekctl l', role: 'group', 'aria-label': 'Seek', hidden: '' }, spdBtn, el('span', { class: 'sep', 'aria-hidden': 'true' }), seekBackBtn, seekPlayBtn, seekFwdBtn, stepBtn);
+      // mute: click mutes / brings the volume back, wheel sets the volume
+      seekVolBtn = iconButton('seekvol', 'Mute', 'Mute · wheel: volume', P.speaker, { class: 'ib svol' });
+      seekVolBtn.append(svg(P.muted, 'mx'));
+      seekVolBtn.onclick = () => {
+        if (settings.volume > 0) { unmuteTo = settings.volume; setVolume(0); toast('Muted', '', 'muted'); }
+        else { setVolume(unmuteTo || 0.2); toast(`Volume ${Math.round(settings.volume * 100)}%`, '', 'speaker'); }
+      };
+      seekVolBtn.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); setVolume(settings.volume + (e.deltaY < 0 ? 0.01 : -0.01)); }, { passive: false });
+      // left of the start time: mute | ⟲ ▶ ⟳; right of the end time: speed, step
+      seekR = el('div', { class: 'seekctl l', role: 'group', 'aria-label': 'Playback', hidden: '' }, seekVolBtn, el('span', { class: 'sep', 'aria-hidden': 'true' }), seekBackBtn, seekPlayBtn, seekFwdBtn);
+      seekRR = el('div', { class: 'seekctl r', role: 'group', 'aria-label': 'Speed and seek step', hidden: '' }, spdBtn, stepBtn);
       syncSpeed();
       syncStep();
 
@@ -7692,8 +7764,8 @@ ${ink}${clear}`;
       qLike.onclick = () => { toggleAction('like'); quickDone(); };
       const qNudge = iconButton('qnudge', 'Nudge: a light like for Tailored (private, not a like on X)', 'Nudge · Tailored (Beta)', P.plus, { class: 'ib act nudge', 'aria-pressed': 'false' });
       qNudge.onclick = () => {
-        if (qNudge.getAttribute('aria-pressed') === 'true') toast('Already nudged', '', 'tailored');
-        else { tailored.acted('like-plus'); toast('Nudged', '', 'tailored'); syncActions(); }
+        tailored.nudge();
+        syncActions();
         quickDone();
       };
       const qSuper = iconButton('qsuper', 'Super Like for Tailored (private, not sent to X)', 'Super Like · Tailored (Beta)   +', P.thumbUp, { class: 'ib act more', 'aria-pressed': 'false' });
@@ -7709,10 +7781,10 @@ ${ink}${clear}`;
         const a = actionState();
         qLike.setAttribute('aria-pressed', String(!!a.liked));
         qLike.setAttribute('aria-disabled', String(!a.canLike));
-        qNudge.setAttribute('aria-pressed', String(!!tailored.profile?.posts.get(id)?.ev['like-plus']));
+        qNudge.setAttribute('aria-pressed', String(tailored.isNudged(id)));
         qSuper.setAttribute('aria-pressed', String(tailored.isMarked(id)));
       };
-      wrap.append(startBtn, seekBar, seekR, capGroup, rail, pill, volPop, panel, tastePop, tasteSettings, help, guide, quick, toastEl, clipSource);
+      wrap.append(startBtn, seekBar, seekR, seekRR, capGroup, rail, pill, volPop, panel, tastePop, tasteSettings, help, guide, quick, toastEl, clipSource);
       syncTheme();
       syncVolume();
       syncPanel();
@@ -7760,7 +7832,7 @@ ${ink}${clear}`;
 
     const TOAST_ICON = {
       repeat: P.repeat, brain: P.brain, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
-      related: P.related, creator: P.creator, line: P.line, bug: P.bug, end: P.autonext, loop: P.loop, eye: P.eye, tailored: P.tailored, more: P.thumbUp, less: P.thumbDown, download: P.download, search: P.search, wheel: P.wheel,
+      related: P.related, creator: P.creator, line: P.line, bug: P.bug, end: P.autonext, loop: P.loop, eye: P.eye, speaker: P.speaker, muted: P.muted, tailored: P.tailored, more: P.thumbUp, less: P.thumbDown, download: P.download, search: P.search, wheel: P.wheel,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
     // Start button placement.
@@ -8027,6 +8099,13 @@ ${ink}${clear}`;
         const q = near.closest('.qpanel, .seekctl').getBoundingClientRect();
         left = nearBox.left + nearBox.width / 2 - w / 2;
         top = q.top - h - 6;
+        const cx = nearBox.left + nearBox.width / 2;
+        requestAnimationFrame(() => { // re-centred once laid out (an icon or font can change its width)
+          if (seq !== toastSeq || toastEl.hidden) return;
+          const w2 = toastEl.offsetWidth;
+          toastEl.style.left = `${clamp(cx - w2 / 2, 8, innerWidth - w2 - 8)}px`;
+          toastEl.style.top = `${clamp(q.top - toastEl.offsetHeight - 6, 8, innerHeight - toastEl.offsetHeight - 8)}px`;
+        });
       } else if (nearBox && near.closest('.seek')) {
         const bar = seekBar.querySelector('.track').getBoundingClientRect();
         left = bar.left + bar.width / 2 - w / 2;
@@ -8151,7 +8230,7 @@ ${ink}${clear}`;
         return null;
       },
       showTaste(on) { if (tasteShown !== on) { tasteShown = on; syncFeed(); } },
-      reveal(on) {
+      reveal(on) { // (time asleep: see setIdle)
         if (revealed === on || !rail) return;
         revealed = on;
         syncCollapsed();
@@ -8162,7 +8241,7 @@ ${ink}${clear}`;
         if (help.hidden) openMenu(help, null);
         help.querySelector(`#${focusId}`)?.focus({ preventScroll: true });
       },
-      nearControls: (x, y) => (settings.tucked ? nearBox(pill, x, y) : nearBox(rail, x, y) || nearBox(pill, x, y)),
+      nearControls: (x, y) => (settings.tucked ? nearBox(pill, x, y) : nearBox(rail, x, y) || nearBox(pill, x, y)) || [seekBar, seekR, seekRR].some((b) => nearBox(b, x, y)),
       anyOpen: () => !!panel && menus().some(([pop]) => !pop.hidden),
       owns: (n) => !!root && n instanceof Node && root.contains(n), // events on window have no node
       nudgeStart() {
@@ -8186,6 +8265,11 @@ ${ink}${clear}`;
         const on = idle && !settings.off && !ui.anyOpen() && !wrap?.classList.contains('paused') && !touring() && !onboard.blocking();
         rail?.classList.toggle('idle', on);
         pill?.classList.toggle('idle', on);
+        wrap?.classList.toggle('idle', on); // the progress bar and its controls sleep too
+        // the time stays dim, then goes too after 5 s without you
+        clearTimeout(sleepTimer);
+        if (!on) { rail?.classList.remove('asleep'); pill?.classList.remove('asleep'); }
+        else sleepTimer = setTimeout(() => { rail?.classList.add('asleep'); pill?.classList.add('asleep'); }, 5000);
       },
     };
   })();
