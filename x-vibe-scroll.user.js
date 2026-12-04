@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.125
+// @version      1.0.126
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -146,7 +146,7 @@
   // layouts that only partly work, and what to tell the user once
   const PARTIAL_LAYOUTS = { rebuilt: 'X’s new viewer: like, bookmark and repost may not work yet' };
 
-  const VERSION = '1.0.125'; // keep in step with @version
+  const VERSION = '1.0.126'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -171,6 +171,7 @@
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const LOOKS = [['glass', 'Glass', 'See-through panels'], ['minimal', 'Minimal', 'No panels, white on video']];
   const TEXT_SCALES = [0.6, 0.75, 0.85, 1, 1.15, 1.3];
+  const HELP_SCALE = 0.6; // Help's own scale, relative to the controls
   const SIZE_BASE = 1.78; // 100% = the 1.0.9 build at 178% (1.0.13's 155% + 15%)
   const TEXT_BASE = 1.35; // text grows less than the controls, so menus and help stay compact
   const FEEDS = ['related', 'creator', 'tailored'];
@@ -5362,14 +5363,14 @@ ${ink}${clear}`;
   .root ::-webkit-scrollbar-corner { background: transparent; }
   .help:focus { outline: none; }
   .help {
-    position: fixed; z-index: 2147483647; left: 0; top: 0; width: calc(680px * var(--cs, 1)); max-width: calc(100vw - calc(32px * var(--cs, 1)));
-    max-height: calc(100vh - calc(32px * var(--cs, 1))); overflow: auto; overscroll-behavior: contain;
+    position: fixed; z-index: 2147483647; left: 0; top: 0; width: calc(680px * var(--cs, 1));
+    overflow: auto; overscroll-behavior: contain; /* fitted by placeHelp: scaled, not scrolled */
     padding: calc(4px * var(--cs, 1)); border-radius: var(--r-pop);
     background: var(--menu, var(--card)); box-shadow: var(--shadow);
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     animation: hin .2s var(--out);
   }
-  @keyframes hin { from { opacity: 0; transform: scale(.98); } }
+  @keyframes hin { from { opacity: 0; } } /* a plain fade: its scale is set by placeHelp */
   /* wheel guide: the start tour over the real controls */
   .guide { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
   /* the same on every look and theme: white ring and a dark label, readable on any frame */
@@ -5410,7 +5411,8 @@ ${ink}${clear}`;
   }
   .help .hdebug .dact { display: flex; gap: calc(4px * var(--cs, 1)); justify-content: flex-end; }
   .help #ob-start { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .35), hsl(var(--taste-end) / .3)); }
-  .help .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(205px * var(--cs, 1)), 1fr)); gap: calc(6px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
+  .help[style*=" width"] .hgrid, .help[style^="width"] .hgrid { grid-template-columns: repeat(auto-fill, minmax(calc(205px * var(--cs, 1)), 1fr)); } /* narrowed: re-flows */
+  .help .hgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(6px * var(--cs, 1)); padding: calc(2px * var(--cs, 1)); }
   .help .hcard {
     display: grid; grid-template-columns: auto 1fr; align-content: start; align-items: center; gap: calc(4px * var(--cs, 1)) calc(8px * var(--cs, 1));
     padding: calc(8px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(9px * var(--cs, 1)); border-radius: var(--r-row); background: var(--soft); box-shadow: inset 0 0 0 1px var(--line);
@@ -6731,6 +6733,10 @@ ${ink}${clear}`;
       if (!wrap) return;
       wrap.style.setProperty('--ts', String(settings.size * TEXT_BASE));
       wrap.style.setProperty('--cs', String(settings.size * SIZE_BASE)); // controls scale too
+      // Help is laid out at 60 % of the controls' scale (the user's reference: the whole
+      // guide on screen at 100 % browser zoom, as tight as it looked at 60 %)
+      help?.style.setProperty('--cs', String(settings.size * SIZE_BASE * HELP_SCALE));
+      help?.style.setProperty('--ts', String(settings.size * TEXT_BASE * HELP_SCALE));
       if (rail) place();
       wrap.classList.toggle('notips', !settings.tips);
       wrap.dataset.look = settings.look;
@@ -6859,6 +6865,34 @@ ${ink}${clear}`;
     // Menus open beside the controls, level with their button.
     // The controller's band: rail (or folded bar / parked pill) plus the hide/power pill,
     // at least 320 px tall so a folded rail still leaves menus room, kept on screen.
+    // Help keeps one layout (three columns, the spacing of DESIGN.md → Help) at any
+    // window size: it is scaled down as a whole to fit beside the controls and inside
+    // the window, never scrolled, never re-flowed. Only below 60 % (a tiny window, or
+    // the Debug log open) does it scroll, inside the window.
+    const HELP_MIN = 0.6; // of its own size; below this it scrolls
+    function placeHelp(rr) {
+      const right = rr.left + rr.width / 2 > innerWidth / 2;
+      const free = Math.max(160, (right ? rr.left : innerWidth - rr.right) - 18);
+      const keep = help.scrollTop;
+      help.style.transform = help.style.width = help.style.maxHeight = '';
+      const w0 = help.offsetWidth; // its own width (680 px × size)
+      if (free < w0 * HELP_MIN) help.style.width = `${Math.max(260, free / HELP_MIN)}px`; // narrower only when scaling can't make room
+      const w = help.offsetWidth;
+      const h = help.offsetHeight;
+      const room = innerHeight - 16;
+      let s = Math.min(1, free / w, room / h);
+      if (s < HELP_MIN) { s = Math.max(Math.min(1, free / w), HELP_MIN); help.style.maxHeight = `${room / s}px`; }
+      s = Math.floor(s * 1000) / 1000;
+      help.style.transformOrigin = '0 0';
+      help.style.transform = s < 1 ? `scale(${s})` : '';
+      help.dataset.scale = String(s);
+      const sw = w * s;
+      const sh = Math.min(h, parseFloat(help.style.maxHeight) || h) * s;
+      const left = right ? rr.left - sw - 10 : rr.right + 10;
+      help.style.left = `${Math.round(clamp(left, 8, Math.max(8, innerWidth - sw - 8)))}px`;
+      help.style.top = `${Math.round(clamp(innerHeight / 2 - sh / 2, 8, Math.max(8, innerHeight - sh - 8)))}px`;
+      help.scrollTop = keep;
+    }
     function band() {
       const r = shown().getBoundingClientRect();
       let top = r.top;
@@ -6890,12 +6924,7 @@ ${ink}${clear}`;
         const half = pop === tastePop && paired;
         const keep = pop.scrollTop; // measuring drops max-height for a moment, which resets the scroll
         let room = half ? (bd.bottom - bd.top - 8) / 2 : bd.bottom - bd.top;
-        if (pop === help) {
-          const right = rr.left + rr.width / 2 > innerWidth / 2;
-          const free = right ? rr.left - 18 : innerWidth - rr.right - 18;
-          pop.style.width = '';
-          pop.style.width = `${Math.min(pop.offsetWidth, Math.max(260, free))}px`; // its own width, or the room beside the controls
-        }
+        if (pop === help) { placeHelp(rr); continue; }
         // A menu only a little taller than the band grows past it (up to the window)
         // rather than scrolling a few pixels; a much taller one scrolls inside the band.
         let lo = bd.top;
@@ -7523,9 +7552,9 @@ ${ink}${clear}`;
             [W('video'), 'Next / Previous, one per flick'],
             [K('↓', '↑'), 'Next / Previous video'],
             [T('Drag'), 'Up: Next · Down: Previous'],
-            [[...T('', P.autonext), ...K('N')], 'Auto-scroll: next at the end (on at first)'],
-            [[...T('', P.loop), ...K('O')], 'Loop: replay; Auto-scroll off turns it on'],
-            [T('Loop off'), 'Stops at the end'],
+            [[...T('', P.autonext), ...K('N')], 'Auto-scroll: next at the end (default)'],
+            [[...T('', P.loop), ...K('O')], 'Loop: replay; always one of the two'],
+            [T('Scrolled back'), 'That clip replays, never moves on'],
             [K('V'), 'Open / Close Scroll mode'],
           ]),
           card(P.play, 'Playback', [
