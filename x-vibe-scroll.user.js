@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.126
+// @version      1.0.127
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -146,7 +146,7 @@
   // layouts that only partly work, and what to tell the user once
   const PARTIAL_LAYOUTS = { rebuilt: 'X’s new viewer: like, bookmark and repost may not work yet' };
 
-  const VERSION = '1.0.126'; // keep in step with @version
+  const VERSION = '1.0.127'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -6873,13 +6873,30 @@ ${ink}${clear}`;
     function placeHelp(rr) {
       const right = rr.left + rr.width / 2 > innerWidth / 2;
       const free = Math.max(160, (right ? rr.left : innerWidth - rr.right) - 18);
+      const room = innerHeight - 16;
+      const bd = band();
       const keep = help.scrollTop;
       help.style.transform = help.style.width = help.style.maxHeight = '';
-      const w0 = help.offsetWidth; // its own width (680 px × size)
-      if (free < w0 * HELP_MIN) help.style.width = `${Math.max(260, free / HELP_MIN)}px`; // narrower only when scaling can't make room
-      const w = help.offsetWidth;
-      const h = help.offsetHeight;
-      const room = innerHeight - 16;
+      // Grown to the controls' height (top of the rail to the bottom of the power
+      // button), never smaller than its own size, as long as it fits beside them:
+      // laid out again at the new scale (crisp), not stretched.
+      const fit = (f) => {
+        help.style.setProperty('--cs', String(settings.size * SIZE_BASE * HELP_SCALE * f));
+        help.style.setProperty('--ts', String(settings.size * TEXT_BASE * HELP_SCALE * f));
+        return [help.offsetWidth, help.offsetHeight];
+      };
+      let f = 1;
+      let [w, h] = fit(1);
+      for (let i = 0; i < 3; i++) { // sizes grow almost in proportion: two or three steps settle it
+        const want = Math.max(1, Math.min((bd.bottom - bd.top) / h * f, free / w * f, room / h * f, 2.5));
+        if (Math.abs(want - f) < 0.002) break;
+        f = want;
+        [w, h] = fit(f);
+      }
+      if (h > bd.bottom - bd.top + 1 && f > 1) { f *= (bd.bottom - bd.top) / h; [w, h] = fit(Math.max(1, f)); } // never past the controls
+      help.dataset.grow = String(Math.round(f * 1000) / 1000);
+      // Too small a window for its own size: scaled down as a whole (below 60 % it scrolls)
+      if (free < w * HELP_MIN) { help.style.width = `${Math.max(260, free / HELP_MIN)}px`; [w, h] = [help.offsetWidth, help.offsetHeight]; }
       let s = Math.min(1, free / w, room / h);
       if (s < HELP_MIN) { s = Math.max(Math.min(1, free / w), HELP_MIN); help.style.maxHeight = `${room / s}px`; }
       s = Math.floor(s * 1000) / 1000;
@@ -6890,7 +6907,9 @@ ${ink}${clear}`;
       const sh = Math.min(h, parseFloat(help.style.maxHeight) || h) * s;
       const left = right ? rr.left - sw - 10 : rr.right + 10;
       help.style.left = `${Math.round(clamp(left, 8, Math.max(8, innerWidth - sw - 8)))}px`;
-      help.style.top = `${Math.round(clamp(innerHeight / 2 - sh / 2, 8, Math.max(8, innerHeight - sh - 8)))}px`;
+      // level with the controls: top to top (centred on them when it is shorter)
+      const top = sh >= bd.bottom - bd.top - 1 ? bd.top : (bd.top + bd.bottom) / 2 - sh / 2;
+      help.style.top = `${Math.round(clamp(top, 8, Math.max(8, innerHeight - sh - 8)))}px`;
       help.scrollTop = keep;
     }
     function band() {
