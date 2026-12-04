@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Vibe Scroll (Browser)
 // @namespace    https://github.com/n1Stark/x-vibe-scroll
-// @version      1.0.123
+// @version      1.0.124
 // @description  Unlocks X's algorithmic video feed on desktop.
 // @author       n1Stark (based on x-scroll-mode by maiki74)
 // @license      MIT
@@ -146,7 +146,7 @@
   // layouts that only partly work, and what to tell the user once
   const PARTIAL_LAYOUTS = { rebuilt: 'X’s new viewer: like, bookmark and repost may not work yet' };
 
-  const VERSION = '1.0.123'; // keep in step with @version
+  const VERSION = '1.0.124'; // keep in step with @version
   const TAG = '[X Scroll Mode]';
   const statusPath = /^\/(\w+)\/status\/(\d+)(?:\/|$)/;
   const viewerPath = /^\/\w+\/status\/\d+\/mediaViewer\/?$/i;
@@ -1606,29 +1606,11 @@
     try { localStorage.setItem(TASTE_PROFILES_KEY, JSON.stringify(list.map(({ name, choices, prev }) => (prev ? { name, choices, prev } : { name, choices })))); return ''; }
     catch { return 'Couldn’t save profile'; }
   };
-  // <presets> Starter profiles: More of tags that point Tailored at a topic
+  // <presets> Starter profiles: directions to start from, More of tags that point Tailored at them
   // (its searches on X and its ranking). Applying one replaces More of, locked
   // tags too (the manager asks first), and keeps your Less words, hidden
   // creators and mix. Update keeps your own copy under the same name
   // (Revert goes back to the preset's tags); Remove brings the preset back.
-  const TASTE_PRESETS = [
-    ['Cars', 'cars, supercars, car review, drift, motorsport, classic cars'],
-    ['Manufacturing', 'manufacturing, factory, cnc machining, welding, how it’s made, industrial automation'],
-    ['Gaming', 'gaming, gameplay, esports, speedrun, indie games, game trailer'],
-    ['Technology', 'technology, gadgets, tech review, robotics, artificial intelligence, smartphone'],
-    ['Science', 'science, physics, chemistry, experiment, engineering, biology'],
-    ['Space', 'space, rocket launch, spacex, nasa, astronomy, telescope'],
-    ['Aviation', 'aviation, airplane, pilot, fighter jet, airshow, helicopter'],
-    ['Sports', 'sports, highlights, football, basketball, soccer, tennis'],
-    ['Music', 'music, live music, guitar, concert, drums, piano'],
-    ['Cooking', 'cooking, recipe, street food, baking, chef, bbq'],
-    ['Animals', 'animals, dogs, cats, wildlife, birds, pets'],
-    ['Nature', 'nature, landscape, ocean, mountains, storm, waterfall'],
-    ['Comedy', 'comedy, funny, standup, sketch, prank, memes'],
-    ['Fitness', 'fitness, workout, gym, calisthenics, running, yoga'],
-    ['DIY & Building', 'diy, woodworking, restoration, construction, tools, home renovation'],
-    ['Art & Design', 'art, drawing, painting, animation, design, sculpture'],
-  ].map(([name, tags]) => ({ name, typed: tags.split(', ') }));
   const findPreset = (name) => TASTE_PRESETS.find((p) => p.name.toLowerCase() === String(name).toLowerCase());
   // A preset over your current choices: its tags (first two strongest) replace
   // More of, locked ones included; locked Less words stay.
@@ -1692,7 +1674,31 @@
     ['Living wild', 'Bushcraft, off-grid builds and cooking outdoors.', 'bushcraft, off grid, wild camping, primitive technology', 'bushcraft; primitive technology', 'wild making senses'],
     ['Chain reactions', 'Marble runs, dominoes and clever contraptions.', 'rube goldberg, marble run, domino art, mechanical puzzle', 'rube goldberg machine; marble run', 'machines play making'],
     ['Animal athletes', 'Speed, agility and teamwork in the animal world.', 'dog agility, horse riding, sheepdog trial, cheetah', 'dog agility; sheepdog', 'wild motion speed'],
+    // wide
+    ['Big questions', 'Physics, philosophy and the edges of what we know.', 'quantum physics, cosmology, philosophy, consciousness', 'quantum physics explained; cosmology', 'curiosity timing'],
+    ['How the world eats', 'Markets, farms and kitchens far from home.', 'street market, farming, regional cuisine, fishing boat', 'street market food; fishing boat life', 'senses wild'],
+    ['Human feats', 'People doing things that should not be possible.', 'world record, free solo, memory champion, strongman', 'world record attempt; free solo climb', 'motion speed play'],
+    ['Ancient echoes', 'Lost cities, old tools and the past dug back up.', 'archaeology, ancient history, lost civilization, ancient technology', 'archaeology dig; ancient technology', 'curiosity making visual'],
+    ['Wild skies', 'Storm chasers, lightning and the sky at its loudest.', 'storm chasing, lightning, tornado, cloud timelapse', 'storm chasing; lightning slow motion', 'wild speed curiosity'],
+    ['Almost the future', 'Prototypes, odd inventions and tech that is nearly here.', 'prototype, invention, exoskeleton, maglev', 'new invention prototype; exoskeleton', 'machines curiosity'],
+    ['Wild sounds', 'Birds, whales and forests, recorded up close.', 'birdsong, whale song, field recording, nature sounds', 'field recording; whale song', 'rhythm wild'],
+    // obscure
+    ['Odd crafts', 'Hobbies you did not know existed.', 'competitive yoyo, sand art, lock picking, pen spinning', 'yoyo tricks; lock picking', 'technique play making'],
+    ['Mushroom kingdom', 'Fungi, foraging and the network under the forest.', 'mushroom foraging, mycology, slime mold, lichen', 'mushroom foraging; slime mold', 'wild curiosity senses'],
+    ['Slow gardens', 'Gardens grown with patience, often in miniature.', 'bonsai, terrarium, moss garden, kokedama', 'bonsai styling; terrarium build', 'making wild visual'],
+    ['Living machines', 'Automata, clocks and machines that move as if alive.', 'automaton, clockwork, mechanical art, kinetic toy', 'automaton; clockwork mechanism', 'machines visual making'],
+    ['Strange sports', 'Sports most people have never heard of.', 'sepak takraw, hurling, kabaddi, underwater hockey', 'sepak takraw; underwater hockey', 'motion play speed'],
+    ['Forgotten tech', 'Machines from the past that still work.', 'steam engine, mechanical calculator, typewriter, telegraph', 'steam engine; mechanical calculator', 'machines curiosity making'],
+    ['Colour hunters', 'Where colours come from: minerals, plants and labs.', 'natural dyes, pigment making, indigo dyeing, color theory', 'pigment making; natural dyes', 'visual technique curiosity'],
+    ['Deep time', 'Fossils, rocks and a planet billions of years old.', 'fossils, geology, minerals, meteorites', 'fossil hunting; meteorite', 'curiosity wild'],
+    ['Ropes and knots', 'Knots, rigging and rope work at sea and on rock.', 'knot tying, sailing, rigging, rock climbing', 'knot tying; sailing', 'making motion technique'],
+    ['After dark', 'Places and life that wake up at night.', 'bioluminescence, astrophotography, night market, night fishing', 'bioluminescence; astrophotography', 'curiosity wild visual'],
+    ['Talking hands', 'Cardistry, juggling, sleight of hand and sign language.', 'cardistry, juggling, sleight of hand, sign language', 'cardistry; juggling tricks', 'technique improv play'],
+    ['Built fast, built big', 'Things built absurdly fast or absurdly big.', 'speed building, giant lego, house moving, tiny house', 'giant lego build; house moving', 'making machines'],
+    ['Strange water', 'Ice, waves and water doing things it should not.', 'ice fishing, frozen lake, rogue wave, whirlpool', 'frozen lake sounds; rogue wave', 'wild curiosity speed'],
   ].map(([name, line, tags, searches, links]) => ({ name, line, tags: tags.split(', '), searches: searches.split('; '), links: links.split(' ') }));
+  // The presets are the same directions, to start from: their tags replace More of.
+  const TASTE_PRESETS = BRANCH_DIRECTIONS.map((d) => ({ name: d.name, typed: [...d.tags], line: d.line }));
   const stemWord = (w) => w.toLowerCase().replace(/(?<=\w{3})(?:es|s)$/, '');
   const tagWords = (t) => String(t).split(/[\s&/-]+/).map(stemWord).filter((w) => w.length > 2);
   const linkWords = Object.fromEntries(Object.entries(BRANCH_LINKS).map(([k, [, words]]) => [k, new Set(words.split(' ').flatMap(tagWords))]));
@@ -1975,7 +1981,7 @@
       const want = profileName(name) || pick.name;
       const index = list.findIndex((item) => item.name.toLowerCase() === want.toLowerCase());
       let to = want;
-      if (!name) for (let i = 2; list.some((item) => item.name.toLowerCase() === to.toLowerCase()) || findPreset(to); i++) to = `${want} ${i}`;
+      if (!name) for (let i = 2; list.some((item) => item.name.toLowerCase() === to.toLowerCase()); i++) to = `${want} ${i}`;
       if ((name ? index === -1 : true) && list.length >= TASTE_PROFILE_LIMIT) return { error: 'Profile limit reached' };
       if (name && index !== -1) list[index] = { name: list[index].name, choices, prev: list[index].choices };
       else list.push({ name: to, choices });
@@ -4318,7 +4324,7 @@ ${ink}${clear}`;
     step(1, 'download');
   }
 
-  const USER_DOWNLOAD_LIMIT = 128 * 1024 * 1024;
+  const USER_DOWNLOAD_LIMIT = 500 * 1024 * 1024; // read into memory, then saved
   async function readDownload(response) {
     if (response.status !== 200 || !/^video\/mp4(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
       await response.body?.cancel();
@@ -4382,7 +4388,7 @@ ${ink}${clear}`;
         mode: 'cors', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(120000),
       });
       const clip = await readDownload(response);
-      if (!clip) { ui.showToast('Over 128 MB: get the extension', 'download', { href: EXTENSION_URL, label: 'Extension on GitHub' }); return; }
+      if (!clip) { ui.showToast('Over 500 MB: get the extension', 'download', { href: EXTENSION_URL, label: 'Extension on GitHub' }); return; }
       const link = document.createElement('a');
       const objectUrl = URL.createObjectURL(clip);
       link.href = objectUrl;
@@ -4623,6 +4629,9 @@ ${ink}${clear}`;
     speed: '<circle cx="12" cy="12" r="8.5"/><path d="M10.2 9v6l4.8-3z" fill="currentColor" stroke="none"/>',
     line: '<path d="M4 12h8"/><path d="M12 12h8" opacity=".35"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>',
     bars: '<path d="M6 19v-4M10 19V9M14 19v-7M18 19V5"/>',
+    // Super Like / Less: thumbs up and down
+    thumbUp: '<path d="M7.5 10.5v9h-3v-9z" stroke-linejoin="round"/><path d="M7.5 10.5l3.8-6.6c1.5 0 2.5 1.2 2.1 2.7l-.8 3.4h5.1c1.3 0 2.2 1.2 1.9 2.4l-1.3 5.8c-.2 1-1.1 1.6-2.1 1.6H7.5" stroke-linejoin="round"/>',
+    thumbDown: '<g transform="matrix(1 0 0 -1 0 24)"><path d="M7.5 10.5v9h-3v-9z" stroke-linejoin="round"/><path d="M7.5 10.5l3.8-6.6c1.5 0 2.5 1.2 2.1 2.7l-.8 3.4h5.1c1.3 0 2.2 1.2 1.9 2.4l-1.3 5.8c-.2 1-1.1 1.6-2.1 1.6H7.5" stroke-linejoin="round"/></g>',
     brain: '<path d="M12 5.5a3 3 0 00-5.2-1.6A3 3 0 004 7.5a3 3 0 00-.5 5 3.2 3.2 0 002.5 5 3 3 0 006 .5z" stroke-linejoin="round"/><path d="M12 5.5a3 3 0 015.2-1.6A3 3 0 0120 7.5a3 3 0 01.5 5 3.2 3.2 0 01-2.5 5 3 3 0 01-6 .5z" stroke-linejoin="round"/><path d="M12 5.5v13M8 10.5a2 2 0 002-2M16 10.5a2 2 0 01-2-2M8.5 14.5H10M15.5 14.5H14" stroke-linecap="round"/>',
     shuffle: '<path d="M16 4h4v4"/><path d="M20 4l-6.5 6.5"/><path d="M4 20l6.5-6.5"/><path d="M16 20h4v-4"/><path d="M20 20L4 4"/>',
     repeat: '<path d="M4 11V9.5A3.5 3.5 0 017.5 6H19"/><path d="M16 3l3 3-3 3"/><path d="M20 13v1.5a3.5 3.5 0 01-3.5 3.5H5"/><path d="M8 21l-3-3 3-3"/>',
@@ -4840,30 +4849,25 @@ ${ink}${clear}`;
   .act.rt[aria-pressed="true"] { color: var(--repost); }
   .act.rt[aria-pressed="true"] svg path { fill: none; }
   .act.talk, .root[data-look="minimal"] .rail .act.talk { color: var(--mark); }
-  .act.more.flash, .act.more[aria-pressed="true"] { color: var(--repost); }
   /* quick reactions: a small glass row next to a click on the video (Tailored) */
   .qpanel {
-    position: fixed; z-index: 2147483647; left: 0; top: 0; display: flex; align-items: center; gap: calc(2px * var(--cs, 1)); padding: calc(3px * var(--cs, 1));
+    position: fixed; z-index: 2147483647; left: 0; top: 0; display: flex; align-items: center; gap: calc(1px * var(--cs, 1)); padding: calc(2px * var(--cs, 1));
     border-radius: var(--r-pill); background: var(--card); box-shadow: var(--shadow); color: var(--fg);
-    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); animation: chip .24s var(--spring);
-  }
-  .qpanel .ib { width: calc(26px * var(--cs, 1)); height: calc(26px * var(--cs, 1)); }
-  .qpanel .ib svg { width: calc(15px * var(--cs, 1)); height: calc(15px * var(--cs, 1)); }
+    -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); animation: pop .12s var(--out);
+  } /* its buttons: the rail's own size (.ib 20 px, 12 px icons) */
   .qpanel .act.nudge[aria-pressed="true"] { color: var(--heart); }
   .qpanel .act.nudge[aria-pressed="true"] svg path { fill: none; }
   .qpanel [data-tip]::after { right: auto; left: 50%; top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 4px); }
   .qpanel [data-tip]:hover::after { transform: translate(-50%, 0); }
-  /* Super Like: the brain wears the taste gradient (two copies, the top one masked); given = a gradient disc under it */
+  /* Super Like: the thumb wears the taste gradient (two copies, the top one masked); given = filled; a press = one gradient flash */
+  .act.more { isolation: isolate; }
   .act.more svg { grid-area: 1 / 1; color: hsl(var(--taste-start)); }
   .act.more svg.g2 { color: hsl(var(--taste-end)); -webkit-mask-image: linear-gradient(135deg, transparent 25%, currentColor 75%); mask-image: linear-gradient(135deg, transparent 25%, currentColor 75%); }
-  .act.more[aria-pressed="true"] svg path { fill: none; }
-  .root .act.more[aria-pressed="true"] { background-image: linear-gradient(135deg, hsl(var(--taste-start) / .9), hsl(var(--taste-end) / .85)); }
-  .act.more[aria-pressed="true"] svg { color: var(--badge-ink); }
-  .act.more[aria-pressed="true"] svg.g2 { display: none; }
+  .act.more.flash::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: linear-gradient(135deg, hsl(var(--taste-start)), hsl(var(--taste-end))); opacity: 0; animation: tflash .6s var(--out); }
+  @keyframes tflash { 0% { opacity: .95; transform: scale(1.2); } 100% { opacity: 0; transform: scale(1); } }
   /* Tailored badge (toasts, the feed chooser): a solid gradient circle, a white mark, readable on any look */
   .tbadge { display: grid; place-items: center; flex: none; width: calc(16px * var(--cs, 1)); height: calc(16px * var(--cs, 1)); border-radius: 50%; background: linear-gradient(135deg, hsl(var(--taste-start)), hsl(var(--taste-end))); color: var(--badge-ink); box-shadow: 0 0 0 calc(1px * var(--cs, 1)) var(--badge-ring); }
   .root[data-look] .tbadge svg { width: 72%; height: 72%; filter: none; }
-  .root[data-look] .act.more[aria-pressed="true"] svg { filter: none; }
   .toast.near .tbadge { width: calc(14px * var(--cs, 1)); height: calc(14px * var(--cs, 1)); }
   .ob-choice > .tbadge { width: calc(18px * var(--cs, 1)); height: calc(18px * var(--cs, 1)); margin-top: calc(1px * var(--cs, 1)); }
   /* private Tailored feedback (Nudge, Super Like): its tip wears the taste gradient, an action on X never does */
@@ -5389,7 +5393,9 @@ ${ink}${clear}`;
   }
   .capbox { display: flex; flex-direction: column; border-radius: 16px; width: max-content; min-width: 180px; max-width: min(560px, calc(100vw - 32px)); }
   .capbox[style*="width"] { max-width: calc(100vw - 16px); } /* resized by hand */
-  .capgroup[style*="--caph"] .captext { height: var(--caph); max-height: none; }
+  /* two states: folded (3 lines, or the height you dragged) and unfolded (the whole text) */
+  .capgroup.short[style*="--caph"] .captext { max-height: var(--caph); }
+  .capgroup.dragging[style*="--caph"] .captext { height: var(--caph); max-height: none; }
   .caphead { display: flex; align-items: center; gap: 2px; height: calc(32px * var(--cs, 1)); padding: 2px 10px 0 4px; flex: none; cursor: grab; touch-action: none; user-select: none; }
   .capav { width: calc(22px * var(--cs, 1)); height: calc(22px * var(--cs, 1)); margin-left: 4px; border-radius: 50%; flex: none; object-fit: cover; background: var(--soft); }
   .capuser { flex: 0 1 auto; min-width: 0; margin-left: 6px; padding: calc(1px * var(--cs, 1)) calc(7px * var(--cs, 1)); border-radius: var(--r-tag); background: var(--tag-bg, var(--soft)); font-size: calc(12.5px * var(--ts, 1)); font-weight: 700; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; transition: background .15s; }
@@ -5409,7 +5415,7 @@ ${ink}${clear}`;
     font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; line-height: 1.5; letter-spacing: .005em;
     white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; user-select: text; cursor: text;
   }
-  /* after its first rest, long text stays folded to three lines until clicked */
+  /* folded to three lines on every clip until clicked open */
   .capgroup.short .captext { max-height: calc(3 * 1.5em + 12px); cursor: pointer; } /* still scrolls */
   .capgroup.full .captext { height: auto !important; max-height: 70vh !important; }
   .capbox { cursor: pointer; }
@@ -5431,7 +5437,7 @@ ${ink}${clear}`;
     max-width: min(280px, calc(100vw - calc(32px * var(--cs, 1)))); padding: calc(5px * var(--cs, 1)) calc(9px * var(--cs, 1)) calc(5px * var(--cs, 1)) calc(7px * var(--cs, 1)); border-radius: var(--r-pill);
     background: var(--card); color: var(--fg); box-shadow: var(--shadow); font-size: calc(12px * var(--ts, 1)); font-weight: 600; white-space: nowrap;
     -webkit-backdrop-filter: var(--toast-glass); backdrop-filter: var(--toast-glass);
-    animation: chip .12s var(--out); pointer-events: none;
+    animation: pop .12s var(--out); pointer-events: none; /* a plain pop: no slide */
   }
   .toast.out { opacity: 0; transform: scale(.97); transition: opacity .15s, transform .15s; }
   /* next to its control: a tip's size, the toast's finish */
@@ -5455,7 +5461,6 @@ ${ink}${clear}`;
   }
   .toast.download-handoff a:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: var(--r-tag); }
   @keyframes chip { from { opacity: 0; transform: translateX(6px) scale(.96); } }
-  .left .toast { animation-name: chipl; }
   .root .toast.clip-source {
     top: max(calc(10px * var(--cs, 1)), env(safe-area-inset-top, 0px));
     left: 50%; translate: -50% 0; animation: pop .18s var(--out);
@@ -5700,7 +5705,7 @@ ${ink}${clear}`;
     let spdBtn = null;
     let helpStep, host, root, wrap, guide, startBtn, rail, pill, tuckBtn, pillTime, pillCur, pillDur, powerBtn, help, toastEl, clipSource, panel, volPop, capGroup, capBox, capText, capPin, capUser, capAv;
     let tasteBtn, tastePop, tasteSettings, obAgain;
-    let tuneGroup, endsGroup, loopBtn, autoBtn, seekR, seekBackBtn, seekFwdBtn, stepBtn, debugBox, debugText;
+    let tuneGroup, endsGroup, loopBtn, autoBtn, seekR, seekPlayBtn, seekBackBtn, seekFwdBtn, stepBtn, debugBox, debugText;
     let playBtn, likeBtn, boostLikeBtn, markBtn, rtBtn, talkBtn, moreBtn, lessBtn, cogBtn, volBtn, volInput, volOut, seg, segThumb;
     let seekBar, fillEl, bufEl, ghostEl, knobEl, hoverTime, curEl, durEl, seekA, seekB;
     let glassOpacityRow, glassOpacityInput, glassOpacityOutput, overlayRow, startRow, resolutionRow;
@@ -5828,9 +5833,12 @@ ${ink}${clear}`;
       wrap.classList.toggle('paused', paused);
       if (playBtn.dataset.state === String(paused)) return;
       playBtn.dataset.state = String(paused);
-      playBtn.replaceChildren(svg(paused ? P.play : P.pause));
-      playBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
-      playBtn.dataset.tip = paused ? 'Play   Space' : 'Pause   Space';
+      for (const b of [playBtn, seekPlayBtn]) {
+        if (!b) continue;
+        b.replaceChildren(svg(paused ? P.play : P.pause));
+        b.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+        b.dataset.tip = paused ? 'Play   Space' : 'Pause   Space';
+      }
     }
     function syncVolume() {
       if (!volBtn) return;
@@ -5904,13 +5912,15 @@ ${ink}${clear}`;
       b.flashTimer = setTimeout(() => b.classList.remove('flash'), 900);
     }
     function pulseTailored(kind) {
-      const b = kind === 'more' ? moreBtn : lessBtn;
-      if (!b) return;
-      b.classList.remove('pop-in');
-      void b.offsetWidth;
-      b.classList.add('pop-in', 'flash');
-      clearTimeout(b.flashTimer);
-      b.flashTimer = setTimeout(() => b.classList.remove('flash'), 900);
+      const bs = kind === 'more' ? [moreBtn, quick?.querySelector('#qsuper')] : [lessBtn];
+      for (const b of bs) {
+        if (!b) continue;
+        b.classList.remove('pop-in', 'flash');
+        void b.offsetWidth;
+        b.classList.add('pop-in', 'flash');
+        clearTimeout(b.flashTimer);
+        b.flashTimer = setTimeout(() => b.classList.remove('flash'), 900);
+      }
     }
     // The Taste box: what Tailored has learned, as tags you can edit.
     let tasteSeen = new Set();
@@ -6024,15 +6034,16 @@ ${ink}${clear}`;
         return c;
       };
       // a tag field: chips, then the input; Backspace in an empty input removes the last chip
-      const field = (chips, placeholder, onAdd, onPop) => {
-        const input = el('input', { type: 'text', class: 'tin', placeholder, maxlength: '40', spellcheck: 'false', 'aria-label': placeholder });
+      const field = (chips, placeholder, onAdd, onPop, kind) => {
+        const id = `taste-add-${kind}`; // the placeholder changes once a list has tags: focus comes back by id
+        const input = el('input', { type: 'text', class: 'tin', id, placeholder, maxlength: '40', spellcheck: 'false', 'aria-label': placeholder });
         input.addEventListener('focus', () => { tasteInput = input; });
         input.addEventListener('keydown', (e) => {
           e.stopPropagation();
           if (e.key === 'Tab') tasteInput = null;
           if (e.isComposing) return;
-          if (e.key === 'Enter' && input.value.trim()) { onAdd(input.value); redraw(); refocus(`input[placeholder="${placeholder}"]`); }
-          if (e.key === 'Backspace' && !input.value && onPop) { onPop(); redraw(); refocus(`input[placeholder="${placeholder}"]`); }
+          if (e.key === 'Enter') { e.preventDefault(); if (input.value.trim()) { onAdd(input.value); redraw(); refocus(`#${id}`); } } // the tag goes on the list, never anywhere else
+          if (e.key === 'Backspace' && !input.value && onPop) { onPop(); redraw(); refocus(`#${id}`); }
           if (e.key === 'Escape') closeAll(true);
         });
         const box = el('div', { class: 'tfield' }, ...chips, input);
@@ -6183,7 +6194,7 @@ ${ink}${clear}`;
           pop = el('div', { class: `tpop ${kind}`, role: 'group', 'aria-label': `${w} strength`, 'data-tag': w }, step(-1, 'Weaker', P.minus), meter, step(1, 'Stronger', P.plus), num, lock, move);
           pop.addEventListener('click', (e) => e.stopPropagation());
         }
-        const box = field(chips, placeholder, onAdd, onPop);
+        const box = field(chips, placeholder, onAdd, onPop, kind);
         if (pop) box.append(pop);
         return [box, pop];
       };
@@ -6346,8 +6357,8 @@ ${ink}${clear}`;
         const icon = (id, label, path, extra = {}) => el('button', { type: 'button', id, class: 'tbtn profile-icon', 'aria-label': label, ...extra }, svg(path));
         const row = ({ name, choices, prev }, key, preset) => {
           const on = name === active;
-          const sum = el('span', { class: 'psum' }, summary(choices?.typed ?? preset.typed));
-          const apply = el('button', { type: 'button', class: 'menurow papply', id: `${key}-use`, 'aria-pressed': String(on), 'aria-label': `${name}${on ? ', active' : ''}` },
+          const sum = el('span', { class: 'psum' }, preset ? preset.line : summary(choices?.typed ?? []));
+          const apply = el('button', { type: 'button', class: 'menurow papply', id: `${key}-use`, 'aria-pressed': String(on), 'aria-label': `${name}${preset ? `: ${preset.typed.join(', ')}` : ''}${on ? ', active' : ''}` },
             el('span', { class: 'pmark', 'aria-hidden': 'true' }, ...(on ? [svg(P.check)] : [])),
             el('span', { class: 'pname' }, el('span', { class: 'mt' }, name), sum));
           apply.onclick = () => {
@@ -6453,7 +6464,7 @@ ${ink}${clear}`;
           ...(own.length ? own.map((p, i) => (profileRename === p.name ? renameRow(p.name) : row(p, `taste-profile-o${i}`, null))) : [el('div', { class: 'tnone' }, 'None yet: save your current taste below')]),
           el('div', { class: 'pgrp' }, 'Branch your taste', el('i', {}, 'Beta')),
           ...(branchCard ? [branchCard] : []),
-          el('div', { class: 'pgrp' }, 'Presets', el('i', {}, 'tags to start from')),
+          el('div', { class: 'pgrp' }, 'Directions', el('i', {}, 'start from one')),
           ...presets.map((p, i) => row({ name: p.name }, `taste-profile-p${i}`, p)));
         const name = el('input', { class: 'tin', type: 'text', id: 'taste-profile-name', placeholder: 'Save current taste as…',
           'aria-label': 'Save current taste as', maxlength: '32', autocomplete: 'off' });
@@ -6735,24 +6746,26 @@ ${ink}${clear}`;
       (panel.querySelector(next === 'main' ? '.menurow' : '.choice:is([aria-checked="true"], [aria-pressed="true"])') ?? panel.querySelector('button'))?.focus({ preventScroll: true });
       placeMenus();
     }
-    // The seek buttons sit just right of the bar's end time, centred on it; where
-    // the window is too narrow for that they rise above the bar's right end.
+    // The seek buttons sit just left of the bar's start time, centred on it; where
+    // the window is too narrow for that they rise above the bar's left end.
     let seekKey = '';
     function placeSeek(force) {
       if (!seekR || seekR.hidden) return;
-      const key = `${innerWidth}|${innerHeight}|${seekB.textContent.length}|${settings.size}|${seekR.offsetWidth}`;
+      const boxes = [rail, pill].filter((x) => x && !x.hidden).map((x) => x.getBoundingClientRect());
+      const key = `${innerWidth}|${innerHeight}|${seekA.textContent.length}|${settings.size}|${seekR.offsetWidth}|${boxes.map((b) => `${b.left},${b.top},${b.bottom}`).join(';')}`;
       if (!force && key === seekKey) return;
       seekKey = key;
-      const e = seekB.getBoundingClientRect();
+      const e = seekA.getBoundingClientRect();
       const bar = seekBar.querySelector('.track').getBoundingClientRect();
       const w = seekR.offsetWidth;
       const h = seekR.offsetHeight;
-      let left = e.right + 8;
+      let left = e.left - 8 - w;
       let top = e.top + e.height / 2 - h / 2;
-      const up = left + w > innerWidth - 8;
-      if (up) { left = Math.min(bar.right - w, innerWidth - w - 8); top = bar.top - h - 22; } // clear of the hover time and the knob
+      const hits = (b) => left < b.right && left + w > b.left && top < b.bottom && top + h > b.top;
+      const up = left < 8 || boxes.some(hits); // never under the controls
+      if (up) { left = Math.max(bar.left, 8); top = bar.top - h - 22; } // clear of the hover time and the knob
       seekR.classList.toggle('up', up);
-      seekR.style.left = `${Math.max(8, Math.round(left))}px`;
+      seekR.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, Math.round(left)))}px`;
       seekR.style.top = `${Math.round(top)}px`;
     }
     function syncProgress() {
@@ -7008,7 +7021,7 @@ ${ink}${clear}`;
 
       likeBtn = iconButton('like', 'Like', 'Like   L', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       likeBtn.onclick = () => toggleAction('like');
-      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'Nudge: a light like for Tailored (private, not a like on X)', 'data-tip': 'Nudge · private, Tailored (Beta)' }, svg(P.plus));
+      boostLikeBtn = el('button', { type: 'button', class: 'boost', id: 'boost', hidden: '', 'aria-label': 'Nudge: a light like for Tailored (private, not a like on X)', 'data-tip': 'Nudge · Tailored (Beta)' }, svg(P.plus));
       boostLikeBtn.onclick = () => {
         // Only Tailored learns from it; nothing is pressed or sent on X.
         if (feedNow() === 'tailored') { tailored.acted('like-plus'); toast('Nudged', '', 'tailored'); }
@@ -7020,11 +7033,11 @@ ${ink}${clear}`;
       rtBtn.onclick = () => toggleAction('repost');
       talkBtn = iconButton('talk', 'Comments', 'Comments   T', P.talk, { class: 'ib act talk', 'aria-pressed': 'false' });
       talkBtn.onclick = () => toggleComments();
-      const moreTip = 'Super Like · private, Tailored (Beta)';
-      moreBtn = iconButton('more', 'Super Like for Tailored (private, not sent to X)', moreTip, P.brain, { class: 'ib act more', hidden: '' });
-      moreBtn.append(svg(P.brain, 'g2')); // the taste gradient copy
+      const moreTip = 'Super Like · Tailored (Beta)   +';
+      moreBtn = iconButton('more', 'Super Like for Tailored (private, not sent to X)', moreTip, P.thumbUp, { class: 'ib act more', hidden: '' });
+      moreBtn.append(svg(P.thumbUp, 'g2')); // the taste gradient copy
       moreBtn.onclick = () => tailored.more();
-      lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.less, { class: 'ib act less', hidden: '' });
+      lessBtn = iconButton('less', 'Less like this', 'Less: hide this creator   −', P.thumbDown, { class: 'ib act less', hidden: '' });
       lessBtn.onclick = () => tailored.less();
       for (const b of [moreBtn, lessBtn]) b.append(el('span', { class: 'dot', 'aria-hidden': 'true' }));
       // Super Like / Less sit under Like, tinted as a pair like the feed switch
@@ -7128,7 +7141,7 @@ ${ink}${clear}`;
       }
       syncDownload = () => {
         downloadBtn.hidden = !settings.download;
-        moreBtn.dataset.tip = settings.download ? `${moreTip} · wheel down to download and skip` : moreTip;
+        moreBtn.dataset.tip = settings.download ? 'Super Like · Tailored (Beta) · wheel down to download and skip   +' : moreTip;
       };
       syncDownload();
       clipActions.push(downloadBtn);
@@ -7354,7 +7367,7 @@ ${ink}${clear}`;
       const endSeek = () => { seeking = false; seekBar.classList.remove('dragging'); };
       seekBar.addEventListener('pointerup', endSeek);
       seekBar.addEventListener('pointercancel', endSeek);
-      // ⟲ left of the bar; ⟳ and the step right of it: one seek step per click
+      // left of the bar: speed | ⟲ ▶ ⟳ step (one seek step per click)
       seekBackBtn = iconButton('seekback', 'Back', '', P.rewind);
       seekBackBtn.onclick = () => seekBy(-settings.seekStep);
       seekFwdBtn = iconButton('seekfwd', 'Forward', '', P.fwd);
@@ -7365,7 +7378,9 @@ ${ink}${clear}`;
       spdBtn = el('button', { type: 'button', class: 'ib stepb spd', id: 'seekspeed', 'data-tip': 'Speed · click to change' });
       spdBtn.onclick = () => { const s = SPEEDS[(SPEEDS.indexOf(settings.speed) + 1) % SPEEDS.length]; setSpeed(s); toast(s === 1 ? 'Normal speed' : `${s}×`, '', 'speed'); };
       spdBtn.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); noteControl(spdBtn); speedStep(e.deltaY > 0 ? 1 : -1); }, { passive: false });
-      seekR = el('div', { class: 'seekctl r', role: 'group', 'aria-label': 'Seek', hidden: '' }, spdBtn, el('span', { class: 'sep', 'aria-hidden': 'true' }), seekBackBtn, seekFwdBtn, stepBtn);
+      seekPlayBtn = iconButton('seekplay', 'Pause', 'Pause   Space', P.pause, { class: 'ib splay' });
+      seekPlayBtn.onclick = togglePlay;
+      seekR = el('div', { class: 'seekctl l', role: 'group', 'aria-label': 'Seek', hidden: '' }, spdBtn, el('span', { class: 'sep', 'aria-hidden': 'true' }), seekBackBtn, seekPlayBtn, seekFwdBtn, stepBtn);
       syncSpeed();
       syncStep();
 
@@ -7459,7 +7474,7 @@ ${ink}${clear}`;
           card(P.related, 'Feeds', [
             [[...T('Algorithmic', P.related), ...K('C')], 'X’s picks for this video'],
             [[...T('Tailored', P.chili, 'tailored'), ...K('A')], el('span', {}, 'Your feed; it searches X as you', beta())],
-            [[...T('', P.brain), ...T('', P.less), ...K('+', '−')], 'Super Like / Less'],
+            [[...T('', P.thumbUp), ...T('', P.thumbDown), ...K('+', '−')], 'Super Like / Less'],
             [T('Click the video', P.heart), 'Like · Nudge · Super Like'],
             [[...T('Creator', P.creator), ...K('C')], 'Their videos, then back'],
             [T('More discovery', P.repeat), el('span', {}, 'Seen clips move back, so new ones come first', beta())],
@@ -7538,9 +7553,11 @@ ${ink}${clear}`;
         if (!edge) return;
         e.preventDefault();
         e.stopPropagation();
-        capGroup.classList.remove('short');
-        capOpened = true;
-        capRs = { edge, x: e.clientX, y: e.clientY, r: capGroup.getBoundingClientRect(), w: capBox.offsetWidth, h: capText.offsetHeight };
+        capRs = { edge, x: e.clientX, y: e.clientY, r: capGroup.getBoundingClientRect(), w: capBox.offsetWidth, h: capText.offsetHeight, full: capGroup.classList.contains('full') };
+        if (/[tb]/.test(edge)) { // a height drag sets the folded height
+          capGroup.style.setProperty('--caph', `${capRs.h}px`);
+          capGroup.classList.remove('short', 'full');
+        }
         capGroup.classList.add('dragging');
       }, true);
       addEventListener('pointermove', (e) => {
@@ -7567,9 +7584,13 @@ ${ink}${clear}`;
       }, true);
       function capRsEnd() {
         if (!capRs) return;
-        const { edge } = capRs;
+        const { edge, full } = capRs;
         capRs = null;
         capGroup.classList.remove('dragging');
+        const open = full && !/[tb]/.test(edge); // ends folded or unfolded, never in between
+        capGroup.classList.toggle('full', open);
+        capGroup.classList.toggle('short', !open);
+        capOpened = open;
         capDragEnd = performance.now();
         if (/[lr]/.test(edge)) settings.capW = capBox.offsetWidth;
         if (/[tb]/.test(edge)) settings.capH = parseFloat(capGroup.style.getPropertyValue('--caph')) || null;
@@ -7669,14 +7690,14 @@ ${ink}${clear}`;
       // quick reactions (Tailored, a click on the video)
       const qLike = iconButton('qlike', 'Like', 'Like on X', P.heart, { class: 'ib act like', 'aria-pressed': 'false' });
       qLike.onclick = () => { toggleAction('like'); quickDone(); };
-      const qNudge = iconButton('qnudge', 'Nudge: a light like for Tailored (private, not a like on X)', 'Nudge · private, Tailored (Beta)', P.plus, { class: 'ib act nudge', 'aria-pressed': 'false' });
+      const qNudge = iconButton('qnudge', 'Nudge: a light like for Tailored (private, not a like on X)', 'Nudge · Tailored (Beta)', P.plus, { class: 'ib act nudge', 'aria-pressed': 'false' });
       qNudge.onclick = () => {
         if (qNudge.getAttribute('aria-pressed') === 'true') toast('Already nudged', '', 'tailored');
         else { tailored.acted('like-plus'); toast('Nudged', '', 'tailored'); syncActions(); }
         quickDone();
       };
-      const qSuper = iconButton('qsuper', 'Super Like for Tailored (private, not sent to X)', 'Super Like · private, Tailored (Beta)', P.brain, { class: 'ib act more', 'aria-pressed': 'false' });
-      qSuper.append(svg(P.brain, 'g2'));
+      const qSuper = iconButton('qsuper', 'Super Like for Tailored (private, not sent to X)', 'Super Like · Tailored (Beta)   +', P.thumbUp, { class: 'ib act more', 'aria-pressed': 'false' });
+      qSuper.append(svg(P.thumbUp, 'g2'));
       qSuper.onclick = () => { tailored.more(); quickDone(); };
       quick = el('div', { class: 'qpanel', role: 'toolbar', 'aria-label': 'Quick reactions', hidden: '' }, qLike, qNudge, qSuper);
       quick.addEventListener('pointerenter', () => clearTimeout(quickTimer));
@@ -7739,7 +7760,7 @@ ${ink}${clear}`;
 
     const TOAST_ICON = {
       repeat: P.repeat, brain: P.brain, bars: P.bars, speed: P.speed, text: P.text, power: P.power,
-      related: P.related, creator: P.creator, line: P.line, bug: P.bug, end: P.autonext, loop: P.loop, eye: P.eye, tailored: P.tailored, more: P.brain, less: P.less, download: P.download, search: P.search, wheel: P.wheel,
+      related: P.related, creator: P.creator, line: P.line, bug: P.bug, end: P.autonext, loop: P.loop, eye: P.eye, tailored: P.tailored, more: P.thumbUp, less: P.thumbDown, download: P.download, search: P.search, wheel: P.wheel,
       warn: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
     };
     // Start button placement.
@@ -7798,8 +7819,8 @@ ${ink}${clear}`;
       startHide = setTimeout(hideStart, 400);
     }
 
-    // Caption box: shown for each new video, then fades unless hovered or
-    // pinned. Off entirely from the settings menu.
+    // Caption box: shown folded for each new video (a click unfolds it, another
+    // folds it), then fades unless hovered or pinned. Off from the settings menu.
     let capFor = null;
     let capTimer;
     let capOpened = false; // the user clicked it open for this video
@@ -7899,7 +7920,8 @@ ${ink}${clear}`;
         capAv.hidden = !avOk;
         if (avOk && capAv.src !== avatar) capAv.src = avatar;
         fillCaption(runs);
-        capGroup.classList.remove('short', 'full');
+        capGroup.classList.remove('full');
+        capGroup.classList.add('short'); // folded on every clip until you unfold it
         fitCap();
         capOpened = false;
         capText.scrollTop = 0;
@@ -7991,6 +8013,7 @@ ${ink}${clear}`;
       const a = anchor && !anchor.hidden ? anchor.getBoundingClientRect() : null;
       const near = toastNear && performance.now() - toastNear.at < 1200 && inViewer() ? toastNear.el : null;
       toastNear = null;
+      if (near?.closest?.('.seekctl')) placeSeek(); // a label that just changed width moves the group first
       const nearBox = near?.isConnected && near.getClientRects().length && !near.closest('[hidden]') ? near.getBoundingClientRect() : null;
       toastEl.classList.toggle('near', !!nearBox && !downloadPostUrl); // next to its control: tip-sized
       const w = toastEl.offsetWidth;
@@ -8000,11 +8023,11 @@ ${ink}${clear}`;
       if (nearBox && tastePop?.contains(near)) { // in the Algorithm manager: just under the control
         left = nearBox.left + nearBox.width / 2 - w / 2;
         top = nearBox.bottom + 8;
-      } else if (nearBox && near.closest('.qpanel')) { // above the quick reactions
-        const q = near.closest('.qpanel').getBoundingClientRect();
-        left = q.left + q.width / 2 - w / 2;
-        top = q.top - h - 8;
-      } else if (nearBox && near.closest('.seekctl, .seek')) {
+      } else if (nearBox && near.closest('.qpanel, .seekctl')) { // right above its button, centred on it
+        const q = near.closest('.qpanel, .seekctl').getBoundingClientRect();
+        left = nearBox.left + nearBox.width / 2 - w / 2;
+        top = q.top - h - 6;
+      } else if (nearBox && near.closest('.seek')) {
         const bar = seekBar.querySelector('.track').getBoundingClientRect();
         left = bar.left + bar.width / 2 - w / 2;
         top = bar.top - h - 14;
