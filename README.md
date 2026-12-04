@@ -61,7 +61,7 @@ The same features, packaged as a browser extension.
 
 ### 🎛️ The control rail
 
-<img src="controls.png" width="72" align="right" alt="The X Vibe Scroll control rail">
+<img src="controls.png" width="50" align="right" alt="The X Vibe Scroll control rail">
 
 - **Swipe your way:** mouse wheel, drag, or **↑ / ↓**.
 - **Wheel shortcuts:** scroll over Play to change speed, Next to like and move on, or the speaker to change volume. Scroll over the time or progress bar to seek. Click the time on the control rail to cycle through 2 s (default), 5 s, 15 s, 1 min and 10 min. When the controls are hidden, click the time to bring them back.
